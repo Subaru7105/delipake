@@ -1,0 +1,107 @@
+/** 進行方向。y軸は下が正（N = y-1）。 */
+export type Dir = 'N' | 'E' | 'S' | 'W';
+
+export type PlayerId = string;
+
+/** 盤面上の論理座標。描画座標とは独立。 */
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** 隣接2ノード間の通信経路。owner が null なら初期線。 */
+export interface Edge {
+  readonly a: Point;
+  readonly b: Point;
+  readonly owner: PlayerId | null;
+}
+
+export type ServerKind = 'source' | 'destination';
+
+export interface Server {
+  readonly node: Point;
+  readonly kind: ServerKind;
+  readonly player: PlayerId;
+}
+
+export type PacketStatus = 'moving' | 'misdelivered' | 'delivered';
+
+export interface Packet {
+  readonly player: PlayerId;
+  readonly position: Point;
+  readonly heading: Dir;
+  readonly status: PacketStatus;
+}
+
+export interface GameConfig {
+  /** 横方向のノード数 */
+  readonly width: number;
+  /** 縦方向のノード数 */
+  readonly height: number;
+  /** 1回の実行フェーズで進む最大歩数 */
+  readonly stepsPerExecution: number;
+  /** このラウンドの実行が終わった時点で試合終了 */
+  readonly maxRounds: number;
+}
+
+export type Phase = 'edit' | 'execute' | 'finished';
+
+export interface Delivery {
+  readonly player: PlayerId;
+  readonly round: number;
+  /** 実行フェーズの何歩目で到達したか（1始まり） */
+  readonly step: number;
+}
+
+export interface GameState {
+  readonly config: GameConfig;
+  /** 座席順。手番ローテーションの基準。 */
+  readonly players: readonly PlayerId[];
+  readonly edges: readonly Edge[];
+  readonly servers: readonly Server[];
+  readonly packets: readonly Packet[];
+  /** 1始まり */
+  readonly round: number;
+  readonly phase: Phase;
+  /** このラウンドの編集手番順（配送完了者は含まない） */
+  readonly turnOrder: readonly PlayerId[];
+  readonly turnIndex: number;
+  readonly deliveries: readonly Delivery[];
+  /** phase === 'finished' のときのみ設定。同順位は同じ配列に入る。 */
+  readonly ranking: readonly (readonly PlayerId[])[] | null;
+}
+
+export type EditAction =
+  | { readonly type: 'add'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
+  | { readonly type: 'remove'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
+  | { readonly type: 'pass'; readonly player: PlayerId };
+
+export type ActionError =
+  | 'not_edit_phase'
+  | 'not_your_turn'
+  | 'out_of_bounds'
+  | 'not_adjacent'
+  | 'edge_exists'
+  | 'edge_not_found';
+
+export type ActionResult =
+  | { readonly ok: true; readonly state: GameState }
+  | { readonly ok: false; readonly error: ActionError };
+
+export type StepOutcome = 'moved' | 'stuck' | 'delivered' | 'misdelivered';
+
+/** 1パケットの1歩分の移動。演出・予告表示に使う。 */
+export interface PacketMove {
+  readonly player: PlayerId;
+  readonly from: Point;
+  readonly to: Point;
+  readonly heading: Dir;
+  readonly outcome: StepOutcome;
+}
+
+/** 実行フェーズの1歩（全パケット同時）。 */
+export interface StepFrame {
+  /** 1始まり */
+  readonly step: number;
+  readonly moves: readonly PacketMove[];
+}

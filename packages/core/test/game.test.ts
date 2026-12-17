@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyAction,
+  createGame,
+  createStandardGame,
+  currentPlayer,
+  executeRound,
+  previewPath,
+  type GameState,
+  type Point,
+} from '../src/index.js';
+
+const p = (x: number, y: number): Point => ({ x, y });
+
+function ok(result: ReturnType<typeof applyAction>): GameState {
+  if (!result.ok) throw new Error(`action failed: ${result.error}`);
+  return result.state;
+}
+
+/** 現在の手番から順に全員パスして実行フェーズへ進める */
+function passAll(state: GameState): GameState {
+  let s = state;
+  while (s.phase === 'edit') s = ok(applyAction(s, { type: 'pass', player: currentPlayer(s)! }));
+  return s;
+}
+
+describe('createGame', () => {
+  it('サーバー・パケット・手番を初期化する', () => {
+    const g = createStandardGame(['A', 'B', 'C', 'D']);
+    expect(g.phase).toBe('edit');
+    expect(g.round).toBe(1);
+    expect(g.turnOrder).toEqual(['A', 'B', 'C', 'D']);
+    expect(g.servers).toHaveLength(8);
+    expect(g.packets.every((pk) => pk.status === 'moving')).toBe(true);
+    expect(g.edges.every((e) => e.owner === null)).toBe(true);
+  });
+
+  it('サーバーの重複や盤外配置を拒否する', () => {
+    expect(() =>
+      createGame({
+        players: [
+          { id: 'A', source: p(0, 0), heading: 'E', destination: p(1, 0) },
+          { id: 'B', source: p(1, 0), heading: 'E', destination: p(2, 0) },
+        ],
+      }),
+    ).toThrow(/overlap/);
+    expect(() =>
+      createGame({ players: [{ id: 'A', source: p(-1, 0), heading: 'E', destination: p(1, 0) }] }),
+    ).toThrow(/out of bounds/);
+  });
+
+  it('標準配置は回転対称で全員が同じ条件になる', () => {
+    const g = createStandardGame(['A', 'B', 'C', 'D']);
+    const lengths = ['A', 'B', 'C', 'D'].map((id) => previewPath(g, id).moves.length);
+    expect(new Set(lengths).size).toBe(1);
+  });
+});
+
+describe('applyAction', () => {
+  const g = createStandardGame(['A', 'B', 'C', 'D']);
+
+  it('手番のプレイヤーが線を追加でき、所有者が記録される', () => {
+    const s = ok(applyAction(g, { type: 'add', player: 'A', a: p(0, 0), b: p(1, 0) }));
+    expect(s.edges.at(-1)).toEqual({ a: p(0, 0), b: p(1, 0), owner: 'A' });
+    expect(currentPlayer(s)).toBe('B');
+  });
+
+  it('他人の線や初期線を削除できる（向きは問わない）', () => {
+    const s1 = ok(applyAction(g, { type: 'add', player: 'A', a: p(0, 0), b: p(1, 0) }));
+    const s2 = ok(applyAction(s1, { type: 'remove', player: 'B', a: p(1, 0), b: p(0, 0) }));
+    expect(s2.edges).toHaveLength(g.edges.length);
+    const s3 = ok(applyAction(s2, { type: 'remove', player: 'C', a: p(3, 3), b: p(3, 4) }));
+    expect(s3.edges).toHaveLength(g.edges.length - 1);
+  });
+
+  it('不正な操作を拒否する', () => {
+    expect(applyAction(g, { type: 'pass', player: 'B' })).toEqual({ ok: false, error: 'not_your_turn' });
+    expect(applyAction(g, { type: 'add', player: 'A', a: p(0, 0), b: p(1, 1) })).toEqual({ ok: false, error: 'not_adjacent' });
+    expect(applyAction(g, { type: 'add', player: 'A', a: p(6, 0), b: p(7, 0) })).toEqual({ ok: false, error: 'out_of_bounds' });
+    expect(applyAction(g, { type: 'add', player: 'A', a: p(3, 3), b: p(3, 4) })).toEqual({ ok: false, error: 'edge_exists' });
+    expect(applyAction(g, { type: 'remove', player: 'A', a: p(0, 0), b: p(1, 0) })).toEqual({ ok: false, error: 'edge_not_found' });
+  });
+
+  it('元の state を変更しない', () => {
+    const before = JSON.stringify(g);
+    applyAction(g, { type: 'add', player: 'A', a: p(0, 0), b: p(1, 0) });
+    expect(JSON.stringify(g)).toBe(before);
+  });
+
+  it('全員が1手ずつ行動すると実行フェーズになり、編集できなくなる', () => {
+    const s = passAll(g);
+    expect(s.phase).toBe('execute');
+    expect(applyAction(s, { type: 'pass', player: 'A' })).toEqual({ ok: false, error: 'not_edit_phase' });
+  });
+});
+
+describe('executeRound', () => {
+  it('全パケットを同時に進め、フレームを返し、手番をローテーションする', () => {
+    const g = createStandardGame(['A', 'B', 'C', 'D']);
+    const { state, frames } = executeRound(passAll(g));
+    expect(frames).toHaveLength(3);
+    expect(frames.every((f) => f.moves.length === 4)).toBe(true);
+    // 全員が中央 (3,3) に到達（同じノードに重なってよい）
+    expect(state.packets.every((pk) => pk.position.x === 3 && pk.position.y === 3)).toBe(true);
+    expect(state.round).toBe(2);
+    expect(state.turnOrder).toEqual(['B', 'C', 'D', 'A']);
+  });
+
+  it('編集フェーズ中は実行できない', () => {
+    expect(() => executeRound(createStandardGame(['A', 'B']))).toThrow();
+  });
+
+  /** A: (0,0)→東へ、宛先 (2,0)。B: (0,2)→東へ、宛先 (3,2)。 */
+  function raceGame(maxRounds = 10) {
+    return createGame({
+      config: { width: 4, height: 3, stepsPerExecution: 3, maxRounds },
+      players: [
+        { id: 'A', source: p(0, 0), heading: 'E', destination: p(2, 0) },
+        { id: 'B', source: p(0, 2), heading: 'E', destination: p(3, 2) },
+      ],
+      initialEdges: [
+        [p(0, 0), p(1, 0)], [p(1, 0), p(2, 0)],
+        [p(0, 2), p(1, 2)], [p(1, 2), p(2, 2)], [p(2, 2), p(3, 2)],
+      ],
+    });
+  }
+
+  it('配送完了者は編集から外れ、全員到達で終了し歩数で順位が付く', () => {
+    const { state } = executeRound(passAll(raceGame()));
+    expect(state.phase).toBe('finished');
+    expect(state.deliveries).toEqual([
+      { player: 'A', round: 1, step: 2 },
+      { player: 'B', round: 1, step: 3 },
+    ]);
+    expect(state.ranking).toEqual([['A'], ['B']]);
+  });
+
+  it('配送完了したプレイヤーは次ラウンドの手番に含まれない', () => {
+    // B の経路を切っておく
+    let g = raceGame();
+    g = ok(applyAction(g, { type: 'remove', player: 'A', a: p(2, 2), b: p(3, 2) }));
+    g = ok(applyAction(g, { type: 'pass', player: 'B' }));
+    const { state } = executeRound(g);
+    expect(state.phase).toBe('edit');
+    expect(state.turnOrder).toEqual(['B']);
+  });
+
+  it('最大ラウンドに達したら未到達者は残り距離で順位付けされる', () => {
+    const g = createGame({
+      config: { width: 5, height: 5, maxRounds: 1 },
+      players: [
+        { id: 'A', source: p(0, 0), heading: 'E', destination: p(4, 4) },
+        { id: 'B', source: p(0, 4), heading: 'E', destination: p(4, 0) },
+        { id: 'C', source: p(2, 2), heading: 'E', destination: p(3, 2) },
+      ],
+      initialEdges: [[p(0, 0), p(1, 0)]],
+    });
+    const { state } = executeRound(passAll(g));
+    expect(state.phase).toBe('finished');
+    // A は (1,0) で距離7、B は動けず距離8、C も動けず距離1
+    expect(state.ranking).toEqual([['C'], ['A'], ['B']]);
+  });
+});

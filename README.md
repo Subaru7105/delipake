@@ -61,7 +61,7 @@ npm start          # http://localhost:8787 で Web クライアントと WebSock
 Vercel では常駐する WebSocket サーバーを動かせないため、現在は **Web クライアントだけを公開し、オンライン対戦は無効** にしている。設定はリポジトリ直下の [vercel.json](vercel.json)。
 
 - Vercel でこのリポジトリをインポートする。Root Directory はリポジトリ直下のまま（変更しない）。
-- ビルドは `VITE_ONLINE=off npm run build -w @delipake/web`、出力は `apps/web/dist`（vercel.json で指定済み）。
+- ビルドは `VITE_ONLINE=off npm run build -w @delipake/web` の後、`apps/web/dist` をリポジトリ直下の `dist` にコピーして出力とする（vercel.json で指定済み。Vercel 側の Output Directory が既定の `dist` のままでも動くようにするため）。
 - タイトル画面のオンライン対戦ボタンは「準備中」の表示に置き換わる。
 
 | ビルド時の環境変数 | 内容 |

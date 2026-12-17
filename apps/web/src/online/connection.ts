@@ -1,0 +1,163 @@
+import type { PlayerId } from '@delipake/core';
+import type { ClientMessage, ErrorCode, RoomView, ServerMessage } from '@delipake/protocol';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ACTION_ERROR_TEXT } from '../useHotseatGame';
+
+export interface OnlineSession {
+  readonly code: string;
+  readonly token: string;
+  readonly playerId: PlayerId;
+}
+
+export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting';
+
+export interface ReceivedRoom {
+  readonly view: RoomView;
+  /** 受信時刻（残り時間・再生位置の基準） */
+  readonly receivedAt: number;
+}
+
+// タブごとに別のプレイヤーとして参加できるよう sessionStorage を使う（リロードでは保持される）
+const SESSION_KEY = 'delipake.session';
+const NAME_KEY = 'delipake.name';
+
+export function loadSession(): OnlineSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    return raw ? (JSON.parse(raw) as OnlineSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(s: OnlineSession | null): void {
+  if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else sessionStorage.removeItem(SESSION_KEY);
+}
+
+export const loadName = (): string => localStorage.getItem(NAME_KEY) ?? '';
+export const saveName = (name: string): void => localStorage.setItem(NAME_KEY, name);
+
+const ERROR_TEXT: Record<ErrorCode, string> = {
+  bad_message: '通信エラーが発生しました',
+  room_not_found: 'ルームが見つかりません。コードを確認してください',
+  room_full: 'ルームが満員です',
+  game_in_progress: 'このルームは対戦中です',
+  invalid_name: '名前を1〜12文字で入力してください',
+  session_expired: 'ルームとの接続が切れました。もう一度参加してください',
+  not_in_room: 'ルームに参加していません',
+  not_host: 'ホストだけが開始できます',
+  not_enough_players: '2人以上で開始できます',
+  cannot_start: '今は開始できません',
+  action_rejected: 'その操作はできません',
+};
+
+function errorText(code: ErrorCode, detail?: string): string {
+  if (code === 'action_rejected' && detail && detail in ACTION_ERROR_TEXT) {
+    return ACTION_ERROR_TEXT[detail as keyof typeof ACTION_ERROR_TEXT];
+  }
+  return ERROR_TEXT[code];
+}
+
+function wsUrl(): string {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}/ws`;
+}
+
+/**
+ * サーバーとの WebSocket 接続。切断時は自動で再接続し、保存済みのセッションで復帰する。
+ */
+export function useConnection() {
+  const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  const [session, setSession] = useState<OnlineSession | null>(loadSession);
+  const [room, setRoom] = useState<ReceivedRoom | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  const updateSession = useCallback((s: OnlineSession | null) => {
+    saveSession(s);
+    sessionRef.current = s;
+    setSession(s);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let retry = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const handle = (msg: ServerMessage) => {
+      switch (msg.t) {
+        case 'welcome':
+          updateSession({ code: msg.code, token: msg.token, playerId: msg.playerId });
+          setError(null);
+          return;
+        case 'room':
+          setRoom({ view: msg.room, receivedAt: Date.now() });
+          return;
+        case 'left':
+          updateSession(null);
+          setRoom(null);
+          return;
+        case 'error':
+          if (msg.code === 'session_expired') {
+            updateSession(null);
+            setRoom(null);
+          }
+          setError(errorText(msg.code, msg.detail));
+          return;
+      }
+    };
+
+    const open = () => {
+      setStatus(retry === 0 ? 'connecting' : 'reconnecting');
+      const ws = new WebSocket(wsUrl());
+      wsRef.current = ws;
+      ws.onopen = () => {
+        retry = 0;
+        setStatus('open');
+        const s = sessionRef.current;
+        if (s) ws.send(JSON.stringify({ t: 'resume', code: s.code, token: s.token } satisfies ClientMessage));
+      };
+      ws.onmessage = (e) => {
+        try {
+          handle(JSON.parse(String(e.data)) as ServerMessage);
+        } catch {
+          // 壊れたメッセージは無視する
+        }
+      };
+      ws.onclose = () => {
+        if (disposed) return;
+        wsRef.current = null;
+        setStatus('reconnecting');
+        timer = setTimeout(open, Math.min(5000, 500 * 2 ** retry++));
+      };
+    };
+
+    open();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      wsRef.current?.close();
+    };
+  }, [updateSession]);
+
+  const send = useCallback((msg: ClientMessage) => {
+    const ws = wsRef.current;
+    if (ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+      setError(null);
+    } else {
+      setError('サーバーに接続中です。少し待ってからもう一度試してください');
+    }
+  }, []);
+
+  const leave = useCallback(() => {
+    send({ t: 'leave' });
+    updateSession(null);
+    setRoom(null);
+  }, [send, updateSession]);
+
+  return { status, session, room, error, send, leave };
+}

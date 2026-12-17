@@ -2,12 +2,22 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
+const src = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+/** 開発中の WebSocket はゲームサーバー（apps/server）へ中継する */
+const proxy = {
+  '/ws': { target: `ws://localhost:${process.env.SERVER_PORT ?? 8787}`, ws: true },
+};
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    // core はビルドせずソースを直接参照する（開発中の変更が即座に反映される）
+    // 共有パッケージはビルドせずソースを直接参照する（開発中の変更が即座に反映される）
     alias: {
-      '@delipake/core': fileURLToPath(new URL('../../packages/core/src/index.ts', import.meta.url)),
+      '@delipake/core': src('../../packages/core/src/index.ts'),
+      '@delipake/protocol': src('../../packages/protocol/src/index.ts'),
     },
   },
+  server: { proxy },
+  preview: { proxy },
 });

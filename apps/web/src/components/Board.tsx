@@ -1,7 +1,7 @@
 import { edgeKey, nodeKey, type GameState, type PlayerId, type Point } from '@delipake/core';
 import { CELL, HIT_THICKNESS, NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
-import type { PacketView } from '../useHotseatGame';
+import type { PacketView } from '../game/view';
 import { PacketSprite } from './PacketSprite';
 
 interface Props {

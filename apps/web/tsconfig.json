@@ -12,7 +12,8 @@
     "noEmit": true,
     "types": ["vite/client"],
     "paths": {
-      "@delipake/core": ["../../packages/core/src/index.ts"]
+      "@delipake/core": ["../../packages/core/src/index.ts"],
+      "@delipake/protocol": ["../../packages/protocol/src/index.ts"]
     }
   },
   "include": ["src"]

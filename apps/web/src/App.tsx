@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { GameScreen } from './components/GameScreen';
 import { PacketSprite } from './components/PacketSprite';
+import { ONLINE_ENABLED } from './config';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
 import { PLAYER_STYLES } from './theme';
@@ -12,7 +13,9 @@ const inviteCode = (): string => new URLSearchParams(location.search).get('room'
 
 export function App() {
   // 招待リンクから来た場合や、オンライン対戦中にリロードした場合はオンライン画面から始める
-  const [mode, setMode] = useState<Mode>(() => (inviteCode() || loadSession() ? 'online' : 'title'));
+  const [mode, setMode] = useState<Mode>(() =>
+    ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : 'title',
+  );
   const local = useHotseatGame();
 
   const backToTitle = () => {
@@ -20,7 +23,7 @@ export function App() {
     setMode('title');
   };
 
-  if (mode === 'online') return <OnlineScreen initialCode={inviteCode()} onBack={backToTitle} />;
+  if (mode === 'online' && ONLINE_ENABLED) return <OnlineScreen initialCode={inviteCode()} onBack={backToTitle} />;
   if (mode === 'local' && local.controller) {
     return <GameScreen ctl={{ ...local.controller, quit: () => { local.controller?.quit(); setMode('title'); } }} />;
   }
@@ -51,9 +54,13 @@ function TitleScreen(props: { onLocal: (players: number, timer: boolean) => void
         ))}
       </div>
 
-      <button className="primary big" onClick={props.onOnline}>
-        オンライン対戦
-      </button>
+      {ONLINE_ENABLED ? (
+        <button className="primary big" onClick={props.onOnline}>
+          オンライン対戦
+        </button>
+      ) : (
+        <p className="notice">オンライン対戦は準備中です。ローカル対戦で遊べます。</p>
+      )}
 
       <fieldset>
         <legend>ローカル対戦（1台で交代プレイ）</legend>

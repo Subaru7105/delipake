@@ -1,6 +1,7 @@
 import type { PlayerId } from '@delipake/core';
 import type { ClientMessage, ErrorCode, RoomView, ServerMessage } from '@delipake/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { WS_URL_OVERRIDE } from '../config';
 import { ACTION_ERROR_TEXT } from '../useHotseatGame';
 
 export interface OnlineSession {
@@ -60,6 +61,7 @@ function errorText(code: ErrorCode, detail?: string): string {
 }
 
 function wsUrl(): string {
+  if (WS_URL_OVERRIDE) return WS_URL_OVERRIDE;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}/ws`;
 }

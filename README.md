@@ -55,3 +55,18 @@ npm start          # http://localhost:8787 で Web クライアントと WebSock
 | `WEB_ROOT` | `apps/web/dist` | 配信する Web クライアントの場所 |
 
 ヘルスチェック：`GET /healthz`
+
+## Vercel への公開（ローカル対戦のみ）
+
+Vercel では常駐する WebSocket サーバーを動かせないため、現在は **Web クライアントだけを公開し、オンライン対戦は無効** にしている。設定はリポジトリ直下の [vercel.json](vercel.json)。
+
+- Vercel でこのリポジトリをインポートする。Root Directory はリポジトリ直下のまま（変更しない）。
+- ビルドは `VITE_ONLINE=off npm run build -w @delipake/web`、出力は `apps/web/dist`（vercel.json で指定済み）。
+- タイトル画面のオンライン対戦ボタンは「準備中」の表示に置き換わる。
+
+| ビルド時の環境変数 | 内容 |
+|---|---|
+| `VITE_ONLINE` | `off` でオンライン対戦を無効化 |
+| `VITE_WS_URL` | ゲームサーバーの WebSocket URL（例：`wss://example.com/ws`）。未指定なら同じオリジンの `/ws` |
+
+将来オンライン対戦も公開する場合は、`apps/server` を常駐できるサービス（Render、Railway、Fly.io など）に置き、Vercel 側は `VITE_ONLINE` を外して `VITE_WS_URL` にそのサーバーを指定する。

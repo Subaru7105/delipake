@@ -10,7 +10,7 @@ import {
   type GameState,
   type PlayerId,
 } from '@delipake/core';
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GameController, Handover } from '../game/controller';
 import { playerStyle } from '../theme';
 import { AimStick, type DirAvailability } from './AimStick';
@@ -197,6 +197,8 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
   }, [game, executing, ctl.active]);
 
   const listRef = useRef<HTMLOListElement>(null);
+  // スクロールしたときだけ、左端の札の左右に影を出して後ろへ流れる札を隠す
+  const [scrolled, setScrolled] = useState(false);
   const itemRefs = useRef(new Map<string, HTMLLIElement>());
   const lastLeft = useRef(new Map<string, number>());
   const entriesKey = entries.map((e) => e.key).join(',');
@@ -226,7 +228,8 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
   return (
     <ol
       ref={listRef}
-      className="turn-order"
+      className={`turn-order ${scrolled ? 'scrolled' : ''}`}
+      onScroll={(ev) => setScrolled(ev.currentTarget.scrollLeft > 2)}
       tabIndex={0}
       aria-label={`手番の予定（左から順に番が来ます。横にスクロールで${LOOKAHEAD_ROUNDS}ラウンド先まで）`}
     >

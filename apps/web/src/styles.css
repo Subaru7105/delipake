@@ -101,10 +101,10 @@ button.big { font-size: 1.25rem; padding: 16px; }
 /* 今の番の人：左端に貼りつけ、スクロールしても見え続ける */
 .turn-order li.now {
   position: sticky; left: 0; z-index: 1;
-  font-weight: 800; background: #121a2e;
-  /* 光彩に加え、左右に背景色の影を出して、後ろへ流れる札がはみ出して見えないようにする */
-  box-shadow: 0 0 10px currentColor, -12px 0 0 var(--bg), 22px 0 12px 8px var(--bg);
+  font-weight: 800; background: #121a2e; box-shadow: 0 0 10px currentColor;
 }
+/* スクロール中だけ、左右に背景色の影を出して、後ろへ流れる札がはみ出して見えないようにする */
+.turn-order.scrolled li.now { box-shadow: 0 0 10px currentColor, -12px 0 0 var(--bg), 22px 0 12px 8px var(--bg); }
 .turn-order li.now .turn-order-sprite { animation: hop 0.9s ease-in-out infinite; }
 /* 自分の番：先のラウンドでも見つけやすいように */
 .turn-order li.mine:not(.now) { border-color: #e2e8f0; color: var(--text); background: #1b2540; }

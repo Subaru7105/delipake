@@ -35,7 +35,7 @@ export interface RoomOptions {
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
-  turnMs: 10_000,
+  turnMs: 25_000,
   handoverMs: 5_000,
   stepMs: 450,
   settleMs: 700,

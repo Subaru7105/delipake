@@ -17,7 +17,7 @@ import { ACTION_ERROR_TEXT } from './game/messages';
 import { packetsDuringExecution } from './game/view';
 import { PLAYER_STYLES } from './theme';
 
-export const TURN_MS = 10_000;
+export const TURN_MS = 25_000;
 export const STEP_MS = 450;
 /** 自分の番の前の待機時間（心の準備用）。この後に手番タイマーが始まる。 */
 export const HANDOVER_MS = 5_000;

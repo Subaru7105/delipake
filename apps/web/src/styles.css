@@ -117,14 +117,9 @@ button.big { font-size: 1.25rem; padding: 16px; }
 /* 線の編集：点から隣の点へなぞる。なぞる間は画面をスクロールさせない */
 .board.editable { touch-action: none; cursor: crosshair; -webkit-touch-callout: none; -webkit-user-select: none; }
 
-/* 長押しの進み具合（輪が一周したら切る予定になる） */
-.press-ring {
-  fill: none; stroke: #f87171; stroke-width: 5; stroke-linecap: round;
-  stroke-dasharray: 100; stroke-dashoffset: 100;
-  transform-box: fill-box; transform-origin: center; transform: rotate(-90deg);
-  animation: press-fill 450ms linear forwards;
-}
-@keyframes press-fill { to { stroke-dashoffset: 0; } }
+/* 線を切る：指の軌跡（はさみの通り道） */
+.cut-trail { fill: none; stroke: #f87171; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+.cut-trail.done { stroke-dasharray: 2 10; opacity: 0.5; }
 /* この手番でつなぐ線（下書き）はゆっくり明滅させて、まだ確定していないことを示す */
 .edge-draft { animation: draft-blink 1.4s ease-in-out infinite; }
 @keyframes draft-blink { 50% { opacity: 0.55; } }

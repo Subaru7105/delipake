@@ -302,7 +302,7 @@ export function useBotGame() {
         aim:
           myTurn && myPacket && !paused ? { player: ME, dir: game.plans[ME] ?? myPacket.heading, set: setAim } : null,
         draw: draft.draw,
-        press: draft.press,
+        cut: draft.cut,
         undo: draft.undo,
         redo: draft.redo,
         pass: draft.pass,

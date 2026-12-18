@@ -83,7 +83,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             activePlayer={executing ? null : ctl.active}
             interactive={ctl.canEdit}
             onDraw={ctl.draw}
-            onPress={ctl.press}
+            onCut={ctl.cut}
           />
           {executing && (
             <div className="banner">
@@ -248,7 +248,7 @@ function HandoverCard({ handover, name }: { handover: Handover; name: string }) 
 }
 
 function editHint(game: GameState): string {
-  if (!usedAny(game)) return '点から隣の点へなぞると線をつなぎ、線を長押しすると切ります（各1本まで）。進む方向は下のスティックで';
+  if (!usedAny(game)) return '点から隣の点へなぞると線をつなぎ、線を横切るようになぞると切ります（各1本まで）。進む方向は下のスティックで';
   return '「手番終了」か時間切れで確定します。上の ↶ ↷ で戻す／進む';
 }
 

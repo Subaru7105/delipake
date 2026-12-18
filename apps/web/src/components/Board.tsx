@@ -13,26 +13,26 @@ interface Props {
   interactive: boolean;
   /** 点から隣の点へなぞり終えたとき（線をつなぐ） */
   onDraw: (slot: Slot) => void;
-  /** 線を長押ししたとき（切る予定にする／取りやめる） */
-  onPress: (slot: Slot) => void;
+  /** 線を横切るようになぞったとき（切る予定にする／取りやめる） */
+  onCut: (slot: Slot) => void;
 }
 
-/** なぞり始められる、点の中心からの距離 */
+/** なぞり始められる、点の中心からの距離。これより外から始めると「切る」操作になる */
 const GRAB_R = 42;
-/** 長押しを受け付ける、線からの距離 */
-const PRESS_R = 26;
-/** 長押しと判定するまでの時間 */
-export const LONG_PRESS_MS = 450;
-/** これ以上指が動いたら長押しではなく、なぞる操作とみなす */
+/** 線の端（点の近く）は横切っても切らない。つなぐ操作と紛れないようにするため */
+const CUT_INSET = 20;
+/** これ以上指が動いたら、なぞる操作として線を伸ばし始める */
 const MOVE_TOL = 12;
+/** 切る操作の軌跡として残す点の数 */
+const TRAIL_MAX = 40;
 
-interface Gesture {
-  readonly start: { x: number; y: number };
-  /** なぞり始めの点（点の近くで押したとき） */
-  readonly node: Point | null;
-  /** 長押しの対象の線（線の近くで押したとき） */
-  readonly slot: Slot | null;
-}
+type Xy = { readonly x: number; readonly y: number };
+
+type Gesture =
+  /** 点から始めた：隣の点へなぞって線をつなぐ */
+  | { readonly kind: 'draw'; readonly start: Xy; readonly node: Point }
+  /** 点から離れた場所から始めた：線を横切って切る（1回のなぞりで1本まで） */
+  | { readonly kind: 'cut'; trail: Xy[]; done: boolean };
 /** これ以上引っぱると隣のノードにつながる（1マスに対する割合） */
 const SNAP_RATIO = 0.5;
 
@@ -56,7 +56,7 @@ const STACK_OFFSETS: Record<number, [number, number][]> = {
 const PREVIEW_SHIFT = [-6, -2, 2, 6];
 
 export function Board(props: Props) {
-  const { game, packets, previews, activePlayer, interactive, onDraw, onPress } = props;
+  const { game, packets, previews, activePlayer, interactive, onDraw, onCut } = props;
   const { width, height } = boardSize(game.config);
   const slots = allSlots(game.config);
   const { add: draftAdd, remove: draftRemove } = game.phase === 'edit' ? game.turnEdits : { add: null, remove: null };
@@ -65,17 +65,14 @@ export function Board(props: Props) {
 
   const svgRef = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  /** 長押し中の場所（進み具合の輪を出す） */
-  const [pressing, setPressing] = useState<{ x: number; y: number } | null>(null);
+  /** 切る操作の指の軌跡（done：もう切った） */
+  const [trail, setTrail] = useState<{ points: readonly Xy[]; done: boolean } | null>(null);
 
   const reset = () => {
-    if (pressTimer.current) clearTimeout(pressTimer.current);
-    pressTimer.current = null;
     gesture.current = null;
     setDrag(null);
-    setPressing(null);
+    setTrail(null);
   };
   // 手番が終わったら操作の途中でも取りやめる
   useEffect(() => {
@@ -97,23 +94,11 @@ export function Board(props: Props) {
     const near = { x: Math.round((at.x - MARGIN) / CELL), y: Math.round((at.y - MARGIN) / CELL) };
     const nodeDist = Math.hypot(at.x - toPx(near.x), at.y - toPx(near.y));
     const node = inBounds(game.config, near) && nodeDist <= GRAB_R ? near : null;
-    // 点の真上は長押しの対象にしない（どの線か決められないため）
-    const pressable = draftAdd ? [...game.edges, { a: draftAdd[0], b: draftAdd[1], owner: null }] : game.edges;
-    const slot = nodeDist > NODE_R + 6 ? nearestEdge(pressable, at) : null;
-    if (!node && !slot) return;
 
     e.currentTarget.setPointerCapture(e.pointerId);
     e.preventDefault();
     reset();
-    gesture.current = { start: at, node, slot };
-    if (slot) {
-      setPressing(at);
-      pressTimer.current = setTimeout(() => {
-        reset();
-        navigator.vibrate?.(15);
-        onPress(slot);
-      }, LONG_PRESS_MS);
-    }
+    gesture.current = node ? { kind: 'draw', start: at, node } : { kind: 'cut', trail: [at], done: false };
   };
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
@@ -121,15 +106,23 @@ export function Board(props: Props) {
     if (!g) return;
     const at = toSvg(e);
     if (!at) return;
-    if (!drag && Math.hypot(at.x - g.start.x, at.y - g.start.y) < MOVE_TOL) return;
-    // 動いたら長押しは取りやめ、点から始めていればなぞる操作
-    if (pressTimer.current) clearTimeout(pressTimer.current);
-    pressTimer.current = null;
-    setPressing(null);
-    if (!g.node) {
-      gesture.current = null;
+    if (g.kind === 'cut') {
+      const prev = g.trail[g.trail.length - 1]!;
+      g.trail = [...g.trail, at].slice(-TRAIL_MAX);
+      if (!g.done) {
+        // この手番でつないだ線（下書き）も切れる（つなぐのを取りやめる）
+        const cuttable = draftAdd ? [...game.edges, { a: draftAdd[0], b: draftAdd[1], owner: null }] : game.edges;
+        const slot = crossedEdge(cuttable, prev, at);
+        if (slot) {
+          g.done = true;
+          navigator.vibrate?.(15);
+          onCut(slot);
+        }
+      }
+      setTrail({ points: g.trail, done: g.done });
       return;
     }
+    if (!drag && Math.hypot(at.x - g.start.x, at.y - g.start.y) < MOVE_TOL) return;
     setDrag({ from: g.node, at, to: dragTarget(game, g.node, at) });
   };
 
@@ -308,8 +301,12 @@ export function Board(props: Props) {
       </g>
 
       {drag && <DragLine drag={drag} color={draftColor} />}
-      {pressing && (
-        <circle className="press-ring" cx={pressing.x} cy={pressing.y} r={26} pathLength={100} pointerEvents="none" />
+      {trail && trail.points.length > 1 && (
+        <polyline
+          className={`cut-trail ${trail.done ? 'done' : ''}`}
+          points={trail.points.map((p) => `${p.x},${p.y}`).join(' ')}
+          pointerEvents="none"
+        />
       )}
     </svg>
   );
@@ -364,24 +361,25 @@ function DragLine({ drag, color }: { drag: Drag; color: string }) {
   );
 }
 
-/** 押した位置に最も近い線（PRESS_R 以内）。線は縦か横なので点と線分の距離で測る */
-function nearestEdge(edges: readonly Edge[], at: { x: number; y: number }): Slot | null {
-  let best: Slot | null = null;
-  let bestDist = PRESS_R;
+/**
+ * 指が p から q へ動いたときに横切った線（なければ null）。線は縦か横なので、線の延長と交わる点で判定する。
+ * 線の端（点から CUT_INSET 以内）を横切ったときは切らない。
+ */
+function crossedEdge(edges: readonly Edge[], p: Xy, q: Xy): Slot | null {
   for (const e of edges) {
-    const x1 = toPx(Math.min(e.a.x, e.b.x));
-    const x2 = toPx(Math.max(e.a.x, e.b.x));
-    const y1 = toPx(Math.min(e.a.y, e.b.y));
-    const y2 = toPx(Math.max(e.a.y, e.b.y));
-    const dx = at.x < x1 ? x1 - at.x : at.x > x2 ? at.x - x2 : 0;
-    const dy = at.y < y1 ? y1 - at.y : at.y > y2 ? at.y - y2 : 0;
-    const d = Math.hypot(dx, dy);
-    if (d < bestDist) {
-      bestDist = d;
-      best = normalizeSlot(e.a, e.b);
-    }
+    const horizontal = e.a.y === e.b.y;
+    // 線に沿う軸（along）と、線を横切る軸（across）
+    const line = horizontal ? toPx(e.a.y) : toPx(e.a.x);
+    const pa = horizontal ? p.y : p.x;
+    const qa = horizontal ? q.y : q.x;
+    if (pa === qa || (pa - line) * (qa - line) > 0) continue;
+    const t = (line - pa) / (qa - pa);
+    const along = horizontal ? p.x + t * (q.x - p.x) : p.y + t * (q.y - p.y);
+    const lo = toPx(horizontal ? Math.min(e.a.x, e.b.x) : Math.min(e.a.y, e.b.y)) + CUT_INSET;
+    const hi = toPx(horizontal ? Math.max(e.a.x, e.b.x) : Math.max(e.a.y, e.b.y)) - CUT_INSET;
+    if (along >= lo && along <= hi) return normalizeSlot(e.a, e.b);
   }
-  return best;
+  return null;
 }
 
 function DraftMark({ pair, color, text }: { pair: readonly [Point, Point]; color: string; text: string }) {

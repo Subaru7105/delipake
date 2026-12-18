@@ -89,7 +89,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
         ? { player: me, dir: game.plans[me] ?? myPacket.heading, set: setAim }
         : null,
     draw: draft.draw,
-    press: draft.press,
+    cut: draft.cut,
     undo: draft.undo,
     redo: draft.redo,
     pass: draft.pass,

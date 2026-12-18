@@ -30,3 +30,5 @@ export {
 export { createStandardGame, STANDARD_WIDTH, STANDARD_HEIGHT } from './presets.js';
 export { decideBotMove, type BotMove, type BotOptions } from './bot.js';
 export { upcomingTurns, type ScheduleEntry } from './schedule.js';
+export * from './race.js';
+export { plannedPath, decideRaceBuild, decideRaceRoute, type RaceBotOptions } from './raceBot.js';

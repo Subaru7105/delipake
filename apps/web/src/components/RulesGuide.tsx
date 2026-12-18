@@ -1,51 +1,43 @@
 import {
-  createGame,
-  DEFAULT_CONFIG,
-  DELTA,
+  createRace,
   edgeKey,
-  type Dir,
+  RACE_DEFAULTS,
   type EdgePair,
-  type GameState,
   type PlayerId,
-  type PlayerSetup,
   type Point,
+  type RaceBuild,
+  type RaceState,
 } from '@delipake/core';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { boardSize, toPx, type Slot } from '../geometry';
-import type { PacketView } from '../game/view';
-import { playerStyle } from '../theme';
-import { Board, type Drag } from './Board';
+import { RaceBoard, type RaceBoardMode, type RacePacketView } from '../race/RaceBoard';
+import { BUILD_MS, ROUTE_MS } from '../race/useRaceGame';
+import type { Drag } from './board/hitTest';
 
 /**
- * タイトル画面の遊び方。実際の盤面（Board）を小さく表示し、指の動きと結果を自動でループ再生する。
+ * 遊び方のカード。実際の盤面（RaceBoard）を小さく表示し、指の動きと結果を自動でループ再生する。
  * GIF ではなく本物の部品で描くので、UI を変えても説明が自動で追従する。
  */
 
-const W = 4;
+const W = 5;
 const H = 3;
 const P = (x: number, y: number): Point => ({ x, y });
-const pair = (a: Point, b: Point): EdgePair => [a, b];
 const slot = (a: Point, b: Point): Slot => ({ a, b });
-const packet = (player: PlayerId, at: Point, heading: Dir, status: PacketView['status'] = 'moving'): PacketView => ({
-  player,
-  position: at,
-  heading,
-  status,
-});
+const at = (player: PlayerId, p: Point, finished = false): RacePacketView => ({ player, position: p, finished });
 
 /** 図解の1場面 */
 interface Scene {
-  /** この場面を見せる時間 */
   readonly ms: number;
-  readonly game: GameState;
-  readonly packets: readonly PacketView[];
-  readonly previews?: ReadonlyMap<PlayerId, Point[]>;
+  readonly race: RaceState;
+  readonly packets: readonly RacePacketView[];
+  readonly mode?: RaceBoardMode;
+  readonly build?: RaceBuild | null;
+  readonly route?: readonly Point[] | null;
+  readonly routes?: ReadonlyMap<PlayerId, readonly Point[]> | null;
   /** 指の位置（マス単位の座標）。down は押している */
   readonly finger?: { readonly x: number; readonly y: number; readonly down: boolean } | null;
   readonly drag?: Drag | null;
   readonly selected?: Slot | null;
-  /** スティックの向き（方向を選ぶ図解のみ） */
-  readonly stick?: Dir | null;
   /** 盤面の下に出す短い説明 */
   readonly note?: string;
   /** ここから盤面を作り直す（パケットが逆戻りするアニメーションを出さない） */
@@ -58,196 +50,213 @@ interface Demo {
   readonly scenes: () => Scene[];
 }
 
-/** 図解用の小さな盤面。edges の owner を指定すると、その人の線として描く */
-function board(
-  players: readonly PlayerSetup[],
-  edges: readonly (readonly [Point, Point, PlayerId?])[],
-): GameState {
-  const game = createGame({
+/**
+ * 図解用の小さなコース。P1（●）は (0,1) から地点 (2,0) → ゴール (4,1)、P2（▲）は (0,2) から (2,2) → (4,0)。
+ * 線の後ろに重なり（塗った人。初期線は null）を並べると、その重なりで描く。
+ */
+function course(edges: readonly (readonly [Point, Point, ...(PlayerId | null)[]])[], players: 1 | 2 = 2): RaceState {
+  const race = createRace({
     config: { width: W, height: H },
-    players,
+    players: [
+      { id: 'P1', start: P(0, 1), checkpoints: [P(2, 0), P(4, 1)] },
+      { id: 'P2', start: P(0, 2), checkpoints: [P(2, 2), P(4, 0)] },
+    ].slice(0, players),
     initialEdges: edges.map(([a, b]) => [a, b] as const),
   });
-  const owners = new Map(edges.filter((e) => e[2]).map(([a, b, o]) => [edgeKey(a, b), o!]));
-  return { ...game, edges: game.edges.map((e) => ({ ...e, owner: owners.get(edgeKey(e.a, e.b)) ?? null })) };
+  const layers = new Map(edges.map(([a, b, ...l]) => [edgeKey(a, b), l.length ? l : [null]]));
+  return { ...race, edges: race.edges.map((e) => ({ ...e, layers: layers.get(edgeKey(e.a, e.b)) ?? e.layers })) };
 }
 
-const withDraft = (game: GameState, adds: readonly EdgePair[], remove: EdgePair | null): GameState => ({
-  ...game,
-  turnEdits: { adds, removes: remove ? [remove] : [] },
-});
+/** 場面のパケットの位置（next は通った地点の数） */
+function moved(race: RaceState, where: readonly [PlayerId, Point, number][]): RaceState {
+  return { ...race, packets: where.map(([player, position, next]) => ({ player, position, next })) };
+}
 
-const ME: PlayerSetup = { id: 'P1', source: P(0, 1), heading: 'E', destination: P(3, 1) };
-const RIVAL: PlayerSetup = { id: 'P2', source: P(0, 2), heading: 'E', destination: P(3, 0) };
+const build = (adds: EdgePair[], removes: EdgePair[] = []): RaceBuild => ({ adds, removes });
+const dragAt = (x: number, y: number) => ({ x: toPx(x), y: toPx(y) });
 
 const DEMOS: readonly Demo[] = [
   {
     title: '目的',
-    text: `自分のパケット（テープの色）を、同じ記号の宛先サーバーへ届けよう。早く届けた人が勝ち（最大${DEFAULT_CONFIG.maxRounds}ラウンド）。`,
+    text: `自分の色の地点を 1 → 2 → … → ゴール の順に通ろう。地点とゴールは人ごとに違います。早くゴールした人が勝ち（最大${RACE_DEFAULTS.maxTurns}ターン）。`,
     scenes: () => {
-      const g = board([ME], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)], [P(2, 1), P(3, 1)]]);
-      const path = new Map([['P1', [P(0, 1), P(1, 1), P(2, 1), P(3, 1)]]]);
+      const r = course([[P(0, 1), P(1, 1)], [P(1, 1), P(1, 0)], [P(1, 0), P(2, 0)], [P(2, 0), P(3, 0)], [P(3, 0), P(3, 1)], [P(3, 1), P(4, 1)]], 1);
+      const path = [P(0, 1), P(1, 1), P(1, 0), P(2, 0), P(3, 0), P(3, 1), P(4, 1)];
+      const step = (i: number, ms: number, note?: string): Scene => ({
+        ms,
+        race: moved(r, [['P1', path[i]!, i >= 6 ? 2 : i >= 3 ? 1 : 0]]),
+        packets: [at('P1', path[i]!, i === 6)],
+        route: path.slice(i),
+        ...(note ? { note } : {}),
+      });
       return [
-        { ms: 1400, game: g, packets: [packet('P1', P(0, 1), 'E')], previews: path, reset: true, note: '● の宛先をめざす' },
-        { ms: 700, game: g, packets: [packet('P1', P(1, 1), 'E')] },
-        { ms: 700, game: g, packets: [packet('P1', P(2, 1), 'E')] },
-        { ms: 1800, game: g, packets: [packet('P1', P(3, 1), 'E', 'delivered')], note: '配送完了！' },
+        { ...step(0, 1400, '● の地点 1 → ゴールへ'), reset: true },
+        step(1, 450), step(2, 450), step(3, 900, '地点 1 を通過 ✓'), step(4, 450), step(5, 450),
+        step(6, 1800, 'ゴール！'),
+      ];
+    },
+  },
+  {
+    title: 'ターンの流れ',
+    text: `全員が同時に「構築（${BUILD_MS / 1000}秒）→ ルート（${ROUTE_MS / 1000}秒）→ 実行」を繰り返します。ほかの人の構築は、締め切るまで見えません。`,
+    scenes: () => {
+      const r = course([[P(0, 1), P(1, 1)], [P(0, 2), P(1, 2)]]);
+      const b = build([[P(1, 1), P(1, 0)], [P(1, 0), P(2, 0)]]);
+      const built = course([
+        [P(0, 1), P(1, 1)], [P(0, 2), P(1, 2)],
+        [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P1'], [P(1, 2), P(2, 2), 'P2'],
+      ]);
+      const mine = [P(0, 1), P(1, 1), P(1, 0), P(2, 0)];
+      const theirs = [P(0, 2), P(1, 2), P(2, 2)];
+      const routes = new Map<PlayerId, readonly Point[]>([['P1', mine], ['P2', theirs]]);
+      const packets = (i: number) => [at('P1', mine[Math.min(i, 3)]!), at('P2', theirs[Math.min(i, 2)]!)];
+      return [
+        { ms: 1700, race: r, packets: packets(0), mode: 'build', build: b, reset: true, note: '① 構築：線をつなぐ・切る' },
+        { ms: 2000, race: built, packets: packets(0), mode: 'route', route: mine, note: '② ルート：みんなの線が見える。道を描く' },
+        { ms: 500, race: built, packets: packets(1), route: mine.slice(1), routes, note: '③ 実行：全員が同時に進む' },
+        { ms: 500, race: built, packets: packets(2), route: mine.slice(2), routes, note: '③ 実行：全員が同時に進む' },
+        { ms: 1600, race: built, packets: packets(3), route: mine.slice(3), routes, note: '③ 実行：全員が同時に進む' },
       ];
     },
   },
   {
     title: '線をつなぐ',
-    text: '自分の手番に、点から隣の点へなぞると線を1本つなげます（点と点の間をタップして「＋ つなぐ」でも可）。「手番終了」か時間切れで確定。',
+    text: `構築では、点から隣の点へなぞると線をつなげます（点と点の間をタップして「＋ つなぐ」でも可）。線は1人${RACE_DEFAULTS.stock}本のストックから使い、回復しません。`,
     scenes: () => {
-      const g = board([ME], [[P(0, 1), P(1, 1)]]);
-      const pk = [packet('P1', P(0, 1), 'E')];
+      const r = course([[P(0, 1), P(1, 1)]], 1);
+      const pk = [at('P1', P(0, 1))];
       const from = P(1, 1);
       return [
-        { ms: 700, game: g, packets: pk, finger: { x: 1.35, y: 1.7, down: false }, reset: true },
-        { ms: 450, game: g, packets: pk, finger: { x: 1, y: 1, down: true } },
+        { ms: 700, race: r, packets: pk, mode: 'build', finger: { x: 1.35, y: 1.7, down: false }, reset: true },
+        { ms: 450, race: r, packets: pk, mode: 'build', finger: { x: 1, y: 1, down: true } },
         {
-          ms: 400, game: g, packets: pk, finger: { x: 1.45, y: 1, down: true },
-          drag: { from, at: { x: toPx(1.45), y: toPx(1) }, to: null },
+          ms: 400, race: r, packets: pk, mode: 'build', finger: { x: 1, y: 0.55, down: true },
+          drag: { from, at: dragAt(1, 0.55), to: null },
         },
         {
-          ms: 600, game: g, packets: pk, finger: { x: 2, y: 1, down: true },
-          drag: { from, at: { x: toPx(2), y: toPx(1) }, to: P(2, 1) },
+          ms: 600, race: r, packets: pk, mode: 'build', finger: { x: 1, y: 0, down: true },
+          drag: { from, at: dragAt(1, 0), to: P(1, 0) },
         },
         {
-          ms: 1800, game: withDraft(g, [pair(P(1, 1), P(2, 1))], null), packets: pk,
-          finger: { x: 2.3, y: 1.6, down: false }, note: '＋ 1手番に1本',
+          ms: 1800, race: r, packets: pk, mode: 'build', build: build([[P(1, 0), P(1, 1)]]),
+          finger: { x: 1.5, y: 0.6, down: false }, note: 'ストックを1本使う',
         },
       ];
     },
   },
   {
-    title: '線を切る',
-    text: '線をタップして「✂ 切る」を押すと、線を1本切れます。他の人の線も切れるので、邪魔に使おう。',
+    title: '回収して使い回す',
+    text: '自分の線をタップして「♻ 回収 +1」を押すと、ストックが1本戻ります。通り過ぎた後ろの線を回収して、前に使い回そう。',
     scenes: () => {
-      const g = board([ME], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)], [P(2, 1), P(3, 1), 'P2']]);
-      const pk = [packet('P1', P(0, 1), 'E')];
-      const target = slot(P(2, 1), P(3, 1));
+      const r = moved(course([[P(0, 1), P(1, 1), 'P1'], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P1']], 1), [
+        ['P1', P(2, 0), 1],
+      ]);
+      const pk = [at('P1', P(2, 0))];
+      const back = slot(P(0, 1), P(1, 1));
       return [
-        { ms: 700, game: g, packets: pk, finger: { x: 2.5, y: 1.7, down: false }, reset: true },
-        { ms: 300, game: g, packets: pk, finger: { x: 2.5, y: 1.05, down: true } },
-        { ms: 800, game: g, packets: pk, finger: { x: 2.5, y: 1.05, down: false }, selected: target, note: 'タップで選ぶ' },
-        { ms: 550, game: g, packets: pk, finger: { x: 2.5, y: 0.55, down: false }, selected: target },
-        { ms: 300, game: g, packets: pk, finger: { x: 2.5, y: 0.55, down: true }, selected: target },
+        { ms: 900, race: r, packets: pk, mode: 'build', reset: true, note: '後ろに自分の線が残っている' },
+        { ms: 500, race: r, packets: pk, mode: 'build', finger: { x: 0.5, y: 1, down: true }, selected: back },
+        { ms: 1100, race: r, packets: pk, mode: 'build', finger: { x: 0.5, y: 1.1, down: false }, selected: back },
+        { ms: 1300, race: r, packets: pk, mode: 'build', build: build([], [[back.a, back.b]]), note: '♻ 回収：ストック +1' },
         {
-          ms: 1800, game: withDraft(g, [], pair(target.a, target.b)), packets: pk,
-          finger: { x: 2.8, y: 0.3, down: false }, note: '× 1手番に1本',
+          ms: 1800, race: r, packets: pk, mode: 'build', build: build([[P(2, 0), P(3, 0)]], [[back.a, back.b]]),
+          note: '回収した1本を前に使う',
         },
+      ];
+    },
+  },
+  {
+    title: '切って邪魔する',
+    text: 'ほかの人の線や初期の線は「✂ 切る」で切れます。ただし、ストックを1本ずっと失います（切られた人には1本戻ります）。',
+    scenes: () => {
+      const r = course([[P(0, 2), P(1, 2), 'P2'], [P(1, 2), P(2, 2), 'P2'], [P(0, 1), P(1, 1)]]);
+      const pk = [at('P1', P(0, 1)), at('P2', P(0, 2))];
+      const target = slot(P(1, 2), P(2, 2));
+      const after = course([[P(0, 2), P(1, 2), 'P2'], [P(0, 1), P(1, 1)]]);
+      return [
+        { ms: 900, race: r, packets: pk, mode: 'build', reset: true },
+        { ms: 500, race: r, packets: pk, mode: 'build', finger: { x: 1.5, y: 2, down: true }, selected: target },
+        { ms: 1200, race: r, packets: pk, mode: 'build', finger: { x: 1.6, y: 1.6, down: false }, selected: target },
+        { ms: 1200, race: r, packets: pk, mode: 'build', build: build([], [[target.a, target.b]]), note: '✂ 切る：ストック −1' },
+        { ms: 1800, race: after, packets: pk, note: '締め切ると、▲ の線が消える' },
       ];
     },
   },
   {
     title: '重ね塗り',
-    text: '線の上をなぞると重ね塗り（「つなぐ」を1回使う）。重ね塗りした線は、切られても1回分残ります。絶対に通りたい線を守ろう。',
+    text: '既にある線に「重ね塗り」すると、切られても1回分残ります（ストックを1本使います）。絶対に通りたい線の守りに。',
     scenes: () => {
-      const target = pair(P(1, 1), P(2, 1));
-      const g = board([ME], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)], [P(2, 1), P(3, 1)]]);
-      const pk = [packet('P1', P(0, 1), 'E')];
-      const layered = (layers: number): GameState => ({
-        ...g,
-        edges: g.edges.map((e) =>
-          edgeKey(e.a, e.b) === edgeKey(target[0], target[1])
-            ? { ...e, owner: 'P1', ...(layers > 1 ? { layers } : {}) }
-            : e,
-        ),
+      const line = slot(P(1, 1), P(2, 1));
+      const r = course([[P(0, 1), P(1, 1)], [line.a, line.b]]);
+      const pk = [at('P1', P(0, 1)), at('P2', P(0, 2))];
+      const layered = course([[P(0, 1), P(1, 1)], [line.a, line.b, null, 'P1']]);
+      const saved = course([[P(0, 1), P(1, 1)], [line.a, line.b, 'P1']]);
+      return [
+        { ms: 800, race: r, packets: pk, mode: 'build', finger: { x: 1.5, y: 1.1, down: true }, selected: line, reset: true },
+        { ms: 1200, race: r, packets: pk, mode: 'build', finger: { x: 1.7, y: 0.6, down: false }, selected: line },
+        { ms: 1200, race: r, packets: pk, mode: 'build', build: build([[line.a, line.b]]), note: '重ね塗り' },
+        { ms: 1400, race: layered, packets: pk, note: '×2：2重になった' },
+        { ms: 1900, race: saved, packets: pk, note: '同時に切られても、1回分残る' },
+      ];
+    },
+  },
+  {
+    title: 'ルートを描く',
+    text: 'ルートでは、自分のパケットから線の上をなぞって、一筆書きで道を描きます。途中で離しても、矢印の先から続けて描けます。道の途中の点を押すと、そこまで戻せます。',
+    scenes: () => {
+      const r = course([[P(0, 1), P(1, 1)], [P(1, 1), P(1, 0)], [P(1, 0), P(2, 0)], [P(2, 0), P(3, 0)], [P(3, 0), P(3, 1)], [P(3, 1), P(4, 1)]], 1);
+      const pk = [at('P1', P(0, 1))];
+      const full = [P(0, 1), P(1, 1), P(1, 0), P(2, 0), P(3, 0), P(3, 1), P(4, 1)];
+      const s = (n: number, ms: number, finger: { x: number; y: number; down: boolean }, note?: string): Scene => ({
+        ms, race: r, packets: pk, mode: 'route', route: full.slice(0, n), finger, ...(note ? { note } : {}),
       });
       return [
-        { ms: 700, game: g, packets: pk, finger: { x: 1.35, y: 1.7, down: false }, reset: true },
-        { ms: 400, game: g, packets: pk, finger: { x: 1, y: 1, down: true } },
-        {
-          ms: 600, game: g, packets: pk, finger: { x: 2, y: 1, down: true },
-          drag: { from: P(1, 1), at: { x: toPx(2), y: toPx(1) }, to: P(2, 1) },
-        },
-        { ms: 1300, game: withDraft(g, [target], null), packets: pk, finger: { x: 2.3, y: 1.6, down: false }, note: '線の上をなぞると「重」' },
-        { ms: 1500, game: layered(2), packets: pk, note: '手番終了で ×2 に' },
-        { ms: 1300, game: withDraft(layered(2), [], target), packets: pk, note: '他の人に切られても…' },
-        { ms: 1900, game: layered(1), packets: pk, note: '1回分残る！' },
+        { ...s(1, 900, { x: 0.3, y: 1.6, down: false }, 'パケットからなぞる'), reset: true },
+        s(1, 350, { x: 0, y: 1, down: true }, 'パケットからなぞる'),
+        s(2, 350, { x: 1, y: 1, down: true }, 'パケットからなぞる'),
+        s(3, 350, { x: 1, y: 0, down: true }, 'パケットからなぞる'),
+        s(4, 700, { x: 2, y: 0, down: true }, 'パケットからなぞる'),
+        s(4, 1200, { x: 2.3, y: 0.7, down: false }, '離しても大丈夫'),
+        s(4, 600, { x: 2, y: 0, down: true }, '矢印の先から続ける'),
+        s(5, 350, { x: 3, y: 0, down: true }, '矢印の先から続ける'),
+        s(6, 350, { x: 3, y: 1, down: true }, '矢印の先から続ける'),
+        s(7, 1800, { x: 4, y: 1, down: true }, 'ゴールまでつながった！'),
       ];
     },
   },
   {
-    title: 'パスでためる',
-    text: `つなぐも切るもしないでパスすると、次の手番につなげる線と切れる線がそれぞれ＋1（最大＋${DEFAULT_CONFIG.maxSavedAdds}）。使うと、ためた分は元に戻ります。`,
+    title: '実行',
+    text: '全員が描いた道を最後まで同時に進みます。パケットどうしはぶつかりません。ほかの人の地点は素通りできます。',
     scenes: () => {
-      const g = board([ME], [[P(0, 1), P(1, 1)]]);
-      const pk = [packet('P1', P(0, 1), 'E')];
-      const first = pair(P(1, 1), P(2, 1));
-      const second = pair(P(2, 1), P(3, 1));
+      const r = course([
+        [P(0, 1), P(1, 1)], [P(1, 1), P(1, 0)], [P(1, 0), P(2, 0)],
+        [P(0, 2), P(1, 2), 'P2'], [P(1, 2), P(2, 2), 'P2'],
+      ]);
+      const mine = [P(0, 1), P(1, 1), P(1, 0), P(2, 0)];
+      const theirs = [P(0, 2), P(1, 2), P(2, 2)];
+      const routes = new Map<PlayerId, readonly Point[]>([['P1', mine], ['P2', theirs]]);
+      const s = (i: number, ms: number, note: string): Scene => {
+        const m = Math.min(i, 3);
+        const t = Math.min(i, 2);
+        return {
+          ms,
+          race: moved(r, [['P1', mine[m]!, m >= 3 ? 1 : 0], ['P2', theirs[t]!, t >= 2 ? 1 : 0]]),
+          packets: [at('P1', mine[m]!), at('P2', theirs[t]!)],
+          route: mine.slice(m),
+          routes,
+          note,
+        };
+      };
       return [
-        { ms: 1500, game: g, packets: pk, reset: true, note: '何もせず「パス」すると…' },
-        { ms: 1400, game: g, packets: pk, note: '次の手番は 2本 つなげて、2本 切れる！' },
-        { ms: 350, game: g, packets: pk, finger: { x: 1, y: 1, down: true } },
-        {
-          ms: 450, game: g, packets: pk, finger: { x: 2, y: 1, down: true },
-          drag: { from: P(1, 1), at: { x: toPx(2), y: toPx(1) }, to: P(2, 1) },
-        },
-        { ms: 350, game: withDraft(g, [first], null), packets: pk, finger: { x: 2, y: 1, down: false } },
-        { ms: 300, game: withDraft(g, [first], null), packets: pk, finger: { x: 2, y: 1, down: true } },
-        {
-          ms: 450, game: withDraft(g, [first], null), packets: pk, finger: { x: 3, y: 1, down: true },
-          drag: { from: P(2, 1), at: { x: toPx(3), y: toPx(1) }, to: P(3, 1) },
-        },
-        {
-          ms: 2000, game: withDraft(g, [first, second], null), packets: pk,
-          finger: { x: 3.2, y: 1.7, down: false }, note: '2本つないだ → ためた分は 0 に',
-        },
-      ];
-    },
-  },
-  {
-    title: '進む方向を選ぶ',
-    text: '盤面の下のスティックで、パケットが進む方向を選びます。選んだ方向はキャラの横の光る矢印で分かります（線がなければ点線）。自分の手番でなくても選び直せます。他の人には見えません。',
-    scenes: () => {
-      const g = board([ME], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)], [P(1, 0), P(1, 1)]]);
-      const at = P(1, 1);
-      const go = (d: Dir, to: Point, note: string): Scene => ({
-        ms: 1500, game: g, packets: [packet('P1', at, d)], stick: d,
-        previews: new Map([['P1', [at, to]]]), note,
-      });
-      return [
-        { ...go('E', P(2, 1), '右へ進む'), reset: true },
-        go('N', P(1, 0), '上へ進む'),
-        go('S', at, '下は線がない → 進めない'),
-      ];
-    },
-  },
-  {
-    title: '全員が1マス進む',
-    text: '全員の手番が終わると、全パケットが一斉に1マス進みます。選んだ方向に線がなければ、その場に留まります。',
-    scenes: () => {
-      const g = board([ME, RIVAL], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)]]);
-      return [
-        {
-          ms: 1500, game: g, reset: true, note: '全員の手番が終わると…',
-          packets: [packet('P1', P(0, 1), 'E'), packet('P2', P(3, 2), 'N')],
-        },
-        {
-          ms: 2000, game: g, note: '線のある ● は進み、線のない ▲ は留まる',
-          packets: [packet('P1', P(1, 1), 'E'), packet('P2', P(3, 2), 'N')],
-        },
-      ];
-    },
-  },
-  {
-    title: '配送完了と誤配送',
-    text: '自分の宛先に着けば配送完了。他の人の宛先に着くと誤配送で止まり、次のラウンドにそこから再出発します。',
-    scenes: () => {
-      const g = board([ME, RIVAL], [[P(2, 1), P(3, 1)], [P(2, 0), P(3, 0)]]);
-      return [
-        { ms: 900, game: g, reset: true, packets: [packet('P1', P(2, 1), 'E')] },
-        { ms: 1600, game: g, packets: [packet('P1', P(3, 1), 'E', 'delivered')], note: '● の宛先 → 配送完了 ✓' },
-        { ms: 900, game: g, reset: true, packets: [packet('P1', P(2, 0), 'E')] },
-        { ms: 1800, game: g, packets: [packet('P1', P(3, 0), 'E', 'misdelivered')], note: '▲ の宛先 → 誤配送で停止 ?' },
+        { ...s(0, 1200, '点線はほかの人の道'), reset: true },
+        s(1, 500, '点線はほかの人の道'),
+        s(2, 600, '点線はほかの人の道'),
+        s(3, 1800, 'どちらも自分の地点 1 を通過 ✓'),
       ];
     },
   },
 ];
 
-const NO_PREVIEWS: ReadonlyMap<PlayerId, Point[]> = new Map();
 const noop = () => {};
 
 /** 場面を順に見せてループする */
@@ -275,18 +284,20 @@ function DemoPlayer({ demo }: { demo: Demo }) {
   return (
     <div className="demo">
       <div className="demo-board-wrap" aria-hidden="true">
-        <Board
+        <RaceBoard
           key={epoch}
           className="demo-board"
-          game={scene.game}
+          race={scene.race}
           packets={scene.packets}
-          previews={scene.previews ?? NO_PREVIEWS}
-          activePlayer="P1"
-          interactive={false}
+          me="P1"
+          mode={scene.mode ?? 'view'}
+          build={scene.build ?? null}
+          route={scene.route ?? null}
+          routes={scene.routes ?? null}
           onDraw={noop}
           onCut={noop}
+          onRoute={noop}
           demo={{ drag: scene.drag ?? null, selected: scene.selected ?? null }}
-          aim={scene.stick ? { player: 'P1', dir: scene.stick } : null}
         />
         {finger && (
           <span
@@ -294,22 +305,9 @@ function DemoPlayer({ demo }: { demo: Demo }) {
             style={{ left: `${(toPx(finger.x) / width) * 100}%`, top: `${(toPx(finger.y) / height) * 100}%` }}
           />
         )}
-        {scene.stick && <MiniStick dir={scene.stick} />}
       </div>
       <div className="demo-note" aria-live="polite">{scene.note ?? ' '}</div>
     </div>
-  );
-}
-
-/** 方向を選ぶ図解用の小さなスティック（見た目だけ） */
-function MiniStick({ dir }: { dir: Dir }) {
-  const color = playerStyle('P1').color;
-  const d = DELTA[dir];
-  return (
-    <svg className="demo-stick" viewBox="-30 -30 60 60">
-      <circle r={27} fill="#0b0f1acc" stroke={color} strokeWidth={2} />
-      <circle cx={d.x * 11} cy={d.y * 11} r={11} fill={color} className="demo-stick-knob" />
-    </svg>
   );
 }
 

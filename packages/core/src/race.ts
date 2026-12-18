@@ -1,0 +1,433 @@
+import { edgeKey, inBounds, isAdjacent, nodeKey, samePoint } from './board.js';
+import type { EdgePair, PlayerId, Point } from './types.js';
+
+/**
+ * 一斉レース：全員が同時に「ルート構築 → ルート決定 → 実行」を繰り返し、
+ * 横に長い1本のコースを3区間（経由地点2つ → ゴール）進む。経由地点とゴールは人ごとに違う。
+ *
+ * - 構築：持ち線（ストック）を使って線をつなぐ・切る。他の人の操作は、構築が終わるまで見えない。
+ *   ストックは回復しない。自分の線を切ると1本戻る（回収）。他人の線や初期線を切ると1本をずっと失う。
+ * - 決定：構築の結果を見て、自分のパケットが通る道を一筆書きで決める。
+ * - 実行：全員が決めた道を最後まで同時に進む。自分の経由地点を順に通り、ゴールに着いた順に順位が決まる。
+ */
+
+export interface RaceConfig {
+  readonly width: number;
+  readonly height: number;
+  /** 1人が持つ線の本数（盤面に置いている分を含む） */
+  readonly stock: number;
+  /** このターンの実行が終わった時点で試合終了 */
+  readonly maxTurns: number;
+  /** 1回の実行で進める歩数の上限（道の長さの上限） */
+  readonly maxRouteSteps: number;
+}
+
+export const RACE_DEFAULTS: Omit<RaceConfig, 'width' | 'height'> = {
+  stock: 6,
+  maxTurns: 15,
+  maxRouteSteps: 40,
+};
+
+/**
+ * 線。layers は重なり（古い順）で、それぞれ塗った人（初期線は null）。
+ * 最後に塗った人の色で表示する。
+ */
+export interface RaceEdge {
+  readonly a: Point;
+  readonly b: Point;
+  readonly layers: readonly (PlayerId | null)[];
+}
+
+export interface RacePacket {
+  readonly player: PlayerId;
+  readonly position: Point;
+  /** 次に通る自分の経由地点の番号（checkpoints[player] の添字）。その長さならゴール済み */
+  readonly next: number;
+}
+
+/** 構築フェーズの下書き。adds は空きならつなぐ、線があれば重ね塗り。removes は切る */
+export interface RaceBuild {
+  readonly adds: readonly EdgePair[];
+  readonly removes: readonly EdgePair[];
+}
+
+export interface RaceFinish {
+  readonly player: PlayerId;
+  readonly turn: number;
+  /** 実行の何歩目で着いたか（1始まり） */
+  readonly step: number;
+}
+
+export type RacePhase = 'build' | 'route' | 'execute' | 'finished';
+
+export interface RaceState {
+  readonly config: RaceConfig;
+  readonly players: readonly PlayerId[];
+  readonly edges: readonly RaceEdge[];
+  /** 人ごとの、通る順の経由地点。最後がゴール。全員の分を全員に見せる */
+  readonly checkpoints: Readonly<Record<PlayerId, readonly Point[]>>;
+  readonly packets: readonly RacePacket[];
+  /** 他人の線・初期線を切って失ったストック */
+  readonly spent: Readonly<Record<PlayerId, number>>;
+  /** 1始まり */
+  readonly turn: number;
+  readonly phase: RacePhase;
+  /** 構築フェーズの下書き（本人以外には見せない） */
+  readonly builds: Readonly<Record<PlayerId, RaceBuild>>;
+  /** ルート決定フェーズで決めた道（現在地から始まる点列。本人以外には実行まで見せない） */
+  readonly routes: Readonly<Record<PlayerId, readonly Point[]>>;
+  readonly finishes: readonly RaceFinish[];
+  /** phase === 'finished' のときのみ。同順位は同じ配列に入る */
+  readonly ranking: readonly (readonly PlayerId[])[] | null;
+}
+
+export type RaceError =
+  | 'wrong_phase'
+  | 'unknown_player'
+  /** ゴールした人はもう操作しない */
+  | 'already_finished'
+  | 'out_of_bounds'
+  | 'not_adjacent'
+  | 'edge_not_found'
+  | 'same_edge_twice'
+  /** ストックが足りない */
+  | 'no_stock'
+  /** 道が現在地から始まっていない・線のない所を通る・長すぎる */
+  | 'bad_route';
+
+export type RaceResult =
+  | { readonly ok: true; readonly state: RaceState }
+  | { readonly ok: false; readonly error: RaceError };
+
+export interface RaceMove {
+  readonly player: PlayerId;
+  readonly from: Point;
+  readonly to: Point;
+  /** この1歩で経由地点に着いたら、その番号 */
+  readonly checkpoint: number | null;
+  /** この1歩でゴールした */
+  readonly finished: boolean;
+}
+
+export interface RaceFrame {
+  /** 1始まり */
+  readonly step: number;
+  readonly moves: readonly RaceMove[];
+}
+
+export const EMPTY_BUILD: RaceBuild = { adds: [], removes: [] };
+
+// ---------- 作成 ----------
+
+export interface RaceSetup {
+  readonly config?: Partial<RaceConfig> & Pick<RaceConfig, 'width' | 'height'>;
+  readonly players: readonly { readonly id: PlayerId; readonly start: Point; readonly checkpoints: readonly Point[] }[];
+  readonly initialEdges?: readonly EdgePair[];
+}
+
+export function createRace(setup: RaceSetup): RaceState {
+  const config: RaceConfig = { ...RACE_DEFAULTS, width: 25, height: 5, ...setup.config };
+  for (const player of setup.players) if (player.checkpoints.length === 0) throw new Error('race needs a goal');
+  for (const p of setup.players.flatMap((s) => [s.start, ...s.checkpoints])) {
+    if (!inBounds(config, p)) throw new Error(`out of bounds: ${nodeKey(p)}`);
+  }
+  const edges = (setup.initialEdges ?? []).map(([a, b]) => {
+    if (!isAdjacent(a, b) || !inBounds(config, a) || !inBounds(config, b)) throw new Error('bad initial edge');
+    return { a, b, layers: [null] };
+  });
+  const ids = setup.players.map((p) => p.id);
+  return {
+    config,
+    players: ids,
+    edges,
+    checkpoints: Object.fromEntries(setup.players.map((p) => [p.id, p.checkpoints])),
+    packets: setup.players.map((p) => ({ player: p.id, position: p.start, next: 0 })),
+    spent: Object.fromEntries(ids.map((id) => [id, 0])),
+    turn: 1,
+    phase: 'build',
+    builds: {},
+    routes: {},
+    finishes: [],
+    ranking: null,
+  };
+}
+
+/** 標準コースの大きさ：9列ずつの3区間が経由地点でつながる横長のコース */
+export const RACE_WIDTH = 25;
+export const RACE_HEIGHT = 5;
+/** 区間の境目（経由地点のある列） */
+export const RACE_SECTION_XS = [8, 16, 24] as const;
+
+/**
+ * 標準コース（仮）。
+ * - スタート：左端（中央の行を除く4行）。
+ * - 経由地点：区間の境目の列（x = 8, 16）と、ゴール（x = 24）。人ごとに行が違い、
+ *   上の人は下寄りへ、下の人は上寄りへと、区間ごとに行を入れ替えて道筋を交差させる。
+ *   どの区間も左右 8 + 上下 3 で、全員の距離が等しい（合計 33）。
+ * - 初期線：各区間に短い線を少しだけ置く。ほとんどの道は自分たちで作る。
+ */
+const RACE_ROWS: readonly (readonly number[])[] = [
+  [0, 3, 0, 3],
+  [4, 1, 4, 1],
+  [1, 4, 1, 4],
+  [3, 0, 3, 0],
+];
+const RACE_SEATS = RACE_ROWS.map((rows) => ({
+  start: { x: 0, y: rows[0]! },
+  checkpoints: RACE_SECTION_XS.map((x, i) => ({ x, y: rows[i + 1]! })),
+}));
+
+function h(y: number, x1: number, x2: number): EdgePair[] {
+  const out: EdgePair[] = [];
+  for (let x = x1; x < x2; x++) out.push([{ x, y }, { x: x + 1, y }]);
+  return out;
+}
+function v(x: number, y1: number, y2: number): EdgePair[] {
+  const out: EdgePair[] = [];
+  for (let y = y1; y < y2; y++) out.push([{ x, y }, { x, y: y + 1 }]);
+  return out;
+}
+
+export function raceInitialEdges(): EdgePair[] {
+  return [
+    // 第1区間（x 0〜8）：第1地点の手前の横線と、上下の端の行から降りる短い縦線
+    ...h(2, 4, 6), ...v(4, 0, 1), ...v(4, 3, 4),
+    // 第2区間（x 8〜16）
+    ...v(10, 2, 3), ...h(0, 11, 13), ...h(4, 11, 13), ...h(1, 13, 14),
+    // 第3区間（x 16〜24）
+    ...v(21, 1, 2), ...h(3, 19, 21),
+  ];
+}
+
+/** 2〜4人用の標準レースを作る。席は配列の順に割り当てる */
+export function createStandardRace(playerIds: readonly PlayerId[], config?: Partial<Omit<RaceConfig, 'width' | 'height'>>): RaceState {
+  if (playerIds.length < 1 || playerIds.length > RACE_SEATS.length) {
+    throw new Error(`standard race supports 1-${RACE_SEATS.length} players`);
+  }
+  return createRace({
+    config: { ...config, width: RACE_WIDTH, height: RACE_HEIGHT },
+    players: playerIds.map((id, i) => ({ id, ...RACE_SEATS[i]! })),
+    initialEdges: raceInitialEdges(),
+  });
+}
+
+// ---------- 参照 ----------
+
+/** 線を最後に塗った人（初期線のままなら null） */
+export const raceOwner = (e: RaceEdge): PlayerId | null => e.layers.at(-1) ?? null;
+
+/** その人の経由地点（最後がゴール） */
+export const checkpointsOf = (state: RaceState, player: PlayerId): readonly Point[] => state.checkpoints[player] ?? [];
+
+export const isFinished = (p: RacePacket, state: RaceState): boolean => p.next >= checkpointsOf(state, p.player).length;
+
+export function packetOf(state: RaceState, player: PlayerId): RacePacket | undefined {
+  return state.packets.find((p) => p.player === player);
+}
+
+export function findRaceEdge(edges: readonly RaceEdge[], a: Point, b: Point): RaceEdge | undefined {
+  const key = edgeKey(a, b);
+  return edges.find((e) => edgeKey(e.a, e.b) === key);
+}
+
+/** 盤面に置いている自分の線（重ね塗りは1重ごとに数える） */
+export function placedCount(edges: readonly RaceEdge[], player: PlayerId): number {
+  let n = 0;
+  for (const e of edges) for (const l of e.layers) if (l === player) n++;
+  return n;
+}
+
+/** 手元に残っているストック（下書きは含まない） */
+export function raceStock(state: RaceState, player: PlayerId): number {
+  return state.config.stock - (state.spent[player] ?? 0) - placedCount(state.edges, player);
+}
+
+/** 自分の線が1重でもある線か（切ると回収になる） */
+export const hasOwnLayer = (e: RaceEdge, player: PlayerId): boolean => e.layers.includes(player);
+
+/**
+ * 下書きを反映した後の手元のストック。
+ * つなぐ（重ね塗り）・他人の線を切る は1本ずつ使い、自分の線を切ると1本戻る。
+ */
+export function stockAfter(state: RaceState, player: PlayerId, build: RaceBuild): number {
+  let n = raceStock(state, player) - build.adds.length;
+  for (const [a, b] of build.removes) {
+    const e = findRaceEdge(state.edges, a, b);
+    if (e && hasOwnLayer(e, player)) n += 1;
+    else n -= 1;
+  }
+  return n;
+}
+
+// ---------- 構築フェーズ ----------
+
+export function checkBuild(state: RaceState, player: PlayerId, build: RaceBuild): RaceError | null {
+  if (state.phase !== 'build') return 'wrong_phase';
+  const packet = packetOf(state, player);
+  if (!packet) return 'unknown_player';
+  if (isFinished(packet, state)) return 'already_finished';
+  const seen = new Set<string>();
+  for (const [a, b] of [...build.adds, ...build.removes]) {
+    if (!inBounds(state.config, a) || !inBounds(state.config, b)) return 'out_of_bounds';
+    if (!isAdjacent(a, b)) return 'not_adjacent';
+    const key = edgeKey(a, b);
+    if (seen.has(key)) return 'same_edge_twice';
+    seen.add(key);
+  }
+  for (const [a, b] of build.removes) if (!findRaceEdge(state.edges, a, b)) return 'edge_not_found';
+  // 途中でストックが0未満にならない順（回収してから使う）で数えれば、合計だけ見ればよい
+  if (stockAfter(state, player, build) < 0) return 'no_stock';
+  return null;
+}
+
+/** 構築の下書きを丸ごと置き換える */
+export function setBuild(state: RaceState, player: PlayerId, build: RaceBuild): RaceResult {
+  const error = checkBuild(state, player, build);
+  if (error) return { ok: false, error };
+  return { ok: true, state: { ...state, builds: { ...state.builds, [player]: build } } };
+}
+
+/**
+ * 全員の構築を同時に盤面へ反映し、ルート決定フェーズへ進む。
+ * 1. つなぐ（重ね塗り）をすべて反映する。
+ * 2. 切るを席順に反映する。自分の線がある線なら自分の1重を外す（回収）。
+ *    そうでなければいちばん古い1重を外し、ストックを1本失う（外された人のストックは戻る）。
+ *    すでに線がなくなっていれば何も起きない（それでもストックは失う）。
+ */
+export function resolveBuilds(state: RaceState): RaceState {
+  if (state.phase !== 'build') return state;
+  const layers = new Map<string, { a: Point; b: Point; layers: (PlayerId | null)[] }>();
+  for (const e of state.edges) layers.set(edgeKey(e.a, e.b), { a: e.a, b: e.b, layers: [...e.layers] });
+
+  const builds = state.players.map((p) => [p, state.builds[p] ?? EMPTY_BUILD] as const);
+  for (const [player, build] of builds) {
+    for (const [a, b] of build.adds) {
+      const key = edgeKey(a, b);
+      const cur = layers.get(key);
+      if (cur) cur.layers.push(player);
+      else layers.set(key, { a, b, layers: [player] });
+    }
+  }
+  const spent = { ...state.spent };
+  for (const [player, build] of builds) {
+    for (const [a, b] of build.removes) {
+      const own = findRaceEdge(state.edges, a, b);
+      const recycle = !!own && hasOwnLayer(own, player);
+      if (!recycle) spent[player] = (spent[player] ?? 0) + 1;
+      const cur = layers.get(edgeKey(a, b));
+      if (!cur) continue;
+      const i = recycle ? cur.layers.lastIndexOf(player) : 0;
+      if (i >= 0) cur.layers.splice(i, 1);
+    }
+  }
+  const edges = [...layers.values()].filter((e) => e.layers.length > 0);
+  return { ...state, edges, spent, builds: {}, routes: {}, phase: 'route' };
+}
+
+// ---------- ルート決定フェーズ ----------
+
+/** 道（現在地から始まる点列）が今の盤面で通れるか */
+export function checkRoute(state: RaceState, player: PlayerId, route: readonly Point[]): RaceError | null {
+  if (state.phase !== 'route') return 'wrong_phase';
+  const packet = packetOf(state, player);
+  if (!packet) return 'unknown_player';
+  if (isFinished(packet, state)) return 'already_finished';
+  if (route.length === 0 || !samePoint(route[0]!, packet.position)) return 'bad_route';
+  if (route.length - 1 > state.config.maxRouteSteps) return 'bad_route';
+  const keys = new Set(state.edges.map((e) => edgeKey(e.a, e.b)));
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1]!;
+    const b = route[i]!;
+    if (!isAdjacent(a, b) || !keys.has(edgeKey(a, b))) return 'bad_route';
+  }
+  return null;
+}
+
+export function setRoute(state: RaceState, player: PlayerId, route: readonly Point[]): RaceResult {
+  const error = checkRoute(state, player, route);
+  if (error) return { ok: false, error };
+  return { ok: true, state: { ...state, routes: { ...state.routes, [player]: route } } };
+}
+
+/** ルート決定を締め切って実行フェーズへ */
+export function closeRoutes(state: RaceState): RaceState {
+  return state.phase === 'route' ? { ...state, phase: 'execute' } : state;
+}
+
+// ---------- 実行フェーズ ----------
+
+/**
+ * 全員が決めた道を最後まで同時に進む（パケット同士はぶつからない）。
+ * 自分の次の経由地点に着いたら番号が進み（ほかの人の地点は素通り）、ゴールに着いたらそこで止まる。
+ * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ次のターンの構築へ。
+ */
+export function executeRace(state: RaceState): { state: RaceState; frames: RaceFrame[] } {
+  if (state.phase !== 'execute') return { state, frames: [] };
+  const runs = state.packets.map((packet) => {
+    const moves: RaceMove[] = [];
+    const course = checkpointsOf(state, packet.player);
+    const goal = course.length;
+    let { position, next } = packet;
+    const route = next >= goal ? [] : (state.routes[packet.player] ?? []);
+    for (let i = 1; i < route.length && next < goal; i++) {
+      const to = route[i]!;
+      let checkpoint: number | null = null;
+      if (samePoint(to, course[next]!)) {
+        checkpoint = next;
+        next += 1;
+      }
+      moves.push({ player: packet.player, from: position, to, checkpoint, finished: next >= goal });
+      position = to;
+    }
+    return { moves, packet: { ...packet, position, next } };
+  });
+
+  const frames: RaceFrame[] = [];
+  const longest = Math.max(0, ...runs.map((r) => r.moves.length));
+  for (let i = 0; i < longest; i++) {
+    frames.push({ step: i + 1, moves: runs.flatMap((r) => (r.moves[i] ? [r.moves[i]!] : [])) });
+  }
+
+  const finishes = [...state.finishes];
+  for (const r of runs) {
+    const idx = r.moves.findIndex((m) => m.finished);
+    if (idx >= 0) finishes.push({ player: r.packet.player, turn: state.turn, step: idx + 1 });
+  }
+  const packets = runs.map((r) => r.packet);
+  const after: RaceState = { ...state, packets, finishes, routes: {} };
+  const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
+  const next: RaceState = over
+    ? { ...after, phase: 'finished', ranking: raceRanking(after) }
+    : { ...after, phase: 'build', turn: state.turn + 1 };
+  return { state: next, frames };
+}
+
+/**
+ * 順位：ゴールした人は着いた順（ターン → 歩数）。
+ * ゴールしていない人はその後ろに、通った経由地点が多い順 → 次の地点までの近さ（縦横の距離）の順。
+ */
+export function raceRanking(state: RaceState): PlayerId[][] {
+  const score = (p: RacePacket): [number, number, number] => {
+    const f = state.finishes.find((x) => x.player === p.player);
+    if (f) return [0, f.turn, f.step];
+    const target = checkpointsOf(state, p.player)[p.next]!;
+    const dist = Math.abs(target.x - p.position.x) + Math.abs(target.y - p.position.y);
+    return [1, -p.next, dist];
+  };
+  const scored = state.packets.map((p) => ({ id: p.player, s: score(p) }));
+  scored.sort((x, y) => x.s[0] - y.s[0] || x.s[1] - y.s[1] || x.s[2] - y.s[2]);
+  const groups: PlayerId[][] = [];
+  let prev: [number, number, number] | null = null;
+  for (const { id, s } of scored) {
+    if (prev && prev[0] === s[0] && prev[1] === s[1] && prev[2] === s[2]) groups.at(-1)!.push(id);
+    else groups.push([id]);
+    prev = s;
+  }
+  return groups;
+}
+
+/** 下書きを反映した盤面（本人の画面用。他人の下書きは含めない） */
+export function edgesWithBuild(state: RaceState, player: PlayerId, build: RaceBuild): RaceEdge[] {
+  const draft: RaceState = { ...state, phase: 'build', builds: { [player]: build } };
+  return resolveBuilds({ ...draft, players: [player] }).edges as RaceEdge[];
+}

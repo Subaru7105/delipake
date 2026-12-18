@@ -477,12 +477,76 @@ legend { color: var(--muted); padding: 0 6px; }
 .demo-stick { position: absolute; right: 8px; bottom: 8px; width: 64px; height: 64px; }
 .demo-stick-knob { transition: cx 0.3s ease, cy 0.3s ease; }
 
+/* ---------- 一斉レース ---------- */
+/* 線をつなぐ・道を描く間は、指の動きでページをスクロールさせない（盤面の横送りは自前で行う） */
+.race-board.mode-build, .race-board.mode-route { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
+.race-board.mode-build { cursor: crosshair; }
+.race-board.mode-route { cursor: pointer; }
+.section-band.even { fill: #ffffff04; }
+.section-band.odd { fill: #22d3ee0a; }
+.board text.section-name { font-size: 18px; font-weight: 800; letter-spacing: 0.25em; fill: #475569; }
+.checkpoint-box { fill: #0f172a; stroke: var(--cp); stroke-width: 4; }
+.board text.checkpoint-text { font-size: 28px; font-weight: 800; fill: var(--cp); }
+.checkpoint.mine .checkpoint-box { filter: drop-shadow(0 0 6px var(--cp)); }
+.checkpoint.mine.goal .checkpoint-text { font-size: 17px; letter-spacing: 0.05em; }
+.checkpoint.other { opacity: 0.55; }
+.checkpoint.other .checkpoint-box { stroke-width: 3; stroke-dasharray: 6 4; }
+.board .checkpoint.other text.checkpoint-text { font-size: 20px; }
+.board text.checkpoint-owner { font-size: 13px; fill: var(--cp); }
+.checkpoint.next .checkpoint-box { animation: cp-pulse 1.1s ease-in-out infinite alternate; }
+@keyframes cp-pulse { to { stroke-width: 8; } }
+.checkpoint.passed { opacity: 0.35; }
+.race-packet { transition: transform 240ms ease-out; }
+.route-start { animation: route-start 1s linear infinite; }
+@keyframes route-start { to { stroke-dashoffset: -28; } }
+.route.editing .route-head-ring { animation: pulse 1s ease-in-out infinite; }
+.edge-lost { animation: draft-blink 1s ease-in-out infinite; }
+
+.phase-steps { list-style: none; display: flex; gap: 4px; margin: 0; padding: 0; }
+.phase-steps li {
+  flex: 1; text-align: center; padding: 4px; border-radius: 8px; font-size: 0.8rem;
+  color: var(--muted); background: var(--panel); border: 1px solid var(--line);
+}
+.phase-steps li.now { color: #04121a; background: var(--accent); border-color: var(--accent); font-weight: 800; }
+.phase-panel {
+  display: grid; gap: 8px; margin-top: 8px; padding: 10px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+.phase-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; }
+.phase-title { margin: 0; font-weight: 800; }
+.phase-panel .hint { margin: 0; font-size: 0.8rem; line-height: 1.5; }
+.phase-panel .end-turn { width: 100%; }
+.phase-buttons { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+.phase-buttons button { white-space: nowrap; padding-inline: 8px; }
+.stock { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.stock-pips { display: flex; gap: 4px; }
+.pip { width: 16px; height: 24px; border-radius: 4px; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.pip.hand { background: var(--pip); box-shadow: 0 0 8px var(--pip); }
+.pip.placed { border: 2px solid var(--pip); opacity: 0.45; }
+.pip.spent { border: 2px dashed #64748b; color: #f87171; }
+.stock-text { color: var(--muted); font-size: 0.85rem; }
+.stock-text strong { font-size: 1.3rem; color: var(--text); margin-left: 2px; }
+.stock-text small { margin-left: 8px; }
+.exec-count { justify-self: end; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.lost-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }
+.route-info { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 1.6em; }
+.route-info strong { font-size: 1.3rem; color: var(--accent); }
+.route-hit { padding: 1px 8px; border-radius: 999px; background: #fde04722; color: #fde047; font-size: 0.8rem; font-weight: 800; }
+.race-players .progress { display: flex; gap: 3px; }
+.race-players .cp {
+  width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center;
+  font-size: 11px; border: 1px solid var(--line); color: var(--muted);
+}
+.race-players .cp.done { background: #fde047; color: #1a1400; border-color: #fde047; }
+
 @media (prefers-reduced-motion: reduce) {
   .packet, .timer-fill, .stick-knob { transition: none; }
   .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving, .timer.warn { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }
   .tutorial-btn, .aim-arrow, .goal-ring { animation: none; }
+  .race-packet { transition: none; }
+  .checkpoint.next .checkpoint-box, .route-start, .route.editing .route-head-ring, .edge-lost { animation: none; }
 }
 
 /* ---------- オンライン ---------- */

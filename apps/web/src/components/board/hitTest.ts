@@ -135,7 +135,11 @@ export function fitBubble(
 }
 
 /** 引っぱっている方向（縦か横の大きいほう）の隣のノード。半マス以上引いたら届いたとみなす */
-export function dragTarget(game: GameState, from: Point, at: { x: number; y: number }): Point | null {
+export function dragTarget(
+  game: { readonly config: Pick<GameConfig, 'width' | 'height'> },
+  from: Point,
+  at: { x: number; y: number },
+): Point | null {
   const dx = at.x - toPx(from.x);
   const dy = at.y - toPx(from.y);
   if (Math.max(Math.abs(dx), Math.abs(dy)) < CELL * SNAP_RATIO) return null;

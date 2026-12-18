@@ -1,0 +1,153 @@
+import {
+  checkBuild,
+  checkpointsOf,
+  edgeKey,
+  findRaceEdge,
+  hasOwnLayer,
+  isAdjacent,
+  samePoint,
+  type EdgePair,
+  type PlayerId,
+  type Point,
+  type RaceBuild,
+  type RaceError,
+  type RaceState,
+} from '@delipake/core';
+import { CELL, toPx, type Slot } from '../geometry';
+import type { BubbleAction, BubbleSide } from '../components/board/hitTest';
+
+/**
+ * 一斉レースの操作の決まり（画面に依存しない部分）。
+ * - 構築：つなぐ・切る（回収）の下書き。ストックの範囲で何本でも。
+ * - 決定：一筆書きの道。離しても、道の先端（矢印）から続けて描ける。
+ */
+
+export const RACE_ERROR_TEXT: Record<RaceError, string> = {
+  wrong_phase: '今はその操作はできません',
+  unknown_player: '参加していません',
+  already_finished: 'ゴールしたので、もう操作はありません',
+  out_of_bounds: '盤面の外です',
+  not_adjacent: '隣り合う点どうしだけつなげます',
+  edge_not_found: 'そこには線がありません',
+  same_edge_twice: '同じ場所は1回だけ操作できます',
+  no_stock: '線のストックがありません。後ろの自分の線を切ると回収できます',
+  bad_route: '線のある所だけを通れます',
+};
+
+const pairOf = (slot: Slot): EdgePair => [slot.a, slot.b];
+const sameKey = (p: EdgePair, slot: Slot) => edgeKey(p[0], p[1]) === edgeKey(slot.a, slot.b);
+
+export type DraftResult = { ok: true; next: RaceBuild } | { ok: false; notice: string };
+
+function checked(state: RaceState, player: PlayerId, next: RaceBuild): DraftResult {
+  const error = checkBuild(state, player, next);
+  return error ? { ok: false, notice: RACE_ERROR_TEXT[error] } : { ok: true, next };
+}
+
+/** なぞった（または「＋ つなぐ」「重ね塗り」を押した）場所に線をつなぐ。下書き済みの場所なら取りやめる */
+export function drawBuild(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): DraftResult {
+  if (build.adds.some((p) => sameKey(p, slot))) {
+    return { ok: true, next: { ...build, adds: build.adds.filter((p) => !sameKey(p, slot)) } };
+  }
+  if (build.removes.some((p) => sameKey(p, slot))) return { ok: false, notice: '切る予定の線です。先に取りやめてください' };
+  return checked(state, player, { ...build, adds: [...build.adds, pairOf(slot)] });
+}
+
+/** 選んだ線を切る（自分の線なら回収）。下書き済みの場所なら取りやめる */
+export function cutBuild(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): DraftResult {
+  if (build.removes.some((p) => sameKey(p, slot))) {
+    return { ok: true, next: { ...build, removes: build.removes.filter((p) => !sameKey(p, slot)) } };
+  }
+  if (build.adds.some((p) => sameKey(p, slot))) {
+    return { ok: true, next: { ...build, adds: build.adds.filter((p) => !sameKey(p, slot)) } };
+  }
+  return checked(state, player, { ...build, removes: [...build.removes, pairOf(slot)] });
+}
+
+/** 構築中に選んだ場所の吹き出しのボタン */
+export function raceBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): BubbleAction[] {
+  const edge = findRaceEdge(state.edges, slot.a, slot.b);
+  const own = !!edge && hasOwnLayer(edge, player);
+  if (build.removes.some((p) => sameKey(p, slot))) {
+    return [{ label: own ? '回収をやめる' : '切るのをやめる', tone: 'undo', kind: 'cut' }];
+  }
+  if (build.adds.some((p) => sameKey(p, slot))) {
+    return [{ label: edge ? '重ね塗りをやめる' : 'つなぐのをやめる', tone: 'undo', kind: 'cut' }];
+  }
+  if (!edge) return [{ label: '＋ つなぐ', tone: 'add', kind: 'draw' }];
+  return [
+    own ? { label: '♻ 回収 +1', tone: 'undo', kind: 'cut' } : { label: '✂ 切る −1', tone: 'cut', kind: 'cut' },
+    { label: '重ね塗り', tone: 'add', kind: 'draw' },
+  ];
+}
+
+/** 吹き出しを出す向き：横の線なら上（上端なら下）、縦の線なら右（右端なら左） */
+export function bubbleSide(state: RaceState, slot: Slot): BubbleSide {
+  const horizontal = slot.a.y === slot.b.y;
+  if (horizontal) return slot.a.y === 0 ? 'down' : 'up';
+  return slot.a.x === state.config.width - 1 ? 'left' : 'right';
+}
+
+// ---------- 一筆書きの道 ----------
+
+const edgeSet = (state: RaceState) => new Set(state.edges.map((e) => edgeKey(e.a, e.b)));
+
+/**
+ * 道を1歩のばす・戻す。
+ * - 1つ前の点へ戻ると、最後の1歩を消す（なぞり直し）
+ * - 線でつながった隣の点なら、1歩のばす
+ * どちらでもなければ null
+ */
+export function stepRoute(state: RaceState, route: readonly Point[], to: Point): Point[] | null {
+  const last = route.at(-1);
+  if (!last || samePoint(last, to)) return null;
+  const prev = route.at(-2);
+  if (prev && samePoint(prev, to)) return route.slice(0, -1);
+  if (!isAdjacent(last, to) || !edgeSet(state).has(edgeKey(last, to))) return null;
+  if (route.length - 1 >= state.config.maxRouteSteps) return null;
+  return [...route, to];
+}
+
+/**
+ * 指の位置（SVG 座標）まで道をのばす。指が速く動いて何マスも離れても、1マスずつたどる。
+ * 道の先端から縦か横の大きいほうへ半マス以上動いたら、その隣の点へ進む（線がなければ止まる）。
+ */
+export function followPointer(state: RaceState, route: readonly Point[], at: { x: number; y: number }): Point[] {
+  let cur: Point[] = [...route];
+  for (let guard = 0; guard < 64; guard++) {
+    const last = cur.at(-1)!;
+    const dx = at.x - toPx(last.x);
+    const dy = at.y - toPx(last.y);
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < CELL * 0.5) break;
+    const to = Math.abs(dx) >= Math.abs(dy)
+      ? { x: last.x + Math.sign(dx), y: last.y }
+      : { x: last.x, y: last.y + Math.sign(dy) };
+    const next = stepRoute(state, cur, to);
+    if (!next) break;
+    cur = next;
+  }
+  return cur;
+}
+
+/** 道の途中の点を押したら、そこまで戻して続きを描く。道にない点なら null */
+export function truncateRoute(route: readonly Point[], at: Point): Point[] | null {
+  for (let i = route.length - 1; i >= 0; i--) if (samePoint(route[i]!, at)) return route.slice(0, i + 1);
+  return null;
+}
+
+/** 道の上で通る自分の経由地点の番号（表示用） */
+export function checkpointsOnRoute(state: RaceState, player: PlayerId, route: readonly Point[]): number[] {
+  const packet = state.packets.find((p) => p.player === player);
+  if (!packet) return [];
+  const course = checkpointsOf(state, player);
+  let next = packet.next;
+  const hits: number[] = [];
+  for (const p of route.slice(1)) {
+    const cp = course[next];
+    if (cp && samePoint(cp, p)) {
+      hits.push(next);
+      next += 1;
+    }
+  }
+  return hits;
+}

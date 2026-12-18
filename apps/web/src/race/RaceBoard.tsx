@@ -1,0 +1,665 @@
+import {
+  checkpointsOf,
+  edgeKey,
+  findRaceEdge,
+  hasOwnLayer,
+  nodeKey,
+  raceOwner,
+  type EdgePair,
+  type PlayerId,
+  type Point,
+  type RaceBuild,
+  type RaceState,
+} from '@delipake/core';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
+import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
+import { PacketSprite } from '../components/PacketSprite';
+import {
+  dragTarget,
+  fitBubble,
+  MOVE_TOL,
+  normalizeSlot,
+  pressTarget,
+  sameSlot,
+  type BubbleSide,
+  type Drag,
+  type Gesture,
+} from '../components/board/hitTest';
+import { Badge, DraftMark, DragLine, LayerCount } from '../components/board/parts';
+import { bubbleSide, followPointer, raceBubbleActions, truncateRoute } from './draft';
+
+export type RaceBoardMode = 'build' | 'route' | 'view';
+
+export interface RacePacketView {
+  readonly player: PlayerId;
+  readonly position: Point;
+  readonly finished: boolean;
+}
+
+interface Props {
+  race: RaceState;
+  packets: readonly RacePacketView[];
+  /** この端末のプレイヤー（下書き・道・経由地点の✓はこの人の分を出す） */
+  me: PlayerId | null;
+  /** build：線をつなぐ・切る／route：道を描く／view：見るだけ */
+  mode: RaceBoardMode;
+  /** 自分の構築の下書き */
+  build: RaceBuild | null;
+  /** 自分の道（現在地から始まる点列） */
+  route: readonly Point[] | null;
+  /** 実行中に見せる全員の道 */
+  routes?: ReadonlyMap<PlayerId, readonly Point[]> | null;
+  /** 構築の結果、他の人に切られて消えた線（ルート決定中に知らせる） */
+  lost?: readonly EdgePair[] | null;
+  onDraw: (slot: Slot) => void;
+  onCut: (slot: Slot) => void;
+  onRoute: (route: Point[]) => void;
+  /** 見える範囲に入れておく点（自分のパケット）。外に出そうになったら自動でスクロールする */
+  follow?: Point | null;
+  /** 開始時の演出：ゴールまで流して見せてから、自分のパケット（home）へ戻る。id が変わるたびに1回 */
+  tour?: { readonly id: number; readonly goal: Point; readonly home: Point } | null;
+  /** 図解用：操作しなくても、なぞり中の線・選んだ線と吹き出しを表示する */
+  demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null };
+  className?: string;
+}
+
+const STACK_OFFSETS: Record<number, [number, number][]> = {
+  1: [[0, 0]],
+  2: [[-17, 0], [17, 0]],
+  3: [[-17, -12], [17, -12], [0, 14]],
+  4: [[-17, -14], [17, -14], [-17, 14], [17, 14]],
+};
+/** 盤面の最小の倍率（1マス最小56px）。狭い画面では横スクロールで見る */
+const MIN_SCALE = 0.56;
+const FOLLOW_MARGIN = 70;
+const TOUR_START_MS = 400;
+const TOUR_HOLD_MS = 1800;
+const TOUR_RETURN_MS = 700;
+/** 道を描いている指が見えている範囲の端にこれより近づいたら、盤面を送る（px） */
+const EDGE_SCROLL_ZONE = 48;
+const EDGE_SCROLL_STEP = 14;
+/** 道どうしが重ならないよう、プレイヤーごとに少しずらす */
+const ROUTE_SHIFT = [-7, -2, 3, 8];
+const SECTION_NAMES = ['1st', '2nd', '3rd', '4th', '5th'];
+
+export const RaceBoard = memo(function RaceBoard(props: Props) {
+  const { race, packets, me, mode, onDraw, onCut, onRoute } = props;
+  const build = mode === 'build' ? props.build : null;
+  const { width, height } = boardSize(race.config);
+  const slots = allSlots(race.config);
+  const draftAdds = build?.adds ?? [];
+  const draftRemoves = build?.removes ?? [];
+  const removeKeys = new Set(draftRemoves.map(([a, b]) => edgeKey(a, b)));
+  const myColor = playerStyle(me).color;
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const pan = useRef<{ x: number; left: number } | null>(null);
+  /** 道を描いている最中の道（親の再描画を待たずに続けられるよう、ここに持つ） */
+  const drawing = useRef<Point[] | null>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const updateMore = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const next = { left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 };
+    setMore((cur) => (cur.left === next.left && cur.right === next.right ? cur : next));
+  };
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    updateMore();
+    const ro = new ResizeObserver(updateMore);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const scrollToX = (x: number, smooth = true) => {
+    const el = scrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const px = (toPx(x) / width) * el.scrollWidth;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ left: px - el.clientWidth / 2, behavior: smooth && !reduce ? 'smooth' : 'auto' });
+  };
+
+  // 開始時の演出：ゴールまで流して光らせ、自分のパケットへ戻る
+  const tour = props.tour ?? null;
+  const [touring, setTouring] = useState(false);
+  const tourTimers = useRef<number[]>([]);
+  const stopTour = () => {
+    tourTimers.current.forEach((t) => clearTimeout(t));
+    tourTimers.current = [];
+    setTouring(false);
+  };
+  useEffect(() => {
+    if (!tour) return;
+    setTouring(true);
+    tourTimers.current = [
+      window.setTimeout(() => scrollToX(tour.goal.x), TOUR_START_MS),
+      window.setTimeout(() => scrollToX(tour.home.x), TOUR_START_MS + TOUR_HOLD_MS),
+      window.setTimeout(() => setTouring(false), TOUR_START_MS + TOUR_HOLD_MS + TOUR_RETURN_MS),
+    ];
+    return stopTour;
+  }, [tour?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const follow = props.follow ?? null;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !follow || el.scrollWidth <= el.clientWidth) return;
+    const x = (toPx(follow.x) / width) * el.scrollWidth;
+    if (x >= el.scrollLeft + FOLLOW_MARGIN && x <= el.scrollLeft + el.clientWidth - FOLLOW_MARGIN) return;
+    scrollToX(follow.x);
+  }, [follow?.x, follow?.y, width]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [selected, setSelected] = useState<Slot | null>(null);
+  const reset = () => {
+    gesture.current = null;
+    drawing.current = null;
+    setDrag(null);
+  };
+  useEffect(() => {
+    reset();
+    setSelected(null);
+  }, [mode]);
+  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${[...removeKeys].join(',')}`;
+  const edgesKey = race.edges.map((e) => `${edgeKey(e.a, e.b)}:${e.layers.join('.')}`).join(';');
+  useEffect(() => setSelected(null), [draftKey, edgesKey]);
+  useEffect(() => () => reset(), []);
+
+  const toSvg = (e: PointerEvent) => {
+    const ctm = svgRef.current?.getScreenCTM();
+    if (!ctm) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    return { x: p.x, y: p.y };
+  };
+
+  const startPan = (e: PointerEvent<SVGSVGElement>) => {
+    if (scrollRef.current) pan.current = { x: e.clientX, left: scrollRef.current.scrollLeft };
+  };
+
+  const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
+    if (!e.isPrimary) return;
+    stopTour();
+    pan.current = null;
+    if (mode === 'view') {
+      // 見るだけのときは盤面を動かすだけ（指なら、ブラウザの横スクロールにまかせる）
+      if (e.pointerType !== 'touch') {
+        startPan(e);
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      return;
+    }
+    const at = toSvg(e);
+    if (!at) return;
+    const { node, slot } = pressTarget(race.config, slots, at);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    reset();
+
+    if (mode === 'route') {
+      // 道の先端（矢印）か、道の途中の点から描く（途中なら、そこまで戻して続ける）
+      const route = props.route ?? [];
+      const from = node ? truncateRoute(route, node) : null;
+      if (from) {
+        drawing.current = from;
+        if (from.length !== route.length) onRoute(from);
+      } else {
+        startPan(e);
+      }
+      return;
+    }
+
+    gesture.current = { start: at, node, slot };
+    if (!node) startPan(e);
+  };
+
+  const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    if (drawing.current) {
+      const at = toSvg(e);
+      if (!at) return;
+      const next = followPointer(race, drawing.current, at);
+      if (next.length !== drawing.current.length || next.some((p, i) => nodeKey(p) !== nodeKey(drawing.current![i]!))) {
+        drawing.current = next;
+        onRoute(next);
+      }
+      // 見えている範囲の端まで描いたら、盤面を送る
+      const el = scrollRef.current;
+      if (el) {
+        const box = el.getBoundingClientRect();
+        if (e.clientX > box.right - EDGE_SCROLL_ZONE) el.scrollLeft += EDGE_SCROLL_STEP;
+        else if (e.clientX < box.left + EDGE_SCROLL_ZONE) el.scrollLeft -= EDGE_SCROLL_STEP;
+      }
+      return;
+    }
+    const p = pan.current;
+    if (p && scrollRef.current && (!gesture.current || Math.abs(e.clientX - p.x) >= MOVE_TOL || mode !== 'build')) {
+      if (Math.abs(e.clientX - p.x) >= MOVE_TOL) {
+        gesture.current = null;
+        setSelected(null);
+      }
+      scrollRef.current.scrollLeft = p.left - (e.clientX - p.x);
+      return;
+    }
+    const g = gesture.current;
+    if (!g) return;
+    const at = toSvg(e);
+    if (!at) return;
+    if (!drag && Math.hypot(at.x - g.start.x, at.y - g.start.y) < MOVE_TOL) return;
+    setSelected(null);
+    if (!g.node) {
+      gesture.current = null;
+      return;
+    }
+    setDrag({ from: g.node, at, to: dragTarget(race, g.node, at) });
+  };
+
+  const onPointerUp = () => {
+    pan.current = null;
+    if (drawing.current) {
+      reset();
+      return;
+    }
+    const g = gesture.current;
+    const done = drag?.to ? normalizeSlot(drag.from, drag.to) : null;
+    const tapped = g && !drag;
+    reset();
+    if (done) onDraw(done);
+    else if (tapped) setSelected((cur) => (g.slot && !(cur && sameSlot(cur, g.slot)) ? g.slot : null));
+  };
+
+  const interactive = mode === 'build';
+  // 図解（demo）では操作の代わりに demo の内容を表示する
+  const shownSelected = props.demo ? (props.demo.selected ?? null) : interactive ? selected : null;
+  const shownDrag = drag ?? props.demo?.drag ?? null;
+  const bubble =
+    shownSelected && me
+      ? {
+          actions: raceBubbleActions(race, me, props.build ?? { adds: [], removes: [] }, shownSelected),
+          side: bubbleSide(race, shownSelected),
+          x: (toPx(shownSelected.a.x) + toPx(shownSelected.b.x)) / 2,
+          y: (toPx(shownSelected.a.y) + toPx(shownSelected.b.y)) / 2,
+        }
+      : null;
+
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const bubbleKey = bubble ? `${bubble.x},${bubble.y},${bubble.side},${bubble.actions.map((a) => a.label).join('/')}` : null;
+  const [fit, setFit] = useState<{ key: string; side: BubbleSide; shift: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = bubbleRef.current;
+    const box = el?.offsetParent as HTMLElement | null | undefined;
+    const view = scrollRef.current;
+    if (!bubble || !bubbleKey || !el || !box || !view) return;
+    const anchor = {
+      x: (bubble.x / width) * box.clientWidth - view.scrollLeft,
+      y: (bubble.y / height) * box.clientHeight,
+    };
+    const next = fitBubble(bubble.side, anchor, { w: el.offsetWidth, h: el.offsetHeight }, view.clientWidth);
+    setFit((cur) =>
+      cur?.key === bubbleKey && cur.side === next.side && cur.shift === next.shift ? cur : { key: bubbleKey, ...next },
+    );
+  }, [bubbleKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const placed = bubble && fit?.key === bubbleKey ? fit : null;
+
+  const stacks = new Map<string, RacePacketView[]>();
+  for (const p of packets) {
+    const k = nodeKey(p.position);
+    stacks.set(k, [...(stacks.get(k) ?? []), p]);
+  }
+
+  // 区間（スタート → 第1地点 → 第2地点 → … → ゴール）の帯。境目は、その番号の地点がある列（全員で最も右）
+  const longest = Math.max(...race.players.map((id) => checkpointsOf(race, id).length));
+  const bounds = [
+    0,
+    ...Array.from({ length: longest }, (_, i) => Math.max(...race.players.map((id) => checkpointsOf(race, id)[i]?.x ?? 0))),
+  ];
+  const sections = bounds.slice(1).map((x2, i) => ({ x1: bounds[i]!, x2 }));
+
+  const myRoute = props.route && props.route.length > 0 ? props.route : null;
+  const others = props.routes ?? null;
+
+  return (
+    <div className={`board-view ${more.left ? 'more-left' : ''} ${more.right ? 'more-right' : ''}`}>
+      {(['left', 'right'] as const).map((side) =>
+        more[side] ? (
+          <button
+            key={side}
+            type="button"
+            className={`board-more ${side}`}
+            aria-label={side === 'left' ? '盤面の左を見る' : '盤面の右を見る'}
+            onClick={() => {
+              const el = scrollRef.current;
+              if (el) el.scrollBy({ left: (side === 'left' ? -0.8 : 0.8) * el.clientWidth, behavior: 'smooth' });
+            }}
+          >
+            {side === 'left' ? '‹' : '›'}
+          </button>
+        ) : null,
+      )}
+      <div className="board-scroll" ref={scrollRef} onScroll={updateMore}>
+        <div className="board-canvas" style={{ minWidth: `${Math.round(width * MIN_SCALE)}px` }}>
+          <svg
+            ref={svgRef}
+            className={`board race-board mode-${mode} ${drag ? 'dragging' : ''} ${props.className ?? ''}`}
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ aspectRatio: `${width} / ${height}` }}
+            role="img"
+            aria-label="レースのコース"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={reset}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <defs>
+              <filter id="glow" filterUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
+                <feGaussianBlur stdDeviation="5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="glow-box" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation="5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            {/* 区間の帯と名前 */}
+            {sections.length > 1 &&
+              sections.map((s, i) => (
+                <g key={i} pointerEvents="none">
+                  <rect
+                    className={`section-band ${i % 2 ? 'odd' : 'even'}`}
+                    x={i === 0 ? 0 : toPx(s.x1)}
+                    y={0}
+                    width={(i === sections.length - 1 ? width : toPx(s.x2)) - (i === 0 ? 0 : toPx(s.x1))}
+                    height={height}
+                  />
+                  <text className="section-name" x={(toPx(s.x1) + toPx(s.x2)) / 2} y={22}>
+                    {SECTION_NAMES[i] ?? `${i + 1}th`} STAGE
+                  </text>
+                </g>
+              ))}
+
+            {/* 線を張れる場所（空き） */}
+            <g stroke="#1f2a48" strokeWidth={3} strokeDasharray="4 8">
+              {slots.map((s) => (
+                <line key={edgeKey(s.a, s.b)} x1={toPx(s.a.x)} y1={toPx(s.a.y)} x2={toPx(s.b.x)} y2={toPx(s.b.y)} />
+              ))}
+            </g>
+
+            {/* 線 */}
+            <g strokeLinecap="round">
+              {race.edges.map((e) => {
+                const key = edgeKey(e.a, e.b);
+                const owner = raceOwner(e);
+                const color = owner ? playerStyle(owner).color : INITIAL_EDGE_COLOR;
+                const layers = e.layers.length;
+                const removing = removeKeys.has(key) && layers === 1;
+                const xy = { x1: toPx(e.a.x), y1: toPx(e.a.y), x2: toPx(e.b.x), y2: toPx(e.b.y) };
+                return (
+                  <g key={key}>
+                    {layers > 1 && (
+                      <line {...xy} stroke={color} strokeWidth={9 + 8 * (layers - 1)} opacity={0.3} />
+                    )}
+                    <line
+                      {...xy}
+                      className={removing ? 'edge-removing' : undefined}
+                      stroke={color}
+                      strokeWidth={owner ? 9 : 7}
+                      opacity={removing ? 0.25 : 1}
+                      strokeDasharray={removing ? '10 8' : undefined}
+                      filter={owner && !removing ? 'url(#glow)' : undefined}
+                    />
+                  </g>
+                );
+              })}
+              {draftAdds.map(([a, b]) => (
+                <line
+                  key={edgeKey(a, b)}
+                  className="edge-draft"
+                  x1={toPx(a.x)} y1={toPx(a.y)} x2={toPx(b.x)} y2={toPx(b.y)}
+                  stroke={myColor}
+                  strokeWidth={9}
+                  filter="url(#glow)"
+                />
+              ))}
+              {/* 他の人に切られて消えた自分の線 */}
+              {(props.lost ?? []).map(([a, b]) => (
+                <line
+                  key={`lost-${edgeKey(a, b)}`}
+                  className="edge-lost"
+                  x1={toPx(a.x)} y1={toPx(a.y)} x2={toPx(b.x)} y2={toPx(b.y)}
+                  stroke="#f87171"
+                  strokeWidth={6}
+                  strokeDasharray="8 8"
+                />
+              ))}
+            </g>
+
+            {/* 線の持ち主の記号と重なりの数 */}
+            <g>
+              {race.edges
+                .filter((e) => (raceOwner(e) !== null || e.layers.length > 1) && !removeKeys.has(edgeKey(e.a, e.b)))
+                .map((e) => {
+                  const cx = (toPx(e.a.x) + toPx(e.b.x)) / 2;
+                  const cy = (toPx(e.a.y) + toPx(e.b.y)) / 2;
+                  const owner = raceOwner(e);
+                  const color = owner ? playerStyle(owner).color : INITIAL_EDGE_COLOR;
+                  return (
+                    <g key={edgeKey(e.a, e.b)} transform={`translate(${cx} ${cy})`}>
+                      <circle r={11} fill="#0b0f1a" stroke={color} strokeWidth={2} />
+                      <text className="edge-symbol" fill={color}>{owner ? playerStyle(owner).symbol : ''}</text>
+                      {e.layers.length > 1 && <LayerCount count={e.layers.length} color={color} />}
+                    </g>
+                  );
+                })}
+            </g>
+
+            {shownSelected && (
+              <line
+                className="edge-selected"
+                x1={toPx(shownSelected.a.x)} y1={toPx(shownSelected.a.y)}
+                x2={toPx(shownSelected.b.x)} y2={toPx(shownSelected.b.y)}
+                pointerEvents="none"
+              />
+            )}
+
+            {/* 下書きの印：つなぐ ＋、重ね塗り 重、回収 ♻、切る × */}
+            {draftAdds.map((p) => (
+              <DraftMark
+                key={edgeKey(p[0], p[1])}
+                pair={p}
+                color={myColor}
+                text={findRaceEdge(race.edges, p[0], p[1]) ? '重' : '+'}
+              />
+            ))}
+            {draftRemoves.map((p) => {
+              const e = findRaceEdge(race.edges, p[0], p[1]);
+              const own = !!e && !!me && hasOwnLayer(e, me);
+              return <DraftMark key={edgeKey(p[0], p[1])} pair={p} color={own ? '#94a3b8' : '#f87171'} text={own ? '♻' : '×'} />;
+            })}
+            {(props.lost ?? []).map((p) => (
+              <DraftMark key={`lost-${edgeKey(p[0], p[1])}`} pair={p} color="#f87171" text="✂" />
+            ))}
+
+            {/* ノード */}
+            <g fill="#cbd5e1">
+              {Array.from({ length: race.config.height }, (_, y) =>
+                Array.from({ length: race.config.width }, (_, x) => (
+                  <circle key={`${x},${y}`} cx={toPx(x)} cy={toPx(y)} r={NODE_R} />
+                )),
+              )}
+            </g>
+
+            {/* 経由地点とゴール：自分の分は大きく、ほかの人の分はその人の色で小さく薄く */}
+            <g>
+              {[...race.players].sort((x, y) => (x === me ? 1 : y === me ? -1 : 0)).map((id) => {
+                const packet = race.packets.find((p) => p.player === id);
+                const course = checkpointsOf(race, id);
+                const st = playerStyle(id);
+                const mine = id === me;
+                return course.map((c, i) => {
+                  const passed = !!packet && packet.next > i;
+                  const goal = i === course.length - 1;
+                  const r = mine ? 32 : 22;
+                  return (
+                    <g
+                      key={`${id}-${i}`}
+                      transform={`translate(${toPx(c.x)} ${toPx(c.y)})`}
+                      className={`checkpoint ${mine ? 'mine' : 'other'} ${goal ? 'goal' : ''} ${passed ? 'passed' : ''} ${mine && packet?.next === i ? 'next' : ''}`}
+                      style={{ ['--cp' as string]: st.color }}
+                      pointerEvents="none"
+                    >
+                      <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={goal ? r : 10} className="checkpoint-box" />
+                      <text className="checkpoint-text">{passed ? '✓' : goal ? (mine ? 'GOAL' : 'G') : i + 1}</text>
+                      {!mine && <text className="checkpoint-owner" x={r - 2} y={-r + 2}>{st.symbol}</text>}
+                      {mine && goal && touring && (
+                        <g className="goal-callout">
+                          <rect className="goal-ring" x={-42} y={-42} width={84} height={84} rx={42} fill="none" stroke={st.color} strokeWidth={4} />
+                          <g transform={`translate(${c.x >= race.config.width / 2 ? -104 : 104} 0)`}>
+                            <rect x={-54} y={-20} width={108} height={40} rx={20} fill={st.color} />
+                            <text className="goal-text">ゴール</text>
+                          </g>
+                        </g>
+                      )}
+                    </g>
+                  );
+                });
+              })}
+            </g>
+
+            {/* 実行中：全員の道 */}
+            {others && (
+              <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
+                {[...others.entries()].map(([player, points]) => {
+                  if (points.length < 2 || player === me) return null;
+                  const shift = ROUTE_SHIFT[PLAYER_STYLES.findIndex((p) => p.id === player)] ?? 0;
+                  return (
+                    <polyline
+                      key={player}
+                      points={points.map((p) => `${toPx(p.x) + shift},${toPx(p.y) + shift}`).join(' ')}
+                      stroke={playerStyle(player).color}
+                      strokeWidth={4}
+                      strokeDasharray="10 8"
+                      opacity={0.75}
+                      className="preview-path"
+                    />
+                  );
+                })}
+              </g>
+            )}
+
+            {/* 自分の道と、続きを描ける先端の矢印 */}
+            {myRoute && me && (
+              <RoutePath points={myRoute} color={myColor} editing={mode === 'route'} />
+            )}
+
+            {/* パケット */}
+            <g>
+              {packets.map((p) => {
+                const stack = stacks.get(nodeKey(p.position)) ?? [p];
+                const i = stack.indexOf(p);
+                const [dx, dy] = STACK_OFFSETS[stack.length]?.[i] ?? [0, 0];
+                const st = playerStyle(p.player);
+                return (
+                  <g
+                    key={p.player}
+                    className="packet race-packet"
+                    style={{ transform: `translate(${toPx(p.position.x) + dx}px, ${toPx(p.position.y) + dy}px)` }}
+                  >
+                    {p.player === me && !p.finished && (
+                      <circle className="active-ring" r={30} fill="none" stroke={st.color} strokeWidth={3} />
+                    )}
+                    <PacketSprite tapeColor={st.color} pixel={3.5} />
+                    {p.finished && <Badge text="✓" color="#4ade80" />}
+                  </g>
+                );
+              })}
+            </g>
+
+            {shownDrag && <DragLine drag={shownDrag} color={myColor} />}
+          </svg>
+          {bubble && shownSelected && (
+            <div
+              ref={bubbleRef}
+              className={`edge-bubble ${placed?.side ?? bubble.side}`}
+              style={{
+                left: `${(bubble.x / width) * 100}%`,
+                top: `${(bubble.y / height) * 100}%`,
+                ['--shift' as string]: `${placed?.shift ?? 0}px`,
+              }}
+              aria-hidden={interactive ? undefined : true}
+            >
+              {bubble.actions.map((a) => (
+                <button
+                  key={a.label}
+                  type="button"
+                  className={a.tone}
+                  tabIndex={interactive ? undefined : -1}
+                  onClick={() => {
+                    if (!interactive) return;
+                    setSelected(null);
+                    navigator.vibrate?.(15);
+                    if (a.kind === 'draw') onDraw(shownSelected);
+                    else onCut(shownSelected);
+                  }}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+/**
+ * 自分の道。先端に矢印を出し、描いている間（editing）は矢印を光らせて「ここから続けて描ける」と知らせる。
+ * まだ1歩も描いていなければ、パケットの周りに「ここからなぞる」の輪を出す。
+ */
+export function RoutePath({ points, color, editing }: { points: readonly Point[]; color: string; editing: boolean }) {
+  const last = points.at(-1)!;
+  if (points.length < 2) {
+    return editing ? (
+      <g transform={`translate(${toPx(last.x)} ${toPx(last.y)})`} pointerEvents="none">
+        <circle className="route-start" r={40} fill="none" stroke={color} strokeWidth={4} strokeDasharray="8 6" />
+      </g>
+    ) : null;
+  }
+  const prev = points.at(-2)!;
+  const angle = Math.atan2(last.y - prev.y, last.x - prev.x) * (180 / Math.PI);
+  return (
+    <g pointerEvents="none" className={`route ${editing ? 'editing' : ''}`}>
+      <polyline
+        points={points.map((p) => `${toPx(p.x)},${toPx(p.y)}`).join(' ')}
+        fill="none"
+        stroke="#0b0f1a"
+        strokeWidth={16}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.7}
+      />
+      <polyline
+        points={points.map((p) => `${toPx(p.x)},${toPx(p.y)}`).join(' ')}
+        fill="none"
+        stroke={color}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="route-line"
+      />
+      <g transform={`translate(${toPx(last.x)} ${toPx(last.y)}) rotate(${angle})`}>
+        {editing && <circle className="route-head-ring" r={34} fill="none" stroke={color} strokeWidth={3} />}
+        <path d="M 26 0 L -6 -20 L 0 0 L -6 20 Z" fill={color} stroke="#0b0f1a" strokeWidth={4} strokeLinejoin="round" filter="url(#glow-box)" />
+      </g>
+    </g>
+  );
+}

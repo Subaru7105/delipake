@@ -103,7 +103,13 @@ button.big { font-size: 1.25rem; padding: 16px; }
   display: grid; gap: 6px; padding-bottom: 2px;
   /* 中身（手番順の名前）の長さで画面全体が横に広がらないようにする */
   min-width: 0;
-  background: var(--bg); box-shadow: 0 -8px 0 var(--bg);
+  /* 背景が透ける帯。画面の上端と左右の余白まで広げ、下にネオンの線を引く */
+  margin: -8px calc(-1 * max(8px, env(safe-area-inset-right))) 0 calc(-1 * max(8px, env(safe-area-inset-left)));
+  padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+  background: #05060fcc;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid #22d3ee33;
+  box-shadow: 0 1px 12px -4px #22d3ee55;
 }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
 
@@ -369,10 +375,13 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .handover-fill { height: 100%; transform-origin: left; transition: transform 0.1s linear; }
 .handover-card button { flex: none; min-height: 44px; padding: 8px 12px; white-space: nowrap; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* 一時停止の印（絵文字だと端末によって色が変わるので、2本の棒で描く） */
+.pause-icon { display: inline-flex; gap: 4px; height: 14px; }
+.pause-icon::before, .pause-icon::after { content: ''; width: 4px; height: 100%; border-radius: 1px; background: currentColor; }
 
 /* 一時停止（CPU対戦のみ） */
 .pause-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 40px; min-width: 44px; padding: 4px 12px; font-size: 1.1rem; line-height: 1; white-space: nowrap;
 }
 .pause-overlay {
@@ -489,6 +498,8 @@ legend { color: var(--muted); padding: 0 6px; }
 @keyframes tutorial-glow { 50% { box-shadow: 0 0 4px -4px var(--accent); } }
 .tutorial { gap: 12px; padding-top: 20px; text-align: left; }
 .tutorial-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tutorial-head .title { min-width: 0; white-space: nowrap; letter-spacing: 0.08em; font-size: clamp(1.4rem, 7vw, 1.8rem); }
+.tutorial-head button { flex: none; white-space: nowrap; }
 .tutorial .hint { margin: 0; }
 .guide-finish { min-width: 110px; }
 .guide-nav > button:disabled { opacity: 0.35; }

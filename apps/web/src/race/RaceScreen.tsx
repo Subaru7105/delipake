@@ -79,7 +79,8 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
           )}
           {ctl.pause && !finished && (
             <button className="pause-btn" onClick={ctl.pause.toggle} title="一時停止" aria-label="一時停止">
-              ⏸<span className="history-text">一時停止</span>
+              <span className="pause-icon" aria-hidden="true" />
+              <span className="history-text">一時停止</span>
             </button>
           )}
         </header>

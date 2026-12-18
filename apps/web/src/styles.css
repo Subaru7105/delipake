@@ -310,10 +310,44 @@ legend { color: var(--muted); padding: 0 6px; }
 .rules summary { cursor: pointer; color: var(--muted); }
 .rules ul { padding-left: 1.2em; line-height: 1.6; font-size: 0.9rem; }
 
+/* ---------- 遊び方（図解）：本物の盤面を小さく動かす ---------- */
+.rules[open] > summary { margin-bottom: 10px; }
+.rules-text { margin-top: 10px; }
+.rules-text summary { font-size: 0.85rem; }
+.guide { display: grid; gap: 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.guide-head { display: flex; align-items: baseline; gap: 10px; }
+.guide-head strong { font-size: 1.1rem; }
+.guide-step { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.guide-text { margin: 0; font-size: 0.9rem; line-height: 1.6; min-height: 4.8em; }
+.guide-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.guide-nav > button { min-width: 52px; min-height: 40px; padding: 4px 12px; font-size: 1.1rem; }
+.guide-dots { display: flex; gap: 8px; }
+.guide-dots button {
+  width: 10px; height: 10px; min-height: 0; padding: 0; border-radius: 50%;
+  background: var(--line); border: none;
+}
+.guide-dots button.on { background: var(--accent); }
+
+.demo { display: grid; gap: 4px; }
+.demo-board-wrap { position: relative; pointer-events: none; }
+.board.demo-board { aspect-ratio: auto; }
+.demo-note { min-height: 1.5em; text-align: center; font-size: 0.85rem; font-weight: 700; color: var(--accent); }
+/* 指（タッチの位置）。押している間は小さく濃くなる */
+.demo-finger {
+  position: absolute; width: 34px; height: 34px; border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffffff40; border: 2px solid #ffffffcc; box-shadow: 0 0 12px #fff8;
+  transition: left 0.45s ease, top 0.45s ease, transform 0.12s ease, background 0.12s ease;
+}
+.demo-finger.down { transform: translate(-50%, -50%) scale(0.75); background: #ffffffaa; }
+.demo-stick { position: absolute; right: 8px; bottom: 8px; width: 64px; height: 64px; }
+.demo-stick-knob { transition: cx 0.3s ease, cy 0.3s ease; }
+
 @media (prefers-reduced-motion: reduce) {
   .packet, .timer-fill, .stick-knob { transition: none; }
   .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg { animation: none; }
+  .demo-finger, .demo-stick-knob { transition: none; }
 }
 
 /* ---------- オンライン ---------- */

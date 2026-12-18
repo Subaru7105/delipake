@@ -15,6 +15,10 @@ interface Props {
   onDraw: (slot: Slot) => void;
   /** 線を選んで吹き出しの「切る」を押したとき（切る予定にする／取りやめる） */
   onCut: (slot: Slot) => void;
+  /** 遊び方の図解用：操作しなくても、なぞり中の線・選んだ線と吹き出しを表示する */
+  demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null };
+  /** 追加のクラス（図解用の小さな盤面など） */
+  className?: string;
 }
 
 /** なぞり始められる、点の中心からの距離 */
@@ -36,7 +40,7 @@ interface Gesture {
 /** これ以上引っぱると隣のノードにつながる（1マスに対する割合） */
 const SNAP_RATIO = 0.5;
 
-interface Drag {
+export interface Drag {
   readonly from: Point;
   /** 指（ポインタ）の位置。SVG 座標 */
   readonly at: { x: number; y: number };
@@ -136,7 +140,10 @@ export function Board(props: Props) {
     else if (tapped) setSelected((cur) => (g.slot && !(cur && sameSlot(cur, g.slot)) ? g.slot : null));
   };
 
-  const bubble = selected && interactive ? bubbleFor(game, selected, draftAdd, draftRemove) : null;
+  // 図解では操作の代わりに demo の内容を表示する
+  const shownSelected = interactive ? selected : (props.demo?.selected ?? null);
+  const shownDrag = drag ?? props.demo?.drag ?? null;
+  const bubble = shownSelected ? bubbleFor(game, shownSelected, draftAdd, draftRemove) : null;
 
   const stacks = new Map<string, PacketView[]>();
   for (const p of packets) {
@@ -148,7 +155,7 @@ export function Board(props: Props) {
     <>
     <svg
       ref={svgRef}
-      className={`board ${interactive ? 'editable' : ''} ${drag ? 'dragging' : ''}`}
+      className={`board ${interactive ? 'editable' : ''} ${drag ? 'dragging' : ''} ${props.className ?? ''}`}
       viewBox={`0 0 ${width} ${height}`}
       role="img"
       aria-label="ネットワーク盤面"
@@ -234,10 +241,10 @@ export function Board(props: Props) {
       </g>
 
       {/* タップで選んだ線 */}
-      {selected && interactive && (
+      {shownSelected && (
         <line
           className="edge-selected"
-          x1={toPx(selected.a.x)} y1={toPx(selected.a.y)} x2={toPx(selected.b.x)} y2={toPx(selected.b.y)}
+          x1={toPx(shownSelected.a.x)} y1={toPx(shownSelected.a.y)} x2={toPx(shownSelected.b.x)} y2={toPx(shownSelected.b.y)}
           pointerEvents="none"
         />
       )}
@@ -316,17 +323,20 @@ export function Board(props: Props) {
         })}
       </g>
 
-      {drag && <DragLine drag={drag} color={draftColor} />}
+      {shownDrag && <DragLine drag={shownDrag} color={draftColor} />}
     </svg>
-    {bubble && selected && (
+    {bubble && shownSelected && (
       <button
         type="button"
         className={`edge-bubble ${bubble.side} ${bubble.tone}`}
         style={{ left: `${(bubble.x / width) * 100}%`, top: `${(bubble.y / height) * 100}%` }}
+        tabIndex={interactive ? undefined : -1}
+        aria-hidden={interactive ? undefined : true}
         onClick={() => {
+          if (!interactive) return;
           setSelected(null);
           navigator.vibrate?.(15);
-          onCut(selected);
+          onCut(shownSelected);
         }}
       >
         {bubble.label}

@@ -2,6 +2,7 @@ import { DEFAULT_CONFIG } from '@delipake/core';
 import { useState } from 'react';
 import { GameScreen } from './components/GameScreen';
 import { PacketSprite } from './components/PacketSprite';
+import { RulesGuide } from './components/RulesGuide';
 import { ONLINE_ENABLED } from './config';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
@@ -43,6 +44,7 @@ export function App() {
 function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; onOnline: () => void }) {
   const [players, setPlayers] = useState(4);
   const [timer, setTimer] = useState(true);
+  const [rulesOpen, setRulesOpen] = useState(false);
   return (
     <div className="setup">
       <h1 className="title">DELIPAKE</h1>
@@ -82,15 +84,20 @@ function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; 
         </button>
       </fieldset>
 
-      <details className="rules">
-        <summary>ルール</summary>
-        <ul>
-          <li>手番では、点から隣の点へなぞって線を1本つなぎ、既にある線（誰の線でも可）をタップして「✂ 切る」で1本切れます。片方だけでもかまいません。「手番終了」か時間切れで確定し、それまでは ↶ ↷ で戻せます。</li>
-          <li>手番中（と直前の待機中）は、盤面の下のスティックを倒して進む方向を選べます。選んだ方向は他の人には見えません。</li>
-          <li>全員の手番が終わると、全パケットが一斉に1マス進みます。選んだ方向に線がなければ、その場に留まります。</li>
-          <li>方向を選ばなかったときは、前回と同じ向きに進もうとします。</li>
-          <li>自分の記号の宛先サーバーに着けば配送完了。他人の宛先に着くと誤配送で停止します。最大{DEFAULT_CONFIG.maxRounds}ラウンド。</li>
-        </ul>
+      <details className="rules" onToggle={(e) => setRulesOpen(e.currentTarget.open)}>
+        <summary>遊び方（図解）</summary>
+        {/* 開いている間だけ動かす */}
+        {rulesOpen && <RulesGuide />}
+        <details className="rules-text">
+          <summary>くわしいルール（文章）</summary>
+          <ul>
+            <li>手番では、点から隣の点へなぞって線を1本つなぎ、既にある線（誰の線でも可）をタップして「✂ 切る」で1本切れます。片方だけでもかまいません。「手番終了」か時間切れで確定し、それまでは ↶ ↷ で戻せます。</li>
+            <li>手番中（と直前の待機中）は、盤面の下のスティックを倒して進む方向を選べます。選んだ方向は他の人には見えません。</li>
+            <li>全員の手番が終わると、全パケットが一斉に1マス進みます。選んだ方向に線がなければ、その場に留まります。</li>
+            <li>方向を選ばなかったときは、前回と同じ向きに進もうとします。</li>
+            <li>自分の記号の宛先サーバーに着けば配送完了。他人の宛先に着くと誤配送で停止します。最大{DEFAULT_CONFIG.maxRounds}ラウンド。</li>
+          </ul>
+        </details>
       </details>
     </div>
   );

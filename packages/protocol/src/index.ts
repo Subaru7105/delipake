@@ -8,6 +8,19 @@ export const MAX_PLAYERS = 4;
 export const MIN_PLAYERS = 2;
 export const MAX_NAME_LENGTH = 12;
 
+/**
+ * 手番まわりの時間（ミリ秒）。CPU対戦（web）とオンライン対戦（server）で同じ値を使う。
+ * オンライン対戦では、サーバーがこの値で進め、残り時間を状態と一緒に配信する。
+ */
+export const TIMING = {
+  /** 1手番の制限時間。時間切れはパス */
+  turnMs: 25_000,
+  /** 自分の番の前の待機（心の準備用）。この後に手番の時間が始まる */
+  handoverMs: 5_000,
+  /** 実行フェーズの1歩の演出時間 */
+  stepMs: 450,
+} as const;
+
 // ---------- クライアント → サーバー ----------
 
 /** 編集操作。プレイヤーIDは送らない（サーバーが接続から決める）。 */

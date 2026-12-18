@@ -170,6 +170,8 @@ apps/server        … Node.js + ws。ルーム管理・状態同期。本番で
   - `cpu/` … CPU対戦（`useBotGame.ts`、ボットの手番の予定 `bots.ts`、一時停止できる時計 `clock.ts`）。
   - `online/` … オンライン対戦（接続・画面）。
 - 手番の予定（何ラウンド先まで誰の番か）は core の `upcomingTurns` で求め、画面はそれを並べるだけにする。
+- 手番の時間（25秒）・自分の番の前の待機（5秒）・実行フェーズの1歩（0.45秒）は protocol の `TIMING` に1か所だけ書き、CPU対戦（web）とオンライン対戦（server）の両方で使う。ボットの番の前の待機（2秒）は CPU対戦だけの値。
+- 品質チェック：ESLint（`eslint.config.mjs`。TypeScript の推奨規則と React のフックの規則）と、GitHub Actions（push・プルリクエストごとにビルド・ESLint・型チェック・テスト）。
 - 対戦時はサーバーが権威を持つ（ターン、タイマー、盤面、勝敗）。
 - 宛先は公開情報とする（案A）。案Bを導入する場合は、秘密情報をサーバー側だけで保持する。
 

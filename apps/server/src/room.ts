@@ -11,6 +11,7 @@ import {
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
+  TIMING,
   type ClientEditAction,
   type ErrorCode,
   type RoomView,
@@ -35,9 +36,9 @@ export interface RoomOptions {
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
-  turnMs: 25_000,
-  handoverMs: 5_000,
-  stepMs: 450,
+  turnMs: TIMING.turnMs,
+  handoverMs: TIMING.handoverMs,
+  stepMs: TIMING.stepMs,
   settleMs: 700,
   lobbyGraceMs: 15_000,
   emptyRoomMs: 10 * 60_000,

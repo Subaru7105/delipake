@@ -9,6 +9,7 @@ import {
   type PlayerId,
   type StepFrame,
 } from '@delipake/core';
+import { TIMING } from '@delipake/protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameController } from '../game/controller';
 import { usePlayback, usePreviews, useTurnDraft } from '../game/hooks';
@@ -18,10 +19,11 @@ import { PLAYER_STYLES } from '../theme';
 import { applied, BOTS, botPlan, type BotPlan } from './bots';
 import { usePausableClock, useTicker } from './clock';
 
-export const TURN_MS = 25_000;
-export const STEP_MS = 450;
+// 手番の時間・待機・1歩の演出はオンライン対戦と同じ値（protocol の TIMING）
+export const TURN_MS = TIMING.turnMs;
+export const STEP_MS = TIMING.stepMs;
 /** 自分の番の前の待機時間（心の準備用）。この後に手番タイマーが始まる。 */
-export const HANDOVER_MS = 5_000;
+export const HANDOVER_MS = TIMING.handoverMs;
 /** ボットの番の前の待機時間。待ち時間が長くなりすぎないよう短めにする */
 const BOT_HANDOVER_MS = 2_000;
 const SETTLE_MS = 250;
@@ -53,8 +55,7 @@ export function useBotGame() {
   const [deadline, setDeadline] = useState<{ key: string; at: number } | null>(null);
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const [handoverDeadline, setHandoverDeadline] = useState<{ key: string; at: number } | null>(null);
-  const clock = usePausableClock();
-  const { paused, setPause } = clock;
+  const { paused, setPause, now } = usePausableClock();
 
   const players = game?.players.length ?? 0;
   const names = useMemo(() => {
@@ -117,13 +118,13 @@ export function useBotGame() {
   const handoverMs = myTurn ? HANDOVER_MS : BOT_HANDOVER_MS;
   const inHandover = timed && active !== null && readyKey !== turnKey;
   useEffect(() => {
-    setHandoverDeadline(inHandover ? { key: turnKey, at: clock.now() + handoverMs } : null);
-  }, [turnKey, inHandover, handoverMs, clock.now]);
+    setHandoverDeadline(inHandover ? { key: turnKey, at: now() + handoverMs } : null);
+  }, [turnKey, inHandover, handoverMs, now]);
   useTicker(!paused && (inHandover || timed));
   const handoverRemainingMs = !inHandover
     ? null
     : handoverDeadline?.key === turnKey
-      ? Math.min(handoverMs, Math.max(0, handoverDeadline.at - clock.now()))
+      ? Math.min(handoverMs, Math.max(0, handoverDeadline.at - now()))
       : handoverMs;
   const endHandover = useCallback(() => setReadyKey(turnKey), [turnKey]);
   useEffect(() => {
@@ -175,14 +176,14 @@ export function useBotGame() {
 
   // --- 手番タイマー：交代の待機が終わってから始まる。時間切れはパス扱い ---
   useEffect(() => {
-    setDeadline(timed && !inHandover ? { key: turnKey, at: clock.now() + TURN_MS } : null);
-  }, [turnKey, timed, inHandover, clock.now]);
+    setDeadline(timed && !inHandover ? { key: turnKey, at: now() + TURN_MS } : null);
+  }, [turnKey, timed, inHandover, now]);
 
   // 手番が切り替わった直後は、新しい期限が設定されるまで満タン扱いにする
   const remainingMs = !timed
     ? null
     : deadline?.key === turnKey
-      ? Math.min(TURN_MS, Math.max(0, deadline.at - clock.now()))
+      ? Math.min(TURN_MS, Math.max(0, deadline.at - now()))
       : TURN_MS;
 
   const firedFor = useRef<string | null>(null);

@@ -1,5 +1,5 @@
 import { currentPlayer, type Dir, type EditAction, type PlayerId } from '@delipake/core';
-import type { ClientEditAction } from '@delipake/protocol';
+import { TIMING, type ClientEditAction } from '@delipake/protocol';
 import { useCallback, useMemo } from 'react';
 import type { GameController } from '../game/controller';
 import { useCountdown, usePlayback, usePreviews, useTurnDraft } from '../game/hooks';
@@ -17,6 +17,7 @@ const toClientAction = (a: EditAction): ClientEditAction =>
 
 /** サーバーから受け取ったルーム状態をゲーム画面用のコントローラーに変換する */
 export function useOnlineGame(conn: Connection): GameController | null {
+  const { send } = conn;
   const view = conn.room?.view ?? null;
   const receivedAt = conn.room?.receivedAt ?? 0;
   const game = view?.game ?? null;
@@ -30,13 +31,13 @@ export function useOnlineGame(conn: Connection): GameController | null {
   const canEdit = active !== null && active === me && conn.status === 'open' && !inHandover;
 
   const submit = useCallback(
-    (action: EditAction) => conn.send({ t: 'action', action: toClientAction(action) }),
-    [conn.send],
+    (action: EditAction) => send({ t: 'action', action: toClientAction(action) }),
+    [send],
   );
   const draft = useTurnDraft(game, active, canEdit, submit);
 
   // 実行フェーズは受信時点の経過時間から再生する（再接続しても位置がずれない）
-  const stepMs = view?.stepMs ?? 450;
+  const stepMs = view?.stepMs ?? TIMING.stepMs;
   const execKey = exec ? `exec-${exec.base.round}` : null;
   const startAt = exec ? Math.min(exec.frames.length, Math.floor(exec.elapsedMs / stepMs)) : 0;
   const played = usePlayback(execKey, exec?.frames ?? [], stepMs, startAt);
@@ -48,7 +49,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
   const myTurn = active !== null && active === me;
   const previews = usePreviews(game, draft.tentative, exec !== null, myTurn ? me : null);
   const myPacket = game && me ? game.packets.find((p) => p.player === me) : undefined;
-  const setAim = useCallback((dir: Dir) => conn.send({ t: 'action', action: { type: 'aim', dir } }), [conn.send]);
+  const setAim = useCallback((dir: Dir) => send({ t: 'action', action: { type: 'aim', dir } }), [send]);
   const packets = useMemo(
     () => (!game ? [] : exec ? packetsDuringExecution(exec.base, exec.frames, played) : game.packets),
     [game, exec, played],
@@ -79,7 +80,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
             isMe: active === me,
             remainingMs: handoverMs ?? 0,
             totalMs: view.handoverMs,
-            skip: active === me ? () => conn.send({ t: 'ready' }) : null,
+            skip: active === me ? () => send({ t: 'ready' }) : null,
           }
         : null,
     turnMs: view.turnMs,

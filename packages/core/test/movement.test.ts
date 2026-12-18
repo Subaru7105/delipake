@@ -5,12 +5,10 @@ import {
   previewPath,
   runPacket,
   movementContext,
-  type Edge,
   type Point,
 } from '../src/index.js';
 
 const p = (x: number, y: number): Point => ({ x, y });
-const e = (a: Point, b: Point): Edge => ({ a, b, owner: null });
 
 /** 5×5 盤面。A は (0,2) から東へ、宛先 (4,2)。B の宛先は (2,0)。 */
 function lineGame(edges: [Point, Point][], steps = 3) {

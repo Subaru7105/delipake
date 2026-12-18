@@ -39,7 +39,11 @@ CPU対戦（あなた以外はボット）だけならゲームサーバーは�
 ```sh
 npm test
 npm run typecheck
+npm run lint       # ESLint
+npm run check      # ビルド・ESLint・型チェック・テストをまとめて（GitHub Actions と同じ内容）
 ```
+
+GitHub に push すると、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを自動で実行する。
 
 - `packages/core`：ゲームのルール（移動・手番・パスでためる・ボット・手番の予定）
 - `apps/server`：ルーム・接続・入力の検証

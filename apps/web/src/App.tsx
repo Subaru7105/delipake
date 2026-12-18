@@ -6,9 +6,9 @@ import { ONLINE_ENABLED } from './config';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
 import { PLAYER_STYLES } from './theme';
-import { TURN_MS, useHotseatGame } from './useHotseatGame';
+import { TURN_MS, useBotGame } from './useBotGame';
 
-type Mode = 'title' | 'local' | 'online';
+type Mode = 'title' | 'cpu' | 'online';
 
 const inviteCode = (): string => new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
 
@@ -17,7 +17,7 @@ export function App() {
   const [mode, setMode] = useState<Mode>(() =>
     ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : 'title',
   );
-  const local = useHotseatGame();
+  const cpu = useBotGame();
 
   const backToTitle = () => {
     history.replaceState(null, '', location.pathname);
@@ -25,22 +25,22 @@ export function App() {
   };
 
   if (mode === 'online' && ONLINE_ENABLED) return <OnlineScreen initialCode={inviteCode()} onBack={backToTitle} />;
-  if (mode === 'local' && local.controller) {
-    return <GameScreen ctl={{ ...local.controller, quit: () => { local.controller?.quit(); setMode('title'); } }} />;
+  if (mode === 'cpu' && cpu.controller) {
+    return <GameScreen ctl={{ ...cpu.controller, quit: () => { cpu.controller?.quit(); setMode('title'); } }} />;
   }
 
   return (
     <TitleScreen
-      onLocal={(players, timer) => {
-        local.start(players, timer);
-        setMode('local');
+      onCpu={(players, timer) => {
+        cpu.start(players, timer);
+        setMode('cpu');
       }}
       onOnline={() => setMode('online')}
     />
   );
 }
 
-function TitleScreen(props: { onLocal: (players: number, timer: boolean) => void; onOnline: () => void }) {
+function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; onOnline: () => void }) {
   const [players, setPlayers] = useState(4);
   const [timer, setTimer] = useState(true);
   return (
@@ -60,11 +60,11 @@ function TitleScreen(props: { onLocal: (players: number, timer: boolean) => void
           オンライン対戦
         </button>
       ) : (
-        <p className="notice">オンライン対戦は準備中です。ローカル対戦で遊べます。</p>
+        <p className="notice">オンライン対戦は準備中です。CPU対戦で遊べます。</p>
       )}
 
       <fieldset>
-        <legend>ローカル対戦（1台で交代プレイ）</legend>
+        <legend>CPU対戦（あなた以外はボットが操作）</legend>
         <div className="segmented">
           {[2, 3, 4].map((n) => (
             <button key={n} className={n === players ? 'on' : ''} onClick={() => setPlayers(n)}>
@@ -72,12 +72,13 @@ function TitleScreen(props: { onLocal: (players: number, timer: boolean) => void
             </button>
           ))}
         </div>
+        <p className="hint">あなた＋ボット{players - 1}人</p>
         <label className="toggle">
           <input type="checkbox" checked={timer} onChange={(e) => setTimer(e.target.checked)} />
           手番の制限時間 {TURN_MS / 1000}秒
         </label>
-        <button className="big" onClick={() => props.onLocal(players, timer)}>
-          ローカルで始める
+        <button className="big" onClick={() => props.onCpu(players, timer)}>
+          CPUと対戦
         </button>
       </fieldset>
 

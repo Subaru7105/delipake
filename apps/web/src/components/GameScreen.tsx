@@ -238,7 +238,7 @@ function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId
   const title = !ctl.active
     ? '待機中'
     : online
-      ? ctl.canEdit
+      ? ctl.active === ctl.me
         ? 'あなたの手番'
         : `${nameOf(ctl.active)} の手番`
       : `${nameOf(ctl.active)} の手番`;
@@ -247,7 +247,7 @@ function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId
       ? 'まもなく手番が始まります。待機中もスティックで進む方向を選べます'
       : 'まもなく手番が始まります'
     : !ctl.canEdit
-    ? '考え中… 点線は各パケットの次の進路です'
+    ? '考え中…'
     : editHint(ctl.game);
 
   return (

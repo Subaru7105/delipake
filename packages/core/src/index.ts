@@ -25,3 +25,4 @@ export {
   type ExecutionResult,
 } from './game.js';
 export { createStandardGame } from './presets.js';
+export { decideBotMove, type BotMove, type BotOptions } from './bot.js';

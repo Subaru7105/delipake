@@ -5,7 +5,7 @@ import type { PacketView } from './view';
 export interface Handover {
   /** 次に手番になるプレイヤー */
   readonly player: PlayerId;
-  /** 次の手番がこの端末の自分か（オンラインのみ true になりうる） */
+  /** 次の手番がこの端末の自分か */
   readonly isMe: boolean;
   readonly remainingMs: number;
   readonly totalMs: number;
@@ -23,15 +23,15 @@ export interface AimControl {
 
 /**
  * ゲーム画面が必要とする状態と操作。
- * ホットシート（1台）とオンライン対戦の両方がこの形で画面に渡す。
+ * CPU対戦とオンライン対戦の両方がこの形で画面に渡す。
  */
 export interface GameController {
   readonly game: GameState;
   /** 表示名 */
   readonly names: ReadonlyMap<PlayerId, string>;
-  /** オンライン時の自分。ホットシートでは null。 */
+  /** この端末の自分 */
   readonly me: PlayerId | null;
-  /** 切断中のプレイヤー（オンラインのみ） */
+  /** 切断中のプレイヤー（オンラインのみ。CPU対戦では常に空） */
   readonly disconnected: ReadonlySet<PlayerId>;
   readonly active: PlayerId | null;
   /** この端末から今操作できるか */

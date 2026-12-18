@@ -161,37 +161,54 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   );
 }
 
-/**
- * 手番の待ち行列。今の人（交代の待機中は次の人）が一番左で、右へ次に番が来る順に並ぶ。
- * 手番を終えた人は右端へ回り（薄く ✓）、次のラウンドの手番順で並ぶ。配送完了者は手番に入らない。
- * このラウンドの残りと次のラウンドの間に「/ 移動」の区切りを置き、誰の手番が終わると全員が進むかを示す。
- * 並びが変わったときは、各札（と区切り）が元の位置から滑って移動する。
- */
-const ROUND_SEP = 'round-sep';
+/** 手番順の帯で、今のラウンドの後に何ラウンド先まで並べるか */
+const LOOKAHEAD_ROUNDS = 3;
 
+type TurnEntry =
+  | { kind: 'turn'; key: string; id: PlayerId; now: boolean }
+  | { kind: 'sep'; key: string; round: number; moving: boolean; last: boolean };
+
+/**
+ * 手番の予定表。今の人（交代の待機中は次の人）が一番左で、右へ番が来る順に、数ラウンド先まで並べる。
+ * ラウンドの間には「/ 移動」の区切りを置き、誰の手番が終わると全員が進むかを示す。
+ * 先のラウンドは今の配送状況から予想した順（座席順をラウンドごとに1つずらし、配送完了者を除く）。
+ * 横にスクロールでき、今の人の札は左端に貼りついて見え続ける。並びが変わると各札が滑って移動する。
+ */
 function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
   const { game } = ctl;
   const executing = ctl.execution !== null;
-  // 実行中の盤面は、CPU対戦では実行前（phase が execute）、オンラインでは次のラウンドになっていることがある
-  const allDone = game.phase !== 'edit';
-  const doneCount = allDone ? game.turnOrder.length : game.turnIndex;
-  const nextRound = turnOrderFor(game.players, new Set(), game.round + 1);
-  const remaining = game.turnOrder.slice(doneCount);
-  const finished = [...game.turnOrder.slice(0, doneCount)].sort(
-    (a, b) => nextRound.indexOf(a) - nextRound.indexOf(b),
-  );
-  const entries: string[] = [...remaining, ROUND_SEP, ...finished];
+  const entries = useMemo(() => {
+    const delivered = new Set(game.deliveries.map((d) => d.player));
+    const list: TurnEntry[] = [];
+    const sep = (round: number, moving: boolean) =>
+      list.push({ kind: 'sep', key: `sep-${round}`, round, moving, last: round >= game.config.maxRounds });
+    // オンラインでは、全員が進んでいる間の盤面がすでに次のラウンドになっている
+    if (executing && game.phase === 'edit') sep(game.round - 1, true);
+    const lastRound = Math.min(game.config.maxRounds, game.round + LOOKAHEAD_ROUNDS);
+    for (let r = game.round; r <= lastRound; r++) {
+      const order =
+        r === game.round
+          ? game.phase === 'edit' ? game.turnOrder.slice(game.turnIndex) : []
+          : turnOrderFor(game.players, delivered, r);
+      for (const id of order) list.push({ kind: 'turn', key: `${r}-${id}`, id, now: !executing && list.length === 0 && id === ctl.active });
+      sep(r, executing && r === game.round && game.phase !== 'edit');
+    }
+    return list;
+  }, [game, executing, ctl.active]);
+
+  const listRef = useRef<HTMLOListElement>(null);
   const itemRefs = useRef(new Map<string, HTMLLIElement>());
   const lastLeft = useRef(new Map<string, number>());
-  const entriesKey = entries.join(',');
+  const entriesKey = entries.map((e) => e.key).join(',');
   useLayoutEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const next = new Map<string, number>();
     for (const [key, el] of itemRefs.current) {
-      const left = el.getBoundingClientRect().left;
+      // スクロール位置に左右されないよう、帯の中での位置で比べる
+      const left = el.offsetLeft;
       next.set(key, left);
       const before = lastLeft.current.get(key);
-      if (!reduce && before !== undefined && Math.abs(before - left) > 1) {
+      if (!reduce && before !== undefined && Math.abs(before - left) > 1 && !el.classList.contains('now')) {
         el.animate([{ transform: `translateX(${before - left}px)` }, { transform: 'translateX(0)' }], {
           duration: 380,
           easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
@@ -205,44 +222,54 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
     else itemRefs.current.delete(key);
   };
   const nameLabel = (id: PlayerId) => (id === ctl.me ? 'あなた' : nameOf(id));
-  const lastId = remaining[remaining.length - 1];
-  const lastName = lastId ? nameLabel(lastId) : null;
+
   return (
-    <ol className="turn-order" aria-label={`ラウンド${game.round}の手番待ち（左から順に番が来ます）`}>
-      {entries.map((key) => {
-        if (key === ROUND_SEP) {
+    <ol
+      ref={listRef}
+      className="turn-order"
+      tabIndex={0}
+      aria-label={`手番の予定（左から順に番が来ます。横にスクロールで${LOOKAHEAD_ROUNDS}ラウンド先まで）`}
+    >
+      {entries.map((e, i) => {
+        if (e.kind === 'sep') {
+          const prev = entries[i - 1];
+          const by = prev?.kind === 'turn' ? `${nameLabel(prev.id)}の手番が終わると` : '';
           return (
             <li
-              key={key}
-              ref={refFor(key)}
-              className={`round-sep ${executing ? 'moving' : ''}`}
+              key={e.key}
+              ref={refFor(e.key)}
+              className={`round-sep ${e.moving ? 'moving' : ''}`}
               aria-label={
-                executing ? '全員が1マス移動中' : lastName ? `${lastName}の手番が終わると全員が1マス移動` : '全員が1マス移動'
+                e.moving
+                  ? `ラウンド${e.round}：全員が1マス移動中`
+                  : `${by}全員が1マス移動（ラウンド${e.round}${e.last ? '・最終' : ''}の終わり）`
               }
             >
               <span className="round-sep-slash" aria-hidden="true">/</span>
-              <span className="round-sep-label" aria-hidden="true">移動</span>
+              <span className="round-sep-label" aria-hidden="true">{e.last ? '終了' : '移動'}</span>
+              {!e.last && (
+                <span className="round-sep-next" aria-hidden="true">
+                  R{e.round + 1}
+                </span>
+              )}
             </li>
           );
         }
-        const id = key as PlayerId;
-        const st = playerStyle(id);
-        const done = finished.includes(id);
-        const now = !executing && id === ctl.active;
+        const st = playerStyle(e.id);
+        const mine = e.id === ctl.me;
         return (
           <li
-            key={key}
-            ref={refFor(key)}
-            className={`${done ? 'done' : ''} ${now ? 'now' : ''}`}
-            style={{ borderColor: now ? st.color : undefined, color: now ? st.color : undefined }}
-            aria-current={now ? 'step' : undefined}
+            key={e.key}
+            ref={refFor(e.key)}
+            className={`${e.now ? 'now' : ''} ${mine ? 'mine' : ''}`}
+            style={{ borderColor: e.now ? st.color : undefined, color: e.now ? st.color : undefined }}
+            aria-current={e.now ? 'step' : undefined}
           >
             <svg viewBox="-24 -24 48 48" className="turn-order-sprite" aria-hidden="true">
               <PacketSprite tapeColor={st.color} pixel={3.5} />
             </svg>
             <span className="turn-order-symbol" style={{ color: st.color }}>{st.symbol}</span>
-            <span className="turn-order-name">{nameLabel(id)}</span>
-            {done && <span className="turn-order-done" aria-label="手番終了">✓</span>}
+            <span className="turn-order-name">{nameLabel(e.id)}</span>
           </li>
         );
       })}

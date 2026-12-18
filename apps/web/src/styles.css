@@ -52,7 +52,12 @@ button.big { font-size: 1.25rem; padding: 16px; }
   margin: 0 auto;
 }
 
-.topbar { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* 上部バーはスクロールしても画面上端に残す（一時停止・元に戻すをいつでも押せるように） */
+.topbar {
+  grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  position: sticky; top: 0; z-index: 23; min-height: 44px;
+  background: var(--bg); box-shadow: 0 -8px 0 var(--bg);
+}
 .logo { font-weight: 800; letter-spacing: 0.15em; color: var(--accent); text-shadow: 0 0 10px #22d3ee88; }
 .round { color: var(--muted); font-size: 0.9rem; }
 /* 元に戻す／やり直す（手番中だけ上部に出す） */
@@ -169,7 +174,8 @@ button.big { font-size: 1.25rem; padding: 16px; }
 }
 .handover {
   position: fixed; z-index: 22; left: 50%; transform: translateX(-50%);
-  top: max(8px, env(safe-area-inset-top)); width: min(520px, calc(100% - 16px));
+  /* 上部バー（一時停止・やめる）を隠さないよう、その下に出す */
+  top: calc(max(8px, env(safe-area-inset-top)) + 46px); width: min(520px, calc(100% - 16px));
   animation: drop-in 0.25s ease-out;
 }
 @keyframes drop-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -193,6 +199,22 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .handover-fill { height: 100%; transition: width 0.1s linear; }
 .handover-card button { flex: none; min-height: 44px; padding: 8px 12px; white-space: nowrap; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* 一時停止（CPU対戦のみ） */
+.topbar-actions { display: flex; align-items: center; gap: 2px; }
+.pause-btn { display: inline-flex; align-items: center; gap: 4px; }
+.pause-overlay {
+  position: fixed; inset: 0; z-index: 30;
+  display: grid; place-items: center; padding: 16px;
+  background: #0b0f1acc; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  animation: fade-in 0.15s ease-out;
+}
+.pause-card {
+  width: min(320px, 100%); display: grid; gap: 12px; text-align: center;
+  background: var(--panel); border: 2px solid var(--accent); border-radius: 16px; padding: 20px;
+  box-shadow: 0 10px 30px #000a;
+}
+.pause-title { font-size: 1.4rem; font-weight: 800; color: var(--accent); letter-spacing: 0.1em; }
 
 /* ---------- 情報欄 ---------- */
 .turn {

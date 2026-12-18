@@ -136,21 +136,23 @@ export function usePreviews(
 /**
  * 実行フェーズのフレームを stepMs ごとに1つずつ再生する。
  * key が変わると startAt から再生し直す（途中参加・再接続では途中から）。
+ * paused の間は止まり、再開するとその1歩を待ち直してから進む。
  */
 export function usePlayback(
   key: string | null,
   frames: readonly StepFrame[],
   stepMs: number,
   startAt = 0,
+  paused = false,
 ): number {
   const [state, setState] = useState<{ key: string | null; played: number }>({ key, played: startAt });
   const played = state.key === key ? state.played : startAt;
 
   useEffect(() => {
-    if (key === null || played >= frames.length) return;
+    if (key === null || paused || played >= frames.length) return;
     const id = setTimeout(() => setState({ key, played: played + 1 }), stepMs);
     return () => clearTimeout(id);
-  }, [key, played, frames.length, stepMs]);
+  }, [key, played, frames.length, stepMs, paused]);
 
   return Math.min(played, frames.length);
 }

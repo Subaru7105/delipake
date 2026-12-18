@@ -62,7 +62,14 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             ROUND {game.round}/{game.config.maxRounds}
           </span>
         )}
-        <button className="ghost" onClick={ctl.quit}>やめる</button>
+        <span className="topbar-actions">
+          {ctl.pause && !finished && (
+            <button className="ghost pause-btn" onClick={ctl.pause.toggle} title="一時停止" aria-label="一時停止">
+              ⏸<span className="history-text">一時停止</span>
+            </button>
+          )}
+          <button className="ghost" onClick={ctl.quit}>やめる</button>
+        </span>
       </header>
 
       <div className="board-col">
@@ -107,6 +114,8 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
       {showHandover && <div className="handover-veil" aria-hidden="true" />}
       {showHandover && <HandoverCard handover={ctl.handover!} name={nameOf(ctl.handover!.player)} />}
 
+      {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} />}
+
       <aside className="side">
         {finished ? (
           <ResultPanel
@@ -131,6 +140,22 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           </>
         )}
       </aside>
+    </div>
+  );
+}
+
+/** 一時停止中：画面全体を覆い、再開するまで操作できないようにする */
+function PauseOverlay({ onResume, onQuit }: { onResume: () => void; onQuit: () => void }) {
+  return (
+    <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="一時停止中">
+      <div className="pause-card">
+        <div className="pause-title">一時停止中</div>
+        <p className="hint">残り時間・ボット・配送はすべて止まっています</p>
+        <button className="primary big" onClick={onResume} autoFocus>
+          ▶ 再開
+        </button>
+        <button onClick={onQuit}>タイトルへ</button>
+      </div>
     </div>
   );
 }

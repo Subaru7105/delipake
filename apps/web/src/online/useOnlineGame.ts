@@ -93,6 +93,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
     undo: draft.undo,
     redo: draft.redo,
     pass: draft.pass,
+    pause: null,
     quit: conn.leave,
     restart: view.hostId === me ? () => conn.send({ t: 'start' }) : null,
   };

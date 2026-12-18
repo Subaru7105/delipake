@@ -21,6 +21,12 @@ export interface AimControl {
   readonly set: (dir: Dir) => void;
 }
 
+/** 一時停止。止めている間は手番の残り時間・交代の待機・ボットの操作・配送の再生がすべて止まる */
+export interface PauseControl {
+  readonly paused: boolean;
+  readonly toggle: () => void;
+}
+
 /**
  * ゲーム画面が必要とする状態と操作。
  * CPU対戦とオンライン対戦の両方がこの形で画面に渡す。
@@ -57,6 +63,8 @@ export interface GameController {
   readonly redo: (() => void) | null;
   /** 手番終了（下書きを盤面に反映）。下書きがなければパス */
   readonly pass: () => void;
+  /** 一時停止（CPU対戦のみ。オンラインでは null） */
+  readonly pause: PauseControl | null;
   readonly quit: () => void;
   /** 再戦。できない場合（オンラインのホスト以外）は null。 */
   readonly restart: (() => void) | null;

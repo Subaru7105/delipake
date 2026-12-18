@@ -65,6 +65,7 @@ describe('WebSocket サーバー', () => {
     expect(started.room.handoverRemainingMs).toBeGreaterThan(0);
     a.send({ t: 'ready' });
     a.send({ t: 'action', action: { type: 'add', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } } });
+    a.send({ t: 'action', action: { type: 'pass' } });
     const updated = await b.waitFor(
       (m): m is Extract<ServerMessage, { t: 'room' }> => m.t === 'room' && (m.room.game?.turnIndex ?? 0) === 1,
     );

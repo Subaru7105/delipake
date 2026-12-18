@@ -66,6 +66,11 @@ export interface GameState {
   /** このラウンドの編集手番順（配送完了者は含まない） */
   readonly turnOrder: readonly PlayerId[];
   readonly turnIndex: number;
+  /**
+   * 今の手番ですでに行った編集。1手番に「つなぐ1本」と「切る1本」を1回ずつまで行える。
+   * 両方使うかパス（手番終了）で次の人の番になり、空に戻る。
+   */
+  readonly turnEdits: TurnEdits;
   readonly deliveries: readonly Delivery[];
   /**
    * このラウンドに各プレイヤーが矢印で選んだ進行方向。
@@ -77,9 +82,16 @@ export interface GameState {
   readonly ranking: readonly (readonly PlayerId[])[] | null;
 }
 
+/** 手番中に使った編集枠。使った線の位置を持つ（同じ線を1手番に2回いじることはできない）。 */
+export interface TurnEdits {
+  readonly add: readonly [Point, Point] | null;
+  readonly remove: readonly [Point, Point] | null;
+}
+
 export type EditAction =
   | { readonly type: 'add'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
   | { readonly type: 'remove'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
+  /** 手番を終える。何も編集していなければパス、編集済みなら残りの枠を使わずに終える。 */
   | { readonly type: 'pass'; readonly player: PlayerId }
   /** 進行方向の矢印を選ぶ。手番を消費しない（何度でも選び直せる）。 */
   | { readonly type: 'aim'; readonly player: PlayerId; readonly dir: Dir };
@@ -91,7 +103,13 @@ export type ActionError =
   | 'not_adjacent'
   | 'edge_exists'
   | 'edge_not_found'
-  | 'bad_direction';
+  | 'bad_direction'
+  /** この手番ではもう線をつないだ */
+  | 'add_used'
+  /** この手番ではもう線を切った */
+  | 'remove_used'
+  /** この手番でつないだ（切った）線をすぐ切る（つなぎ直す）ことはできない */
+  | 'same_edge_twice';
 
 export type ActionResult =
   | { readonly ok: true; readonly state: GameState }

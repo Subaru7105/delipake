@@ -1,6 +1,7 @@
-import type { EditAction, GameState, PlayerId, StepFrame } from '@delipake/core';
+import { applyAction, type ActionError, type EditAction, type GameState, type PlayerId, type StepFrame } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Slot } from '../geometry';
+import { ACTION_ERROR_TEXT } from './messages';
 import { actionForSlot, hasEdgeAt, previewsFor, sameSlot, tentativeState } from './view';
 
 /**
@@ -14,10 +15,15 @@ export function useSelection(
   submit: (action: EditAction) => void,
 ) {
   const [selection, setSelection] = useState<Slot | null>(null);
+  /** 選べなかった理由（この手番でもう使った枠など） */
+  const [rejected, setRejected] = useState<ActionError | null>(null);
 
   // 手番が変わったら選択を解除する
   const turnKey = game ? `${game.round}-${game.turnIndex}-${game.phase}` : '';
-  useEffect(() => setSelection(null), [turnKey]);
+  useEffect(() => {
+    setSelection(null);
+    setRejected(null);
+  }, [turnKey]);
 
   const tapSlot = useCallback(
     (slot: Slot) => {
@@ -25,9 +31,17 @@ export function useSelection(
       if (sameSlot(selection, slot)) {
         submit(actionForSlot(game, slot, active));
         setSelection(null);
-      } else {
-        setSelection(slot);
+        return;
       }
+      // その場所の操作（つなぐ／切る）が今の手番でまだできるかを先に確かめる
+      const check = applyAction(game, actionForSlot(game, slot, active));
+      if (!check.ok) {
+        setRejected(check.error);
+        setSelection(null);
+        return;
+      }
+      setRejected(null);
+      setSelection(slot);
     },
     [game, active, canEdit, selection, submit],
   );
@@ -36,6 +50,7 @@ export function useSelection(
     if (!game || !active || !canEdit || !selection) return;
     submit(actionForSlot(game, selection, active));
     setSelection(null);
+    setRejected(null);
   }, [game, active, canEdit, selection, submit]);
 
   const pass = useCallback(() => {
@@ -51,12 +66,16 @@ export function useSelection(
 
   return {
     selection: canEdit ? selection : null,
+    notice: canEdit && rejected ? ACTION_ERROR_TEXT[rejected] : null,
     selectionIsRemoval: !!(game && selection && hasEdgeAt(game, selection)),
     tentative,
     tapSlot,
     confirm,
     pass,
-    clearSelection: () => setSelection(null),
+    clearSelection: () => {
+      setSelection(null);
+      setRejected(null);
+    },
   };
 }
 

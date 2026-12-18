@@ -3,7 +3,6 @@ import {
   createStandardGame,
   currentPlayer,
   executeRound,
-  type ActionError,
   type Dir,
   type EditAction,
   type GameState,
@@ -12,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameController } from './game/controller';
 import { useCountdown, usePlayback, usePreviews, useSelection } from './game/hooks';
+import { ACTION_ERROR_TEXT } from './game/messages';
 import { packetsDuringExecution } from './game/view';
 import { PLAYER_STYLES } from './theme';
 
@@ -21,15 +21,6 @@ export const STEP_MS = 450;
 export const HANDOVER_MS = 5_000;
 const SETTLE_MS = 250;
 
-export const ACTION_ERROR_TEXT: Record<ActionError, string> = {
-  not_edit_phase: '今は編集できません',
-  not_your_turn: 'あなたの手番ではありません',
-  out_of_bounds: '盤面の外です',
-  not_adjacent: '隣り合うノードだけつなげます',
-  edge_exists: 'すでに線があります',
-  edge_not_found: '線がありません',
-  bad_direction: 'その方向は選べません',
-};
 
 interface Execution {
   readonly key: string;
@@ -167,7 +158,7 @@ export function useHotseatGame() {
         execution: execution ? { played, total: execution.frames.length } : null,
         remainingMs,
         turnMs: TURN_MS,
-        message,
+        message: sel.notice ?? message,
         handover:
           active !== null && handoverRemainingMs !== null
             ? { player: active, isMe: false, remainingMs: handoverRemainingMs, totalMs: HANDOVER_MS, skip: endHandover }

@@ -85,7 +85,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
           }
         : null,
     turnMs: view.turnMs,
-    message: conn.error,
+    message: sel.notice ?? conn.error,
     aim:
       myTurn && me && myPacket && conn.status === 'open'
         ? { player: me, dir: game.plans[me] ?? myPacket.heading, set: setAim }

@@ -1,7 +1,8 @@
-import type { GameState, PlayerId } from '@delipake/core';
-import type { ReactNode } from 'react';
+import { DIRS, EdgeIndex, inBounds, remainingEdits, step, type Dir, type GameState, type PlayerId } from '@delipake/core';
+import { useMemo, type ReactNode } from 'react';
 import type { GameController, Handover } from '../game/controller';
 import { playerStyle } from '../theme';
+import { AimStick, type DirAvailability } from './AimStick';
 import { Board } from './Board';
 import { PacketSprite } from './PacketSprite';
 
@@ -19,6 +20,10 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   const activeStyle = playerStyle(ctl.active);
   const nameOf = (id: PlayerId) => ctl.names.get(id) ?? playerStyle(id).name;
   const finished = game.phase === 'finished' && !executing;
+  const aim = executing || finished ? null : ctl.aim;
+  const showHandover = !!ctl.handover && !executing && !finished;
+  const aimPlayer = aim?.player ?? null;
+  const available = useMemo(() => availability(game, aimPlayer), [game, aimPlayer]);
 
   return (
     <div className="game">
@@ -31,28 +36,29 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
         <button className="ghost" onClick={ctl.quit}>やめる</button>
       </header>
 
-      <div className="board-wrap">
-        <Board
-          game={game}
-          packets={ctl.packets}
-          previews={ctl.previews}
-          selection={ctl.selection}
-          selectionIsRemoval={ctl.selectionIsRemoval}
-          activePlayer={executing ? null : ctl.active}
-          interactive={ctl.canEdit}
-          onTapSlot={ctl.tapSlot}
-          aim={executing ? null : ctl.aim}
-        />
-        {executing && (
-          <div className="banner">
-            配送中… {ctl.execution!.played}/{ctl.execution!.total}
-          </div>
-        )}
+      <div className="board-col">
+        <div className="board-wrap">
+          <Board
+            game={game}
+            packets={ctl.packets}
+            previews={ctl.previews}
+            selection={ctl.selection}
+            selectionIsRemoval={ctl.selectionIsRemoval}
+            activePlayer={executing ? null : ctl.active}
+            interactive={ctl.canEdit}
+            onTapSlot={ctl.tapSlot}
+          />
+          {executing && (
+            <div className="banner">
+              配送中… {ctl.execution!.played}/{ctl.execution!.total}
+            </div>
+          )}
+        </div>
+        {!finished && <AimStick aim={aim} available={available} />}
       </div>
 
-      {ctl.handover && !executing && !finished && (
-        <HandoverModal handover={ctl.handover} name={nameOf(ctl.handover.player)} />
-      )}
+      {/* 交代の待機：画面全体を薄く覆う（スティックと待機カードはその上に出す） */}
+      {showHandover && <div className="handover-veil" aria-hidden="true" />}
 
       <aside className="side">
         {finished ? (
@@ -66,7 +72,11 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           />
         ) : (
           <>
-            <TurnPanel ctl={ctl} nameOf={nameOf} />
+            {showHandover ? (
+              <HandoverCard handover={ctl.handover!} name={nameOf(ctl.handover!.player)} />
+            ) : (
+              <TurnPanel ctl={ctl} nameOf={nameOf} />
+            )}
 
             {ctl.remainingMs !== null && !executing && !ctl.handover && (
               <div className="timer">
@@ -81,6 +91,8 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
               </div>
             )}
 
+            {ctl.canEdit && <EditSlots game={game} />}
+
             {ctl.canEdit && (
               <div className="actions">
                 <button className="primary" disabled={!ctl.selection} onClick={ctl.confirm}>
@@ -89,7 +101,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
                 <button disabled={!ctl.selection} onClick={ctl.clearSelection}>
                   取消
                 </button>
-                <button onClick={ctl.pass}>パス</button>
+                <button onClick={ctl.pass}>{usedAny(game) ? '手番終了' : 'パス'}</button>
               </div>
             )}
 
@@ -103,10 +115,37 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   );
 }
 
+const usedAny = (game: GameState) => game.turnEdits.add !== null || game.turnEdits.remove !== null;
+
+/** この手番で使える編集の枠：つなぐ1本・切る1本。使ったものは済みにする */
+function EditSlots({ game }: { game: GameState }) {
+  const left = remainingEdits(game);
+  return (
+    <div className="edit-slots" aria-label="この手番でできる編集">
+      <span className={left.add ? '' : 'used'}>{left.add ? '＋ つなぐ 1本' : '✓ つないだ'}</span>
+      <span className={left.remove ? '' : 'used'}>{left.remove ? '× 切る 1本' : '✓ 切った'}</span>
+    </div>
+  );
+}
+
+/** スティックに出す、パケットの今いる場所から見た各方向の状態 */
+function availability(game: GameState, player: PlayerId | null): Record<Dir, DirAvailability> | null {
+  const packet = player ? game.packets.find((p) => p.player === player) : undefined;
+  if (!packet) return null;
+  const edges = new EdgeIndex(game.edges);
+  const result = {} as Record<Dir, DirAvailability>;
+  for (const d of DIRS) {
+    const next = step(packet.position, d);
+    result[d] = { inBounds: inBounds(game.config, next), open: edges.has(packet.position, next) };
+  }
+  return result;
+}
+
 /**
- * 交代の待機。盤面が透けて見える薄いモーダルで、何秒後に誰の番かを一目で示す。
+ * 交代の待機。画面は薄く覆われ（盤面は透けて見える）、このカードで何秒後に誰の番かを一目で示す。
+ * カードは情報欄の先頭に置き、盤面とスティックを隠さない。
  */
-function HandoverModal({ handover, name }: { handover: Handover; name: string }) {
+function HandoverCard({ handover, name }: { handover: Handover; name: string }) {
   const st = playerStyle(handover.player);
   const sec = Math.ceil(handover.remainingMs / 1000);
   return (
@@ -141,7 +180,7 @@ function HandoverModal({ handover, name }: { handover: Handover; name: string })
             style={{ width: `${(handover.remainingMs / handover.totalMs) * 100}%`, background: st.color }}
           />
         </div>
-        {handover.skip && <div className="handover-hint">待機中も矢印で進む方向を選べます</div>}
+        {handover.skip && <div className="handover-hint">待機中もスティックで進む方向を選べます</div>}
         {handover.skip && (
           <button className="primary" onClick={handover.skip}>
             すぐ始める
@@ -150,6 +189,13 @@ function HandoverModal({ handover, name }: { handover: Handover; name: string })
       </div>
     </div>
   );
+}
+
+function editHint(game: GameState): string {
+  const left = remainingEdits(game);
+  if (left.add && left.remove) return '点から隣の点へなぞって、線を1本つなぎ・1本切れます（片方だけでもOK）。進む方向は下のスティックで';
+  if (left.add) return 'あと1本つなげます。終えるなら「手番終了」';
+  return 'あと1本切れます。終えるなら「手番終了」';
 }
 
 function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
@@ -175,9 +221,9 @@ function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId
     ? '考え中… 点線は各パケットの次の進路です'
     : ctl.selection
       ? ctl.selectionIsRemoval
-        ? 'この線を切断します。もう一度タップか「確定」'
-        : 'ここに線をつなぎます。もう一度タップか「確定」'
-      : '線を1本つなぐか切断してください。矢印で進む方向も選べます（他の人には見えません）';
+        ? 'この線を切断します。「確定」で決定（同じ所をもう一度なぞってもOK）'
+        : 'ここに線をつなぎます。「確定」で決定（同じ所をもう一度なぞってもOK）'
+      : editHint(ctl.game);
 
   return (
     <div className={`turn ${ctl.canEdit && online ? 'my-turn' : ''}`} style={{ borderColor: st.color }}>

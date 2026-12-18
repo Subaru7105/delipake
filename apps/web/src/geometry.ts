@@ -4,8 +4,6 @@ import type { GameConfig, Point } from '@delipake/core';
 export const CELL = 100;
 export const MARGIN = 60;
 export const NODE_R = 9;
-/** 線のタップ判定の太さ（見た目より広く取る） */
-export const HIT_THICKNESS = 64;
 
 export const toPx = (n: number): number => MARGIN + n * CELL;
 

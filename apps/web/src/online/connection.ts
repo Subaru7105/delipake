@@ -2,7 +2,7 @@ import type { PlayerId } from '@delipake/core';
 import type { ClientMessage, ErrorCode, RoomView, ServerMessage } from '@delipake/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WS_URL_OVERRIDE } from '../config';
-import { ACTION_ERROR_TEXT } from '../useHotseatGame';
+import { ACTION_ERROR_TEXT } from '../game/messages';
 
 export interface OnlineSession {
   readonly code: string;

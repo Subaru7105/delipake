@@ -12,7 +12,10 @@ import type {
   PlayerId,
   Point,
   StepFrame,
+  TurnEdits,
 } from './types.js';
+
+const NO_EDITS: TurnEdits = { add: null, remove: null };
 
 export const DEFAULT_CONFIG: GameConfig = {
   width: 7,
@@ -82,6 +85,7 @@ export function createGame(setup: GameSetup): GameState {
     phase: 'edit',
     turnOrder: turnOrderFor(players, new Set(), 1),
     turnIndex: 0,
+    turnEdits: NO_EDITS,
     deliveries: [],
     plans: {},
     ranking: null,
@@ -114,26 +118,46 @@ export function applyAction(state: GameState, action: EditAction): ActionResult 
     return { ok: true, state: { ...state, plans: { ...state.plans, [action.player]: action.dir } } };
   }
 
-  let edges = state.edges;
-  if (action.type !== 'pass') {
-    const { a, b } = action;
-    if (!inBounds(state.config, a) || !inBounds(state.config, b)) return { ok: false, error: 'out_of_bounds' };
-    if (!isAdjacent(a, b)) return { ok: false, error: 'not_adjacent' };
-    const exists = new EdgeIndex(state.edges).has(a, b);
+  if (action.type === 'pass') return { ok: true, state: endTurn(state) };
 
-    if (action.type === 'add') {
-      if (exists) return { ok: false, error: 'edge_exists' };
-      edges = [...state.edges, { a, b, owner: action.player }];
-    } else {
-      if (!exists) return { ok: false, error: 'edge_not_found' };
-      const key = edgeKey(a, b);
-      edges = state.edges.filter((e) => edgeKey(e.a, e.b) !== key);
-    }
+  const { a, b } = action;
+  if (!inBounds(state.config, a) || !inBounds(state.config, b)) return { ok: false, error: 'out_of_bounds' };
+  if (!isAdjacent(a, b)) return { ok: false, error: 'not_adjacent' };
+  const exists = new EdgeIndex(state.edges).has(a, b);
+  const key = edgeKey(a, b);
+  const used = state.turnEdits;
+  const touched = [used.add, used.remove].some((e) => e !== null && edgeKey(e[0], e[1]) === key);
+
+  let edges: readonly Edge[];
+  let turnEdits: TurnEdits;
+  if (action.type === 'add') {
+    if (used.add) return { ok: false, error: 'add_used' };
+    if (exists) return { ok: false, error: 'edge_exists' };
+    if (touched) return { ok: false, error: 'same_edge_twice' };
+    edges = [...state.edges, { a, b, owner: action.player }];
+    turnEdits = { ...used, add: [a, b] };
+  } else {
+    if (used.remove) return { ok: false, error: 'remove_used' };
+    if (!exists) return { ok: false, error: 'edge_not_found' };
+    if (touched) return { ok: false, error: 'same_edge_twice' };
+    edges = state.edges.filter((e) => edgeKey(e.a, e.b) !== key);
+    turnEdits = { ...used, remove: [a, b] };
   }
 
+  const next = { ...state, edges, turnEdits };
+  // 両方の枠を使い切ったら自動で手番終了
+  return { ok: true, state: turnEdits.add && turnEdits.remove ? endTurn(next) : next };
+}
+
+/** 今の手番で使える編集（まだ使っていない枠） */
+export function remainingEdits(state: GameState): { readonly add: boolean; readonly remove: boolean } {
+  return { add: state.turnEdits.add === null, remove: state.turnEdits.remove === null };
+}
+
+function endTurn(state: GameState): GameState {
   const turnIndex = state.turnIndex + 1;
   const phase = turnIndex >= state.turnOrder.length ? 'execute' : 'edit';
-  return { ok: true, state: { ...state, edges, turnIndex, phase } };
+  return { ...state, turnIndex, phase, turnEdits: NO_EDITS };
 }
 
 export interface ExecutionResult {

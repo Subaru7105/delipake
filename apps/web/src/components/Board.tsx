@@ -1,6 +1,6 @@
-import { DELTA, DIRS, EdgeIndex, edgeKey, inBounds, nodeKey, step, type Dir, type GameState, type PlayerId, type Point } from '@delipake/core';
-import type { AimControl } from '../game/controller';
-import { CELL, HIT_THICKNESS, NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
+import { edgeKey, inBounds, nodeKey, type GameState, type PlayerId, type Point } from '@delipake/core';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { CELL, MARGIN, NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
 import type { PacketView } from '../game/view';
 import { PacketSprite } from './PacketSprite';
@@ -13,9 +13,21 @@ interface Props {
   selectionIsRemoval: boolean;
   activePlayer: PlayerId | null;
   interactive: boolean;
+  /** ノードから隣のノードへドラッグし終えたとき */
   onTapSlot: (slot: Slot) => void;
-  /** 矢印（進行方向）の操作。この端末で選べるときだけ渡す。 */
-  aim: AimControl | null;
+}
+
+/** ドラッグを始められる、ノード中心からの距離 */
+const GRAB_R = 42;
+/** これ以上引っぱると隣のノードにつながる（1マスに対する割合） */
+const SNAP_RATIO = 0.5;
+
+interface Drag {
+  readonly from: Point;
+  /** 指（ポインタ）の位置。SVG 座標 */
+  readonly at: { x: number; y: number };
+  /** つながる先の隣のノード。まだ届いていなければ null */
+  readonly to: Point | null;
 }
 
 /** 同じノードにいるパケットをずらして表示する */
@@ -30,10 +42,49 @@ const STACK_OFFSETS: Record<number, [number, number][]> = {
 const PREVIEW_SHIFT = [-6, -2, 2, 6];
 
 export function Board(props: Props) {
-  const { game, packets, previews, selection, selectionIsRemoval, activePlayer, interactive, onTapSlot, aim } = props;
+  const { game, packets, previews, selection, selectionIsRemoval, activePlayer, interactive, onTapSlot } = props;
   const { width, height } = boardSize(game.config);
   const slots = allSlots(game.config);
   const selectedKey = selection ? edgeKey(selection.a, selection.b) : null;
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  // 手番が終わったらドラッグ途中でも取りやめる
+  useEffect(() => {
+    if (!interactive) setDrag(null);
+  }, [interactive]);
+
+  const toSvg = (e: PointerEvent) => {
+    const ctm = svgRef.current?.getScreenCTM();
+    if (!ctm) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    return { x: p.x, y: p.y };
+  };
+
+  const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
+    if (!interactive || !e.isPrimary) return;
+    const at = toSvg(e);
+    if (!at) return;
+    const from = { x: Math.round((at.x - MARGIN) / CELL), y: Math.round((at.y - MARGIN) / CELL) };
+    if (!inBounds(game.config, from)) return;
+    if (Math.hypot(at.x - toPx(from.x), at.y - toPx(from.y)) > GRAB_R) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    setDrag({ from, at, to: null });
+  };
+
+  const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    if (!drag) return;
+    const at = toSvg(e);
+    if (!at) return;
+    setDrag({ from: drag.from, at, to: dragTarget(game, drag.from, at) });
+  };
+
+  const onPointerUp = () => {
+    if (!drag) return;
+    if (drag.to) onTapSlot(normalizeSlot(drag.from, drag.to));
+    setDrag(null);
+  };
 
   const stacks = new Map<string, PacketView[]>();
   for (const p of packets) {
@@ -42,7 +93,17 @@ export function Board(props: Props) {
   }
 
   return (
-    <svg className="board" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="ネットワーク盤面">
+    <svg
+      ref={svgRef}
+      className={`board ${interactive ? 'editable' : ''} ${drag ? 'dragging' : ''}`}
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label="ネットワーク盤面"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => setDrag(null)}
+    >
       <defs>
         {/* 水平・垂直の線は bbox の高さ/幅が0になり、objectBoundingBox 基準のフィルタだと消えてしまう */}
         <filter id="glow" filterUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
@@ -181,88 +242,59 @@ export function Board(props: Props) {
         })}
       </g>
 
-      {/* タップ判定（見た目より広い） */}
-      {/* 矢印は線のタップ判定より手前に置く（パケットのすぐ周りは矢印が優先） */}
-      {interactive && (
-        <g>
-          {slots.map((s) => {
-            const horizontal = s.a.y === s.b.y;
-            const x1 = toPx(Math.min(s.a.x, s.b.x));
-            const y1 = toPx(Math.min(s.a.y, s.b.y));
-            const len = CELL - NODE_R * 2;
-            return (
-              <rect
-                key={edgeKey(s.a, s.b)}
-                className="hit"
-                x={horizontal ? x1 + NODE_R : x1 - HIT_THICKNESS / 2}
-                y={horizontal ? y1 - HIT_THICKNESS / 2 : y1 + NODE_R}
-                width={horizontal ? len : HIT_THICKNESS}
-                height={horizontal ? HIT_THICKNESS : len}
-                onClick={() => onTapSlot(s)}
-              />
-            );
-          })}
-        </g>
-      )}
-
-      {aim && <AimArrows game={game} aim={aim} packets={packets} />}
+      {drag && <DragLine drag={drag} color={playerStyle(activePlayer).color} />}
     </svg>
   );
 }
 
-/** 矢印の中心までの距離と大きさ */
-const ARROW_DIST = 46;
-const ARROW_HIT_R = 22;
+/** 引っぱっている方向（縦か横の大きいほう）の隣のノード。半マス以上引いたら届いたとみなす */
+function dragTarget(game: GameState, from: Point, at: { x: number; y: number }): Point | null {
+  const dx = at.x - toPx(from.x);
+  const dy = at.y - toPx(from.y);
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < CELL * SNAP_RATIO) return null;
+  const to = Math.abs(dx) >= Math.abs(dy)
+    ? { x: from.x + Math.sign(dx), y: from.y }
+    : { x: from.x, y: from.y + Math.sign(dy) };
+  return inBounds(game.config, to) ? to : null;
+}
 
-/**
- * パケットの周りの4方向の矢印。選んだ方向は塗りつぶし、線がない方向は薄く表示する
- * （線がなくても選べる：他の人が線をつなぐのを見越すこともあるため）。
- */
-function AimArrows({ game, aim, packets }: { game: GameState; aim: AimControl; packets: readonly PacketView[] }) {
-  const packet = packets.find((p) => p.player === aim.player);
-  if (!packet || packet.status === 'delivered') return null;
-  const st = playerStyle(aim.player);
-  const edges = new EdgeIndex(game.edges);
-  const cx = toPx(packet.position.x);
-  const cy = toPx(packet.position.y);
+/** allSlots と同じ向き（左上が a）にそろえる */
+function normalizeSlot(p: Point, q: Point): Slot {
+  return p.x < q.x || p.y < q.y ? { a: p, b: q } : { a: q, b: p };
+}
+
+/** ドラッグ中の線。届いたら隣のノードまで実線、届く前は指の方向へ点線で伸ばす */
+function DragLine({ drag, color }: { drag: Drag; color: string }) {
+  const x1 = toPx(drag.from.x);
+  const y1 = toPx(drag.from.y);
+  let x2: number;
+  let y2: number;
+  if (drag.to) {
+    x2 = toPx(drag.to.x);
+    y2 = toPx(drag.to.y);
+  } else {
+    const dx = drag.at.x - x1;
+    const dy = drag.at.y - y1;
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const len = Math.min(Math.abs(horizontal ? dx : dy), CELL);
+    x2 = horizontal ? x1 + Math.sign(dx) * len : x1;
+    y2 = horizontal ? y1 : y1 + Math.sign(dy) * len;
+  }
   return (
-    <g className="aim">
-      {DIRS.filter((d) => inBounds(game.config, step(packet.position, d))).map((d) => {
-        const selected = d === aim.dir;
-        const open = edges.has(packet.position, step(packet.position, d));
-        const [dx, dy] = [DELTA[d].x, DELTA[d].y];
-        const x = cx + dx * ARROW_DIST;
-        const y = cy + dy * ARROW_DIST;
-        return (
-          <g
-            key={d}
-            className={`aim-arrow ${selected ? 'on' : ''}`}
-            transform={`translate(${x} ${y}) rotate(${ROTATION[d]})`}
-            onClick={() => aim.set(d)}
-            role="button"
-            aria-label={`${DIR_LABEL[d]}へ進む${selected ? '（選択中）' : ''}${open ? '' : '（線なし）'}`}
-            aria-pressed={selected}
-          >
-            <circle r={ARROW_HIT_R} className="aim-hit" />
-            <path
-              d="M 0 -15 L 13 8 L -13 8 Z"
-              fill={selected ? st.color : '#0b0f1a'}
-              stroke={st.color}
-              strokeWidth={3}
-              strokeLinejoin="round"
-              strokeDasharray={open || selected ? undefined : '4 4'}
-              opacity={selected ? 1 : open ? 0.9 : 0.5}
-              filter={selected ? 'url(#glow-box)' : undefined}
-            />
-          </g>
-        );
-      })}
+    <g className="drag-line" pointerEvents="none">
+      <circle cx={x1} cy={y1} r={NODE_R + 8} fill="none" stroke={color} strokeWidth={3} />
+      <line
+        x1={x1} y1={y1} x2={x2} y2={y2}
+        stroke={color}
+        strokeWidth={drag.to ? 8 : 5}
+        strokeLinecap="round"
+        strokeDasharray={drag.to ? undefined : '6 8'}
+        opacity={drag.to ? 0.9 : 0.6}
+      />
+      {drag.to && <circle cx={x2} cy={y2} r={NODE_R + 8} fill={color} opacity={0.35} />}
     </g>
   );
 }
-
-const ROTATION: Record<Dir, number> = { N: 0, E: 90, S: 180, W: 270 };
-const DIR_LABEL: Record<Dir, string> = { N: '上', E: '右', S: '下', W: '左' };
 
 function SelectionMark({ slot, removal, color }: { slot: Slot; removal: boolean; color: string }) {
   const x1 = toPx(slot.a.x);

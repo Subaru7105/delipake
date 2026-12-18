@@ -16,6 +16,7 @@ export {
   turnOrderFor,
   currentPlayer,
   applyAction,
+  remainingEdits,
   executeRound,
   computeRanking,
   type PlayerSetup,

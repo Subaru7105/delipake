@@ -189,14 +189,17 @@ export class Room {
     if (this.handoverDeadline !== null && action.type !== 'aim') {
       return { ok: false, error: 'action_rejected', detail: 'handover' };
     }
-    const result = applyAction(this.game, { ...action, player: member.playerId });
+    const before = this.game;
+    const result = applyAction(before, { ...action, player: member.playerId });
     if (!result.ok) return { ok: false, error: 'action_rejected', detail: result.error };
     this.game = result.state;
-    if (action.type === 'aim') {
-      // 矢印は手番を進めない（タイマーもそのまま）。配信時に本人以外には隠される
-      this.broadcast();
-    } else {
+    const turnEnded =
+      result.state.phase !== before.phase || result.state.turnIndex !== before.turnIndex || result.state.round !== before.round;
+    if (turnEnded) {
       this.afterStateChange();
+    } else {
+      // 矢印や、1本目の編集（もう1枠残っている）は手番を進めない。タイマーもそのまま
+      this.broadcast();
     }
     return { ok: true, value: null };
   }

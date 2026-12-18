@@ -273,6 +273,10 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .server-symbol { font-size: 30px; }
 .selection-symbol { font-size: 26px; font-weight: 700; }
 .badge-text { font-size: 16px; font-weight: 800; }
+.goal-ring { animation: goal-ring 0.9s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes goal-ring { 50% { opacity: 0.25; transform: scale(1.15); } }
+.goal-callout { animation: bubble-in 0.25s ease-out; }
+.goal-text { font-size: 20px; font-weight: 800; fill: #04121a; }
 .layer-count { font-size: 14px; font-weight: 800; fill: #0b0f1a; }
 
 .banner {
@@ -478,7 +482,7 @@ legend { color: var(--muted); padding: 0 6px; }
   .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving, .timer.warn { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }
-  .tutorial-btn, .aim-arrow { animation: none; }
+  .tutorial-btn, .aim-arrow, .goal-ring { animation: none; }
 }
 
 /* ---------- オンライン ---------- */

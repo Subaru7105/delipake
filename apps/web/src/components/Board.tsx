@@ -48,6 +48,11 @@ interface Props {
   aim?: { readonly player: PlayerId; readonly dir: Dir } | null;
   /** 横長の盤面で、見える範囲に入れておく点（自分のパケット）。外に出そうになったら自動でスクロールする */
   follow?: Point | null;
+  /**
+   * 開始時の演出：自分の宛先（goal）まで盤面を流して光らせ、自分のパケット（home）へ戻る。
+   * id が変わるたびに1回行う。盤面に触れたら止める
+   */
+  tour?: { readonly id: number; readonly player: PlayerId; readonly goal: Point; readonly home: Point } | null;
   /** 遊び方の図解用：操作しなくても、なぞり中の線・選んだ線と吹き出しを表示する */
   demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null };
   /** 追加のクラス（図解用の小さな盤面など） */
@@ -69,6 +74,10 @@ const STACK_OFFSETS: Record<number, [number, number][]> = {
 const MIN_SCALE = 0.56;
 /** 自動スクロールで、追いかける点の周りに残す余白（px） */
 const FOLLOW_MARGIN = 70;
+/** 開始時の演出：流し始めるまで・宛先で止まる長さ・戻ってから光を消すまで（ms） */
+const TOUR_START_MS = 400;
+const TOUR_HOLD_MS = 2000;
+const TOUR_RETURN_MS = 700;
 
 /** 進路予告の線が重ならないよう、プレイヤーごとに少しずらす */
 const PREVIEW_SHIFT = [-6, -2, 2, 6];
@@ -106,6 +115,33 @@ export const Board = memo(function Board(props: Props) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // 開始時の演出：宛先まで流して光らせ、自分のパケットへ戻る（盤面全体が見えていれば光らせるだけ）
+  const tour = props.tour ?? null;
+  const [touring, setTouring] = useState<PlayerId | null>(null);
+  const tourTimers = useRef<number[]>([]);
+  const stopTour = () => {
+    tourTimers.current.forEach((t) => clearTimeout(t));
+    tourTimers.current = [];
+    setTouring(null);
+  };
+  useEffect(() => {
+    if (!tour) return;
+    const el = scrollRef.current;
+    const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const scrollTo = (p: Point) => {
+      if (!el || el.scrollWidth <= el.clientWidth) return;
+      const x = (toPx(p.x) / width) * el.scrollWidth;
+      el.scrollTo({ left: x - el.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
+    };
+    setTouring(tour.player);
+    tourTimers.current = [
+      window.setTimeout(() => scrollTo(tour.goal), TOUR_START_MS),
+      window.setTimeout(() => scrollTo(tour.home), TOUR_START_MS + TOUR_HOLD_MS),
+      window.setTimeout(() => setTouring(null), TOUR_START_MS + TOUR_HOLD_MS + TOUR_RETURN_MS),
+    ];
+    return stopTour;
+  }, [tour?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 追いかける点（自分のパケット）が見える範囲の外に出そうなら、そこまでスクロールする
   const follow = props.follow ?? null;
@@ -147,6 +183,7 @@ export const Board = memo(function Board(props: Props) {
 
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (!e.isPrimary) return;
+    stopTour();
     pan.current = null;
     // 操作できないときは盤面を動かすだけ（指なら、ブラウザの横スクロールにまかせる）
     if (!interactive) {
@@ -409,6 +446,15 @@ export const Board = memo(function Board(props: Props) {
             <g key={`d-${s.player}`} transform={`translate(${x} ${y})`}>
               <rect x={-30} y={-30} width={60} height={60} rx={8} fill="#0f172a" stroke={st.color} strokeWidth={4} filter="url(#glow-box)" />
               <text className="server-symbol" fill={st.color}>{st.symbol}</text>
+              {touring === s.player && (
+                <g className="goal-callout" pointerEvents="none">
+                  <rect className="goal-ring" x={-40} y={-40} width={80} height={80} rx={12} fill="none" stroke={st.color} strokeWidth={4} />
+                  <g transform={`translate(${s.node.x >= game.config.width / 2 ? -100 : 100} 0)`}>
+                    <rect x={-50} y={-20} width={100} height={40} rx={20} fill={st.color} />
+                    <text className="goal-text">ゴール</text>
+                  </g>
+                </g>
+              )}
             </g>
           ) : (
             <circle key={`s-${s.player}`} cx={x} cy={y} r={27} fill="none" stroke={st.color} strokeWidth={3} strokeDasharray="6 5" />

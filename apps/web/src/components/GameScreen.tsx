@@ -1,5 +1,5 @@
 import type { PlayerId } from '@delipake/core';
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { availability } from '../game/aim';
 import type { GameController } from '../game/controller';
 import { usedAny } from '../game/draft';
@@ -44,6 +44,21 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   const followX = myPos?.x ?? null;
   const followY = myPos?.y ?? null;
   const follow = useMemo(() => (followX !== null && followY !== null ? { x: followX, y: followY } : null), [followX, followY]);
+
+  // 開始時の演出：試合が始まったら（再戦を含む）、盤面を自分の宛先まで流して見せてから戻る
+  const [tourId, setTourId] = useState(0);
+  const lastRound = useRef<number | null>(null);
+  useEffect(() => {
+    const started = game.round === 1 && game.phase === 'edit' && lastRound.current !== 1;
+    lastRound.current = game.round;
+    if (started) setTourId((n) => n + 1);
+  }, [game.round, game.phase]);
+  const me = ctl.me;
+  const goal = me ? game.servers.find((s) => s.kind === 'destination' && s.player === me)?.node : undefined;
+  const tour = useMemo(
+    () => (tourId > 0 && me && goal && follow ? { id: tourId, player: me, goal, home: follow } : null),
+    [tourId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   // 振動（対応端末のみ）：自分の番が来たとき、自分の手番の残りが少なくなったとき。それぞれ手番ごとに1回
   const turnKey = `${game.round}-${game.turnIndex}-${game.phase}`;
@@ -119,6 +134,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             onCut={ctl.cut}
             aim={boardAim}
             follow={follow}
+            tour={tour}
           />
           {executing && (
             <div className="banner">

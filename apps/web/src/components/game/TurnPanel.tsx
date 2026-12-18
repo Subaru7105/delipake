@@ -5,7 +5,7 @@ import { playerStyle } from '../../theme';
 import { PacketSprite } from '../PacketSprite';
 
 function editHint(game: GameState): string {
-  if (!usedAny(game)) return '点から隣の点へなぞると線をつなぎ、線をタップして「切る」で切ります（各1本まで。何もせずパスすると次はつなぐ＋1）。進む方向は下のスティックで';
+  if (!usedAny(game)) return '点から隣の点へなぞるか、点と点の間をタップして線をつなぎます。線をタップすると「切る」「重ね塗り」。何もせずパスすると、次はつなぐ・切るが＋1。盤面は何もない所をドラッグすると横に動かせます';
   return '「手番終了」か時間切れで確定します。上の ↶ ↷ で戻す／進む';
 }
 

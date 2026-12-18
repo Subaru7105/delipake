@@ -27,6 +27,6 @@ export {
   type GameSetup,
   type ExecutionResult,
 } from './game.js';
-export { createStandardGame } from './presets.js';
+export { createStandardGame, STANDARD_WIDTH, STANDARD_HEIGHT } from './presets.js';
 export { decideBotMove, type BotMove, type BotOptions } from './bot.js';
 export { upcomingTurns, type ScheduleEntry } from './schedule.js';

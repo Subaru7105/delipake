@@ -164,7 +164,7 @@ describe('試合進行', () => {
     vi.advanceTimersByTime(3_000);
     host.session.handle({
       t: 'action',
-      action: { type: 'edit', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]], removes: [[{ x: 3, y: 3 }, { x: 3, y: 4 }]] },
+      action: { type: 'edit', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]], removes: [[{ x: 4, y: 3 }, { x: 4, y: 4 }]] },
     });
     const edgesBefore = host.room.game!.edges.length;
     expect(host.room.game?.turnIndex).toBe(0);
@@ -348,13 +348,13 @@ describe('矢印（進行方向）', () => {
   it('実行フェーズで全員の矢印が公開され、その方向へ進む', () => {
     const { host, others } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'aim', dir: 'N' } });
+    host.session.handle({ t: 'action', action: { type: 'aim', dir: 'S' } });
     host.session.handle({ t: 'action', action: { type: 'pass' } });
     others[0]!.session.handle({ t: 'action', action: { type: 'pass' } });
-    expect(others[0]!.room.execution?.base.plans).toEqual({ P1: 'N' });
-    // P1 は (0,3) から北へ。線がないのでその場に留まり、向きだけ北になる
+    expect(others[0]!.room.execution?.base.plans).toEqual({ P1: 'S' });
+    // P1 は (0,0) から南へ。線がないのでその場に留まり、向きだけ南になる
     vi.advanceTimersByTime(OPTS.stepMs + OPTS.settleMs);
-    expect(others[0]!.room.game?.packets[0]).toMatchObject({ position: { x: 0, y: 3 }, heading: 'N' });
+    expect(others[0]!.room.game?.packets[0]).toMatchObject({ position: { x: 0, y: 0 }, heading: 'S' });
     expect(others[0]!.room.game?.plans).toEqual({});
   });
 

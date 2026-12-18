@@ -44,6 +44,8 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .game {
   display: grid;
   grid-template-areas: 'top' 'board' 'side';
+  /* 横長の盤面の幅で画面が広がらないよう、列の最小幅を 0 にする（盤面は中で横スクロール） */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto 1fr;
   gap: 8px;
   padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
@@ -132,12 +134,36 @@ button.big { font-size: 1.25rem; padding: 16px; }
   .history button { padding: 4px 10px; }
 }
 
-.board-col { grid-area: board; }
+.board-col { grid-area: board; min-width: 0; }
 .board-wrap { position: relative; }
+/*
+ * 横長の盤面：画面が狭いと盤面を縮めすぎず（1マス最小56px）、横スクロールで見る。
+ * 左右にまだ続くときは、その端を暗くして知らせる。
+ */
+.board-view { position: relative; }
+.board-scroll {
+  overflow-x: auto; overflow-y: hidden; border-radius: 14px;
+  overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #334155 transparent;
+}
+.board-canvas { position: relative; }
+.board-view::before, .board-view::after {
+  content: ''; position: absolute; top: 0; bottom: 0; width: 28px; z-index: 4;
+  pointer-events: none; opacity: 0; transition: opacity 0.2s;
+}
+.board-view::before { left: 0; border-radius: 14px 0 0 14px; background: linear-gradient(to right, #0b0f1aee, transparent); }
+.board-view::after { right: 0; border-radius: 0 14px 14px 0; background: linear-gradient(to left, #0b0f1aee, transparent); }
+.board-view.more-left::before, .board-view.more-right::after { opacity: 1; }
+.board-more {
+  position: absolute; top: 50%; z-index: 6; transform: translateY(-50%);
+  width: 32px; min-height: 56px; padding: 0; border-radius: 10px;
+  font-size: 1.6rem; line-height: 1; color: var(--accent);
+  background: #0b0f1acc; border: 1px solid var(--line);
+}
+.board-more.left { left: 4px; }
+.board-more.right { right: 4px; }
 .board {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
   background: #0d1426;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -152,8 +178,9 @@ button.big { font-size: 1.25rem; padding: 16px; }
   .game {
     max-width: none;
     grid-template-areas: 'top top' 'board side';
-    /* 盤面の下にスティック（約140px）を置く分、盤面を小さくする */
-    grid-template-columns: min(calc(100dvh - 126px - 140px), 62vw) minmax(260px, 1fr);
+    /* 盤面の下にスティック（約140px）を置く分、盤面を小さくする。盤面は横長（9×5 で幅は高さの約1.77倍） */
+    /* 横向きのスマホのように高さが足りないときも、盤面の幅は画面の46%は取る（はみ出す分は横スクロール） */
+    grid-template-columns: min(max(calc((100dvh - 126px - 140px) * 1.77), 46vw), 62vw) minmax(260px, 1fr);
     grid-template-rows: auto 1fr;
     align-items: start;
   }
@@ -434,7 +461,6 @@ legend { color: var(--muted); padding: 0 6px; }
 
 .demo { display: grid; gap: 4px; }
 .demo-board-wrap { position: relative; pointer-events: none; }
-.board.demo-board { aspect-ratio: auto; }
 .demo-note { min-height: 1.5em; text-align: center; font-size: 0.85rem; font-weight: 700; color: var(--accent); }
 /* 指（タッチの位置）。押している間は小さく濃くなる */
 .demo-finger {

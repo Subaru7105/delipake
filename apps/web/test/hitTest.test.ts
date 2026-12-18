@@ -23,9 +23,9 @@ describe('pressTarget（押した場所）', () => {
   });
 
   it('線の途中を押すと、その線を選ぶ候補になる', () => {
-    const r = pressTarget(game.config, game.edges, { x: toPx(3) + 4, y: toPx(0) + CELL / 2 });
+    const r = pressTarget(game.config, game.edges, { x: toPx(4) + 4, y: toPx(0) + CELL / 2 });
     expect(r.node).toBeNull();
-    expect(r.slot).toEqual({ a: pt(3, 0), b: pt(3, 1) });
+    expect(r.slot).toEqual({ a: pt(4, 0), b: pt(4, 1) });
   });
 
   it('盤面の外の点は選ばない', () => {
@@ -65,7 +65,7 @@ describe('pressTarget（線のない格子）', () => {
 
 describe('bubbleFor（選んだ線の吹き出し）', () => {
   const horizontal = normalizeSlot(pt(1, 3), pt(0, 3));
-  const vertical = normalizeSlot(pt(3, 1), pt(3, 0));
+  const vertical = normalizeSlot(pt(4, 1), pt(4, 0));
 
   it('向きをそろえる（左上が a）', () => {
     expect(horizontal).toEqual({ a: pt(0, 3), b: pt(1, 3) });
@@ -75,7 +75,7 @@ describe('bubbleFor（選んだ線の吹き出し）', () => {
     expect(bubbleFor(game, horizontal, [], []).side).toBe('up');
     expect(bubbleFor(game, vertical, [], []).side).toBe('right');
     expect(bubbleFor(game, { a: pt(0, 0), b: pt(1, 0) }, [], []).side).toBe('down');
-    expect(bubbleFor(game, { a: pt(6, 0), b: pt(6, 1) }, [], []).side).toBe('left');
+    expect(bubbleFor(game, { a: pt(8, 0), b: pt(8, 1) }, [], []).side).toBe('left');
   });
 
   it('場所の状態でボタンを変える', () => {
@@ -83,14 +83,14 @@ describe('bubbleFor（選んだ線の吹き出し）', () => {
     const empty = { a: pt(0, 0), b: pt(1, 0) };
     expect(labels(game, empty, [], [])).toEqual(['＋ つなぐ:draw']);
     expect(labels(game, vertical, [], [])).toEqual(['✂ 切る:cut', '重ね塗り:draw']);
-    expect(labels(game, vertical, [], [[pt(3, 1), pt(3, 0)]])).toEqual(['切るのをやめる:cut']);
+    expect(labels(game, vertical, [], [[pt(4, 1), pt(4, 0)]])).toEqual(['切るのをやめる:cut']);
     expect(labels(game, empty, [[pt(0, 0), pt(1, 0)]], [])).toEqual(['つなぐのをやめる:cut']);
-    expect(labels(game, vertical, [[pt(3, 0), pt(3, 1)]], [])).toEqual(['重ね塗りをやめる:cut']);
+    expect(labels(game, vertical, [[pt(4, 0), pt(4, 1)]], [])).toEqual(['重ね塗りをやめる:cut']);
   });
 
   it('吹き出しの位置は線の中央', () => {
     const b = bubbleFor(game, vertical, [], []);
-    expect([b.x, b.y]).toEqual([toPx(3), (toPx(0) + toPx(1)) / 2]);
+    expect([b.x, b.y]).toEqual([toPx(4), (toPx(0) + toPx(1)) / 2]);
   });
 });
 

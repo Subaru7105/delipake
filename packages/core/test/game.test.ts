@@ -4,6 +4,7 @@ import {
   cutLimit,
   edgeKey,
   layersOf,
+  manhattan,
   applyAction,
   createGame,
   createStandardGame,
@@ -55,10 +56,19 @@ describe('createGame', () => {
     ).toThrow(/out of bounds/);
   });
 
-  it('標準配置は回転対称で全員が同じ条件になる', () => {
+  it('標準配置は上下対称で、全員が同じ条件になる', () => {
     const g = createStandardGame(['A', 'B', 'C', 'D']);
     const lengths = ['A', 'B', 'C', 'D'].map((id) => previewPath(g, id).moves.length);
     expect(new Set(lengths).size).toBe(1);
+    // 左端から出発して右端の宛先へ。全員の距離は等しく、上の人は下寄りへ・下の人は上寄りへ向かう
+    for (const pk of g.packets) {
+      const dest = g.servers.find((sv) => sv.kind === 'destination' && sv.player === pk.player)!.node;
+      expect(pk.position.x).toBe(0);
+      expect(pk.heading).toBe('E');
+      expect(dest.x).toBe(g.config.width - 1);
+      expect(manhattan(pk.position, dest)).toBe(11);
+      expect(Math.sign(dest.y - 2)).toBe(-Math.sign(pk.position.y - 2));
+    }
   });
 });
 
@@ -80,7 +90,7 @@ describe('applyAction', () => {
   });
 
   it('切る線は手番終了まで残り、終了で消える（誰の線でも、向きは問わない）', () => {
-    const s1 = ok(applyAction(g, edit('A', null, [p(3, 4), p(3, 3)])));
+    const s1 = ok(applyAction(g, edit('A', null, [p(4, 4), p(4, 3)])));
     expect(s1.edges).toHaveLength(g.edges.length);
     expect(withTurnEdits(s1).edges).toHaveLength(g.edges.length - 1);
     const s2 = ok(applyAction(s1, { type: 'pass', player: 'A' }));
@@ -88,8 +98,8 @@ describe('applyAction', () => {
   });
 
   it('つなぐ1本＋切る1本を同じ手番に下書きでき、何度でも書き換え（元に戻す）できる', () => {
-    const s1 = ok(applyAction(g, edit('A', [p(0, 0), p(1, 0)], [p(3, 3), p(3, 4)])));
-    const s2 = ok(applyAction(s1, edit('A', [p(0, 1), p(1, 1)], [p(3, 3), p(3, 4)])));
+    const s1 = ok(applyAction(g, edit('A', [p(0, 0), p(1, 0)], [p(4, 3), p(4, 4)])));
+    const s2 = ok(applyAction(s1, edit('A', [p(0, 1), p(1, 1)], [p(4, 3), p(4, 4)])));
     const s3 = ok(applyAction(s2, edit('A', null, null)));
     expect(s3.turnEdits).toEqual(NONE);
     const s4 = ok(applyAction(s2, { type: 'pass', player: 'A' }));
@@ -100,7 +110,7 @@ describe('applyAction', () => {
   it('不正な操作を拒否する', () => {
     expect(applyAction(g, { type: 'pass', player: 'B' })).toEqual({ ok: false, error: 'not_your_turn' });
     expect(applyAction(g, edit('A', [p(0, 0), p(1, 1)]))).toEqual({ ok: false, error: 'not_adjacent' });
-    expect(applyAction(g, edit('A', [p(6, 0), p(7, 0)]))).toEqual({ ok: false, error: 'out_of_bounds' });
+    expect(applyAction(g, edit('A', [p(8, 0), p(9, 0)]))).toEqual({ ok: false, error: 'out_of_bounds' });
     expect(applyAction(g, edit('A', null, [p(0, 0), p(1, 0)]))).toEqual({ ok: false, error: 'edge_not_found' });
     // ためていなければ、つなげるのは1本まで
     expect(
@@ -108,13 +118,13 @@ describe('applyAction', () => {
     ).toEqual({ ok: false, error: 'too_many_adds' });
     // 切れるのも1本まで
     expect(
-      applyAction(g, { type: 'edit', player: 'A', adds: [], removes: [[p(3, 3), p(3, 4)], [p(3, 2), p(3, 3)]] }),
+      applyAction(g, { type: 'edit', player: 'A', adds: [], removes: [[p(4, 3), p(4, 4)], [p(4, 2), p(4, 3)]] }),
     ).toEqual({ ok: false, error: 'too_many_removes' });
   });
 
   describe('重ね塗り', () => {
-    // (3,3)-(3,4) は初期線
-    const initial = [p(3, 3), p(3, 4)] as [Point, Point];
+    // (4,3)-(4,4) は初期線（中央の列）
+    const initial = [p(4, 3), p(4, 4)] as [Point, Point];
     const find = (s: GameState) => s.edges.find((e) => edgeKey(e.a, e.b) === edgeKey(initial[0], initial[1]));
 
     it('線がある場所につなぐと、重なりが増えて塗った人の線になる', () => {
@@ -170,7 +180,7 @@ describe('applyAction', () => {
 
     it('切るだけの手番では、つなぐ回数は増えも減りもしない', () => {
       let s = round(two); // A:1, B:1
-      s = ok(applyAction(s, { type: 'edit', player: 'B', adds: [], removes: [[p(3, 3), p(3, 4)]] }));
+      s = ok(applyAction(s, { type: 'edit', player: 'B', adds: [], removes: [[p(4, 3), p(4, 4)]] }));
       s = ok(applyAction(s, { type: 'pass', player: 'B' }));
       expect(s.savedAdds.B).toBe(1);
       expect(s.savedCuts.B).toBe(0);
@@ -180,7 +190,7 @@ describe('applyAction', () => {
       let s = round(two);
       expect(s.savedCuts).toEqual({ A: 1, B: 1 });
       expect(cutLimit(s, 'B')).toBe(2);
-      const cuts = [[p(3, 3), p(3, 4)], [p(3, 2), p(3, 3)]] as const;
+      const cuts = [[p(4, 3), p(4, 4)], [p(4, 2), p(4, 3)]] as const;
       s = ok(applyAction(s, { type: 'edit', player: 'B', adds: [], removes: cuts }));
       s = ok(applyAction(s, { type: 'pass', player: 'B' }));
       expect(s.edges).toHaveLength(two.edges.length - 2);
@@ -234,18 +244,18 @@ describe('矢印（aim）', () => {
   });
 
   it('選んだ方向で実行され、実行後は選択が消えて向きだけが残る', () => {
-    // A は (0,3) 東向き。北に線を足してから北を選ぶ
-    let s = ok(applyAction(g, { type: 'aim', player: 'A', dir: 'N' }));
-    s = ok(applyAction(s, { type: 'edit', player: 'A', adds: [[p(0, 3), p(0, 2)]], removes: [] }));
+    // A は (0,0) 東向き。南に線を足してから南を選ぶ
+    let s = ok(applyAction(g, { type: 'aim', player: 'A', dir: 'S' }));
+    s = ok(applyAction(s, { type: 'edit', player: 'A', adds: [[p(0, 0), p(0, 1)]], removes: [] }));
     s = ok(applyAction(s, { type: 'pass', player: 'A' }));
     s = ok(applyAction(s, { type: 'pass', player: 'B' }));
     const { state } = executeRound(s);
-    expect(state.packets[0]).toMatchObject({ position: p(0, 2), heading: 'N' });
+    expect(state.packets[0]).toMatchObject({ position: p(0, 1), heading: 'S' });
     expect(state.plans).toEqual({});
 
-    // 次のラウンドは選ばなくても北へ進もうとする（線がないので留まる）
+    // 次のラウンドは選ばなくても南へ進もうとする（線がないので留まる）
     const { state: next } = executeRound(passAll(state));
-    expect(next.packets[0]).toMatchObject({ position: p(0, 2), heading: 'N' });
+    expect(next.packets[0]).toMatchObject({ position: p(0, 1), heading: 'S' });
   });
 });
 
@@ -253,11 +263,13 @@ describe('executeRound', () => {
   it('既定では1ラウンドに1マス。全パケットを同時に進め、手番をローテーションする', () => {
     const g = createStandardGame(['A', 'B', 'C', 'D']);
     expect(g.config).toMatchObject({ stepsPerExecution: 1, maxRounds: 20 });
-    const { state, frames } = executeRound(passAll(g));
+    // A だけ右に線をつなぐ
+    const edited = ok(applyAction(g, { type: 'edit', player: 'A', adds: [[p(0, 0), p(1, 0)]], removes: [] }));
+    const { state, frames } = executeRound(passAll(edited));
     expect(frames).toHaveLength(1);
     expect(frames[0]!.moves).toHaveLength(4);
-    // 全員が内側へ1マス進む
-    expect(state.packets.map((pk) => pk.position)).toEqual([p(1, 3), p(3, 1), p(5, 3), p(3, 5)]);
+    // 線のある A は右へ1マス進み、線のない人は留まる
+    expect(state.packets.map((pk) => pk.position)).toEqual([p(1, 0), p(0, 4), p(0, 1), p(0, 3)]);
     expect(state.round).toBe(2);
     expect(state.turnOrder).toEqual(['B', 'C', 'D', 'A']);
   });

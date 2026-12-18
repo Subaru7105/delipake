@@ -39,6 +39,11 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   // 盤面の矢印用（Board は memo なので、中身が同じなら同じオブジェクトを渡す）
   const aimDir = aim?.dir ?? null;
   const boardAim = useMemo(() => (aimPlayer && aimDir ? { player: aimPlayer, dir: aimDir } : null), [aimPlayer, aimDir]);
+  // 横長の盤面では、自分のパケットが見える範囲から出そうになったら自動でスクロールする
+  const myPos = ctl.me ? ctl.packets.find((p) => p.player === ctl.me)?.position : undefined;
+  const followX = myPos?.x ?? null;
+  const followY = myPos?.y ?? null;
+  const follow = useMemo(() => (followX !== null && followY !== null ? { x: followX, y: followY } : null), [followX, followY]);
 
   // 振動（対応端末のみ）：自分の番が来たとき、自分の手番の残りが少なくなったとき。それぞれ手番ごとに1回
   const turnKey = `${game.round}-${game.turnIndex}-${game.phase}`;
@@ -113,6 +118,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             onDraw={ctl.draw}
             onCut={ctl.cut}
             aim={boardAim}
+            follow={follow}
           />
           {executing && (
             <div className="banner">

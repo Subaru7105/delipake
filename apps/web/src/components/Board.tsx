@@ -46,6 +46,8 @@ interface Props {
    * 選べないとき（実行中など）は null
    */
   aim?: { readonly player: PlayerId; readonly dir: Dir } | null;
+  /** 横長の盤面で、見える範囲に入れておく点（自分のパケット）。外に出そうになったら自動でスクロールする */
+  follow?: Point | null;
   /** 遊び方の図解用：操作しなくても、なぞり中の線・選んだ線と吹き出しを表示する */
   demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null };
   /** 追加のクラス（図解用の小さな盤面など） */
@@ -59,6 +61,14 @@ const STACK_OFFSETS: Record<number, [number, number][]> = {
   3: [[-17, -12], [17, -12], [0, 14]],
   4: [[-17, -14], [17, -14], [-17, 14], [17, 14]],
 };
+
+/**
+ * 盤面を表示するときの最小の倍率（画面の px / SVG の単位）。1マス = CELL なので、1マスは最小 56px。
+ * 画面が狭いとき（縦向きのスマホ）は盤面をこれ以上縮めず、横スクロールで見る。
+ */
+const MIN_SCALE = 0.56;
+/** 自動スクロールで、追いかける点の周りに残す余白（px） */
+const FOLLOW_MARGIN = 70;
 
 /** 進路予告の線が重ならないよう、プレイヤーごとに少しずらす */
 const PREVIEW_SHIFT = [-6, -2, 2, 6];
@@ -76,7 +86,36 @@ export const Board = memo(function Board(props: Props) {
   const draftColor = playerStyle(activePlayer).color;
 
   const svgRef = useRef<SVGSVGElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  /** 何もない所からのドラッグで盤面を横に動かす（押した位置とその時のスクロール位置） */
+  const pan = useRef<{ x: number; left: number } | null>(null);
+  /** 左右にまだ盤面が続いているか（端を暗くして知らせる） */
+  const [more, setMore] = useState({ left: false, right: false });
+  const updateMore = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const next = { left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 };
+    setMore((cur) => (cur.left === next.left && cur.right === next.right ? cur : next));
+  };
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    updateMore();
+    const ro = new ResizeObserver(updateMore);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // 追いかける点（自分のパケット）が見える範囲の外に出そうなら、そこまでスクロールする
+  const follow = props.follow ?? null;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !follow || el.scrollWidth <= el.clientWidth) return;
+    const x = (toPx(follow.x) / width) * el.scrollWidth;
+    if (x >= el.scrollLeft + FOLLOW_MARGIN && x <= el.scrollLeft + el.clientWidth - FOLLOW_MARGIN) return;
+    el.scrollTo({ left: x - el.clientWidth / 2, behavior: 'smooth' });
+  }, [follow?.x, follow?.y, width]); // eslint-disable-line react-hooks/exhaustive-deps
   const [drag, setDrag] = useState<Drag | null>(null);
   /** タップで選んだ線。横に「切る」の吹き出しを出す */
   const [selected, setSelected] = useState<Slot | null>(null);
@@ -107,7 +146,16 @@ export const Board = memo(function Board(props: Props) {
   };
 
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
-    if (!interactive || !e.isPrimary) return;
+    if (!e.isPrimary) return;
+    pan.current = null;
+    // 操作できないときは盤面を動かすだけ（指なら、ブラウザの横スクロールにまかせる）
+    if (!interactive) {
+      if (e.pointerType !== 'touch' && scrollRef.current) {
+        pan.current = { x: e.clientX, left: scrollRef.current.scrollLeft };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      return;
+    }
     const at = toSvg(e);
     if (!at) return;
     // 線のある場所も、線のない格子もタップで選べる（吹き出しで「切る」「つなぐ」）
@@ -117,9 +165,21 @@ export const Board = memo(function Board(props: Props) {
     e.preventDefault();
     reset();
     gesture.current = { start: at, node, slot };
+    // 点から始めなければ、ドラッグで盤面を横に動かす
+    if (!node && scrollRef.current) pan.current = { x: e.clientX, left: scrollRef.current.scrollLeft };
   };
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    const p = pan.current;
+    if (p && scrollRef.current && (!gesture.current || Math.abs(e.clientX - p.x) >= MOVE_TOL || !interactive)) {
+      if (Math.abs(e.clientX - p.x) >= MOVE_TOL) {
+        // 動いたらタップではない
+        gesture.current = null;
+        setSelected(null);
+      }
+      scrollRef.current.scrollLeft = p.left - (e.clientX - p.x);
+      return;
+    }
     const g = gesture.current;
     if (!g) return;
     const at = toSvg(e);
@@ -135,6 +195,7 @@ export const Board = memo(function Board(props: Props) {
   };
 
   const onPointerUp = () => {
+    pan.current = null;
     const g = gesture.current;
     const done = drag?.to ? normalizeSlot(drag.from, drag.to) : null;
     const tapped = g && !drag;
@@ -156,9 +217,14 @@ export const Board = memo(function Board(props: Props) {
   useLayoutEffect(() => {
     const el = bubbleRef.current;
     const box = el?.offsetParent as HTMLElement | null | undefined;
-    if (!bubble || !bubbleKey || !el || !box) return;
-    const anchor = { x: (bubble.x / width) * box.clientWidth, y: (bubble.y / height) * box.clientHeight };
-    const next = fitBubble(bubble.side, anchor, { w: el.offsetWidth, h: el.offsetHeight }, box.clientWidth);
+    const view = scrollRef.current;
+    if (!bubble || !bubbleKey || !el || !box || !view) return;
+    // 横スクロールしているときは、見えている範囲に収める
+    const anchor = {
+      x: (bubble.x / width) * box.clientWidth - view.scrollLeft,
+      y: (bubble.y / height) * box.clientHeight,
+    };
+    const next = fitBubble(bubble.side, anchor, { w: el.offsetWidth, h: el.offsetHeight }, view.clientWidth);
     setFit((cur) =>
       cur?.key === bubbleKey && cur.side === next.side && cur.shift === next.shift ? cur : { key: bubbleKey, ...next },
     );
@@ -183,11 +249,31 @@ export const Board = memo(function Board(props: Props) {
   }
 
   return (
-    <>
+    <div className={`board-view ${more.left ? 'more-left' : ''} ${more.right ? 'more-right' : ''}`}>
+    {/* 左右にまだ盤面が続くときの「‹ ›」。押すと画面の8割ぶん動く（ドラッグでも動かせる） */}
+    {(['left', 'right'] as const).map((side) =>
+      more[side] ? (
+        <button
+          key={side}
+          type="button"
+          className={`board-more ${side}`}
+          aria-label={side === 'left' ? '盤面の左を見る' : '盤面の右を見る'}
+          onClick={() => {
+            const el = scrollRef.current;
+            if (el) el.scrollBy({ left: (side === 'left' ? -0.8 : 0.8) * el.clientWidth, behavior: 'smooth' });
+          }}
+        >
+          {side === 'left' ? '‹' : '›'}
+        </button>
+      ) : null,
+    )}
+    <div className="board-scroll" ref={scrollRef} onScroll={updateMore}>
+    <div className="board-canvas" style={{ minWidth: `${Math.round(width * MIN_SCALE)}px` }}>
     <svg
       ref={svgRef}
       className={`board ${interactive ? 'editable' : ''} ${drag ? 'dragging' : ''} ${props.className ?? ''}`}
       viewBox={`0 0 ${width} ${height}`}
+      style={{ aspectRatio: `${width} / ${height}` }}
       role="img"
       aria-label="ネットワーク盤面"
       onPointerDown={onPointerDown}
@@ -407,7 +493,9 @@ export const Board = memo(function Board(props: Props) {
         ))}
       </div>
     )}
-    </>
+    </div>
+    </div>
+    </div>
   );
 });
 

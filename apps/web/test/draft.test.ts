@@ -6,7 +6,7 @@ import type { Slot } from '../src/geometry';
 const slot = (ax: number, ay: number, bx: number, by: number): Slot => ({ a: { x: ax, y: ay }, b: { x: bx, y: by } });
 const game = createStandardGame(['P1', 'P2']);
 /** 初期配置の中央の十字にある線 */
-const existing = slot(3, 0, 3, 1);
+const existing = slot(4, 0, 4, 1);
 const empty1 = slot(0, 0, 1, 0);
 const empty2 = slot(1, 0, 2, 0);
 const empty3 = slot(0, 1, 1, 1);
@@ -53,7 +53,7 @@ describe('drawEdit（なぞってつなぐ）', () => {
 
 describe('cutEdit（選んだ線の吹き出し）', () => {
   const cut = (g: GameState, current: TurnEdits, s: Slot) => cutEdit(g, 'P1', current, s);
-  const other = slot(3, 1, 3, 2);
+  const other = slot(4, 1, 4, 2);
 
   it('普通の線は切る予定にする', () => {
     expect(cut(game, EMPTY_EDITS, existing).removes).toEqual([[existing.a, existing.b]]);

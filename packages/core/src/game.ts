@@ -19,8 +19,8 @@ import type {
 const NO_EDITS: TurnEdits = { adds: [], removes: [] };
 
 export const DEFAULT_CONFIG: GameConfig = {
-  width: 7,
-  height: 7,
+  width: 9,
+  height: 5,
   stepsPerExecution: 1,
   maxRounds: 20,
   maxSavedAdds: 2,

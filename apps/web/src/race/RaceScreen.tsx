@@ -195,7 +195,7 @@ function PhasePanel(props: { ctl: RaceController; phase: string; color: string; 
       {ctl.lost.length > 0 && <p className="lost-note">♻ {ctl.lost.length} 本の線が持ち主に回収されました（赤い点線）</p>}
       <p className="route-info">
         {steps === 0 ? (
-          '自分のパケットから、線の上をなぞって道を描こう'
+          '自分のコマから、線の上をなぞって道を描こう'
         ) : (
           <>
             <strong>{steps}</strong> 歩

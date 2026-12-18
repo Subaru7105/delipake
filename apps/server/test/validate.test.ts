@@ -5,6 +5,7 @@ describe('parseClientMessage', () => {
   it('正しいメッセージを受け付ける', () => {
     expect(parseClientMessage('{"t":"create","name":"a"}')).toEqual({ t: 'create', name: 'a' });
     expect(parseClientMessage('{"t":"action","action":{"type":"done"}}')).toEqual({ t: 'action', action: { type: 'done' } });
+    expect(parseClientMessage('{"t":"course","course":"wide"}')).toEqual({ t: 'course', course: 'wide' });
     expect(
       parseClientMessage('{"t":"action","action":{"type":"build","adds":[[{"x":0,"y":1},{"x":1,"y":1}]],"removes":[],"player":"P2"}}'),
     ).toEqual({ t: 'action', action: { type: 'build', adds: [[{ x: 0, y: 1 }, { x: 1, y: 1 }]], removes: [] } });
@@ -33,6 +34,7 @@ describe('parseClientMessage', () => {
       '[]',
       '{"t":"unknown"}',
       '{"t":"ready"}',
+      '{"t":"course","course":"huge"}',
       '{"t":"join","code":1,"name":"a"}',
       '{"t":"action","action":{"type":"build","adds":[[{"x":0.5,"y":0},{"x":1,"y":0}]],"removes":[]}}',
       '{"t":"action","action":{"type":"build","adds":[[{"x":"0","y":0},{"x":1,"y":0}]],"removes":[]}}',

@@ -12,6 +12,7 @@ import {
   setRoute,
   type EdgePair,
   type PlayerId,
+  type RaceCourseId,
   type RaceFrame,
   type RaceState,
 } from '@delipake/core';
@@ -78,6 +79,8 @@ export class Room {
   private members: Member[] = [];
   private hostToken: string | null = null;
   private game: RaceState | null = null;
+  /** 次の試合のコース（ホストが選ぶ） */
+  private course: RaceCourseId = 'normal';
   private execution: Execution | null = null;
   /** 今のフェーズを終えた人 */
   private done = new Set<PlayerId>();
@@ -182,10 +185,20 @@ export class Room {
     if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'cannot_start' };
     if (this.members.length < MIN_PLAYERS) return { ok: false, error: 'not_enough_players' };
 
-    this.game = createStandardRace(this.members.map((m) => m.playerId));
+    this.game = createStandardRace(this.members.map((m) => m.playerId), this.course);
     this.execution = null;
     this.lost = {};
     this.startPhase();
+    this.broadcast();
+    return { ok: true, value: null };
+  }
+
+  /** ホストが次の試合のコースを選ぶ（待機中・終了後のみ） */
+  setCourse(token: string, course: RaceCourseId): RoomResult<null> {
+    if (!this.find(token)) return { ok: false, error: 'not_in_room' };
+    if (token !== this.hostToken) return { ok: false, error: 'not_host' };
+    if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'cannot_start' };
+    this.course = course;
     this.broadcast();
     return { ok: true, value: null };
   }
@@ -306,6 +319,7 @@ export class Room {
       code: this.code,
       hostId: host?.playerId ?? '',
       members: this.members.map((m) => ({ playerId: m.playerId, name: m.name, connected: m.send !== null })),
+      course: this.course,
       game: this.execution ? raceViewFor(this.execution.base, viewer, true) : game && raceViewFor(game, viewer),
       execution: this.execution
         ? {

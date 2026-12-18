@@ -173,30 +173,22 @@ export function createRace(setup: RaceSetup): RaceState {
   };
 }
 
-/** 標準コースの大きさ：9列ずつの3区間が経由地点でつながる横長のコース */
-export const RACE_WIDTH = 25;
-export const RACE_HEIGHT = 5;
-/** 区間の境目（経由地点のある列） */
-export const RACE_SECTION_XS = [8, 16, 24] as const;
+/** コースの種類。ふつう（5行）とひろい（6行） */
+export type RaceCourseId = 'normal' | 'wide';
+export const RACE_COURSE_IDS: readonly RaceCourseId[] = ['normal', 'wide'];
 
-/**
- * 標準コース（仮）。
- * - スタート：左端（中央の行を除く4行）。
- * - 経由地点：区間の境目の列（x = 8, 16）と、ゴール（x = 24）。人ごとに行が違い、
- *   上の人は下寄りへ、下の人は上寄りへと、区間ごとに行を入れ替えて道筋を交差させる。
- *   どの区間も左右 8 + 上下 3 で、全員の距離が等しい（合計 33）。
- * - 初期線：各区間に短い線を少しだけ置く。ほとんどの道は自分たちで作る。
- */
-const RACE_ROWS: readonly (readonly number[])[] = [
-  [0, 3, 0, 3],
-  [4, 1, 4, 1],
-  [1, 4, 1, 4],
-  [3, 0, 3, 0],
-];
-const RACE_SEATS = RACE_ROWS.map((rows) => ({
-  start: { x: 0, y: rows[0]! },
-  checkpoints: RACE_SECTION_XS.map((x, i) => ({ x, y: rows[i + 1]! })),
-}));
+export interface RaceCourse {
+  readonly id: RaceCourseId;
+  /** 画面に出す名前 */
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  /** 区間の境目（経由地点のある列）。最後がゴールの列 */
+  readonly sectionXs: readonly number[];
+  /** 席ごとの行：[スタート, 地点1, 地点2, ゴール] */
+  readonly rows: readonly (readonly number[])[];
+  readonly initialEdges: () => EdgePair[];
+}
 
 function h(y: number, x1: number, x2: number): EdgePair[] {
   const out: EdgePair[] = [];
@@ -209,28 +201,79 @@ function v(x: number, y1: number, y2: number): EdgePair[] {
   return out;
 }
 
-export function raceInitialEdges(): EdgePair[] {
-  return [
-    // 第1区間（x 0〜8）：第1地点の手前の横線と、上下の端の行から降りる短い縦線
-    ...h(2, 4, 6), ...v(4, 0, 1), ...v(4, 3, 4),
-    // 第2区間（x 8〜16）
-    ...v(10, 2, 3), ...h(0, 11, 13), ...h(4, 11, 13), ...h(1, 13, 14),
-    // 第3区間（x 16〜24）
-    ...v(21, 1, 2), ...h(3, 19, 21),
-  ];
-}
+/**
+ * 標準コース：9列ずつの3区間が経由地点でつながる横長のコース。
+ * - スタート：左端。経由地点：区間の境目の列（x = 8, 16）と、ゴール（x = 24）。
+ * - 人ごとに行が違い、上の人は下寄りへ、下の人は上寄りへと、区間ごとに行を入れ替えて道筋を交差させる。
+ *   どの席も各区間の距離が等しい。
+ * - 初期線：各区間に短い線を少しだけ置く。ほとんどの道は自分たちで作る。
+ */
+export const RACE_COURSES: Readonly<Record<RaceCourseId, RaceCourse>> = {
+  // 5行：中央の行を除く4行から出発。各区間 左右8 + 上下3（合計 33）
+  normal: {
+    id: 'normal',
+    name: 'ふつう',
+    width: 25,
+    height: 5,
+    sectionXs: [8, 16, 24],
+    rows: [
+      [0, 3, 0, 3],
+      [4, 1, 4, 1],
+      [1, 4, 1, 4],
+      [3, 0, 3, 0],
+    ],
+    initialEdges: () => [
+      // 第1区間（x 0〜8）：第1地点の手前の横線と、上下の端の行から降りる短い縦線
+      ...h(2, 4, 6), ...v(4, 0, 1), ...v(4, 3, 4),
+      // 第2区間（x 8〜16）
+      ...v(10, 2, 3), ...h(0, 11, 13), ...h(4, 11, 13), ...h(1, 13, 14),
+      // 第3区間（x 16〜24）
+      ...v(21, 1, 2), ...h(3, 19, 21),
+    ],
+  },
+  // 6行：中央の2行は誰の地点もない抜け道。各区間 左右8 + 上下3（合計 33、ふつうと同じ）
+  wide: {
+    id: 'wide',
+    name: 'ひろい',
+    width: 25,
+    height: 6,
+    sectionXs: [8, 16, 24],
+    rows: [[0, 3, 0, 3], [5, 2, 5, 2], [1, 4, 1, 4], [4, 1, 4, 1]],
+    initialEdges: () => [
+      ...h(2, 4, 6), ...h(3, 4, 6), ...v(4, 0, 1), ...v(4, 4, 5),
+      ...v(10, 2, 3), ...h(0, 11, 13), ...h(5, 11, 13), ...h(1, 13, 14), ...h(4, 13, 14),
+      ...v(21, 1, 2), ...v(21, 3, 4), ...h(3, 19, 21), ...h(2, 19, 21),
+    ],
+  },
+};
 
 /** 2〜4人用の標準レースを作る。席は配列の順に割り当てる */
-export function createStandardRace(playerIds: readonly PlayerId[], config?: Partial<Omit<RaceConfig, 'width' | 'height'>>): RaceState {
-  if (playerIds.length < 1 || playerIds.length > RACE_SEATS.length) {
-    throw new Error(`standard race supports 1-${RACE_SEATS.length} players`);
+export function createStandardRace(
+  playerIds: readonly PlayerId[],
+  courseId: RaceCourseId = 'normal',
+  config?: Partial<Omit<RaceConfig, 'width' | 'height'>>,
+): RaceState {
+  const course = RACE_COURSES[courseId];
+  if (playerIds.length < 1 || playerIds.length > course.rows.length) {
+    throw new Error(`standard race supports 1-${course.rows.length} players`);
   }
   return createRace({
-    config: { ...config, width: RACE_WIDTH, height: RACE_HEIGHT },
-    players: playerIds.map((id, i) => ({ id, ...RACE_SEATS[i]! })),
-    initialEdges: raceInitialEdges(),
+    config: { ...config, width: course.width, height: course.height },
+    players: playerIds.map((id, i) => {
+      const rows = course.rows[i]!;
+      return {
+        id,
+        start: { x: 0, y: rows[0]! },
+        checkpoints: course.sectionXs.map((x, k) => ({ x, y: rows[k + 1]! })),
+      };
+    }),
+    initialEdges: course.initialEdges(),
   });
 }
+
+/** コースの大きさ（行数）から種類を求める */
+export const raceCourseOf = (config: Pick<RaceConfig, 'height'>): RaceCourse =>
+  config.height === RACE_COURSES.wide.height ? RACE_COURSES.wide : RACE_COURSES.normal;
 
 // ---------- 参照 ----------
 

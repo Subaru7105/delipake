@@ -142,6 +142,19 @@ describe('試合進行', () => {
     expect(others[0]!.lastError).toBe('not_host');
   });
 
+  it('ホストだけがコースを選べ、選んだコースで始まる', () => {
+    const { host, others } = setupRoom(2);
+    expect(host.room.course).toBe('normal');
+    others[0]!.session.handle({ t: 'course', course: 'wide' });
+    expect(others[0]!.lastError).toBe('not_host');
+    host.session.handle({ t: 'course', course: 'wide' });
+    expect(others[0]!.room.course).toBe('wide');
+    host.session.handle({ t: 'start' });
+    expect(others[0]!.room.game?.config.height).toBe(6);
+    host.session.handle({ t: 'course', course: 'normal' });
+    expect(host.lastError).toBe('cannot_start');
+  });
+
   it('開始すると全員に盤面と構築の残り時間が配信され、途中参加はできない', () => {
     const { host, others, code } = setupRoom(2);
     host.session.handle({ t: 'start' });

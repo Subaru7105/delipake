@@ -35,7 +35,7 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   not_own: '回収できるのは自分の線だけです',
   already_own: '自分の線にはもう塗ってあります',
   no_trap: '回収するトラップがありません',
-  no_stock: '線のストックがありません。後ろの自分の線を回収すると使えます',
+  no_stock: '手持ちの線がありません。後ろの自分の線を回収すると使えます',
   bad_route: '線のある所だけを通れます',
 };
 

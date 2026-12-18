@@ -1,5 +1,6 @@
-import { RACE_DEFAULTS } from '@delipake/core';
+import { RACE_DEFAULTS, type RaceCourseId } from '@delipake/core';
 import { lazy, Suspense, useState } from 'react';
+import { CourseSelect } from './components/CourseSelect';
 import { PacketSprite } from './components/PacketSprite';
 import { ONLINE_ENABLED } from './config';
 import { markTutorialSeen, tutorialSeen } from './game/tutorial';
@@ -46,8 +47,8 @@ export function App() {
 
   return (
     <TitleScreen
-      onCpu={(players, timer) => {
-        cpu.start(players, timer);
+      onCpu={(players, timer, course) => {
+        cpu.start(players, timer, course);
         setMode('cpu');
       }}
       onOnline={() => setMode('online')}
@@ -68,7 +69,7 @@ function TutorialScreen({ onClose }: { onClose: () => void }) {
         </button>
       </header>
       <p className="hint">
-        {first ? 'まずは遊び方を見てみよう。' : ''}→ を押すか、左右にスワイプしてめくれます。
+        {first ? 'まずは遊び方を見てみよう。' : ''}→ でめくれます。「✋ やってみる」で実際にさわって試せます。
       </p>
       <Suspense fallback={<p className="hint">読み込み中…</p>}>
         <RulesGuide onFinish={onClose} />
@@ -78,12 +79,13 @@ function TutorialScreen({ onClose }: { onClose: () => void }) {
 }
 
 function TitleScreen(props: {
-  onCpu: (players: number, timer: boolean) => void;
+  onCpu: (players: number, timer: boolean, course: RaceCourseId) => void;
   onOnline: () => void;
   onTutorial: () => void;
 }) {
   const [players, setPlayers] = useState(4);
   const [timer, setTimer] = useState(true);
+  const [course, setCourse] = useState<RaceCourseId>('normal');
   return (
     <div className="setup">
       <h1 className="title">DELIPAKE</h1>
@@ -119,11 +121,12 @@ function TitleScreen(props: {
           ))}
         </div>
         <p className="hint">あなた＋ボット{players - 1}人</p>
+        <CourseSelect value={course} onChange={setCourse} />
         <label className="toggle">
           <input type="checkbox" checked={timer} onChange={(e) => setTimer(e.target.checked)} />
           制限時間あり（構築{BUILD_MS / 1000}秒・ルート{ROUTE_MS / 1000}秒）
         </label>
-        <button className="big" onClick={() => props.onCpu(players, timer)}>
+        <button className="big" onClick={() => props.onCpu(players, timer, course)}>
           CPUと対戦
         </button>
       </fieldset>
@@ -132,15 +135,18 @@ function TitleScreen(props: {
         <summary>くわしいルール（文章）</summary>
         <div className="rules-text">
           <ul>
-            <li>全員が同時に「ルート構築 → ルート決定 → 実行」を繰り返します。横に長いコースを、地点1 → 地点2 → ゴールの順に通り、早くゴールした人が勝ち（最大{RACE_DEFAULTS.maxTurns}ターン）。</li>
-            <li>ルート構築（{BUILD_MS / 1000}秒）：点から隣の点へなぞるか、点と点の間をタップして「＋ つなぐ」で線をつなぎます。線は1人{RACE_DEFAULTS.stock}本のストックから使い、回復しません。</li>
-            <li>自分の線をタップして「♻ 回収」すると、ストックが1本戻ります（「♻ 全部回収」でまとめて戻せます）。構築中は自分の線が光ります。</li>
-            <li>ほかの人の線や初期の線は消せません。ほかの人の線は持ち主が回収すると消えますが、「重ね塗り」しておけば残ります（ストックを1本使います）。</li>
-            <li>点をタップすると、トラップを1つ仕掛けられます（ストックは使いません）。自分にしか見えず、ほかの人が踏むとそのターンはそこで止まります。踏まれると全員に見えるようになり、その場に残ります。もう一度タップで回収、別の点で移せます。</li>
+            <li>自分の色のテープを巻いた箱が、あなたのコマです。横に長いコースを、自分の色の地点1 → 地点2 → ゴールの順に通ります。地点とゴールは人ごとに違います。</li>
+            <li>全員が同時に「ルート構築 → ルート決定 → 実行」を繰り返します。全員が「準備OK」「この道で決定」を押せば、時間を待たずに次へ進みます。</li>
+            <li>早くゴールした人が勝ち。同じターンなら少ない歩数で着いた人が上です。{RACE_DEFAULTS.maxTurns}ターンで決着しなければ、通った地点の数と、次の地点までの近さで順位が決まります。</li>
+            <li>コースは「ふつう（5行）」と「ひろい（6行）」から選べます。ひろいコースは、まん中に誰の地点もない抜け道があります。</li>
+            <li>ルート構築（{BUILD_MS / 1000}秒）：点から隣の点へなぞるか、点と点の間をタップして「＋ つなぐ」で線をつなぎます。線は1人{RACE_DEFAULTS.stock}本まで（手持ちの線）で、使っても増えません。まちがえたら「↶ 戻す」で取り消せます。</li>
+            <li>自分の線をタップして「♻ 回収」すると、手持ちの線が1本戻ります（「♻ 全部回収」でまとめて戻せます）。構築中は自分の線が光ります。</li>
+            <li>ほかの人の線や初期の線（灰色）は消せません。ほかの人の線は持ち主が回収すると消えますが、「重ね塗り」しておけば残ります（手持ちの線を1本使います）。</li>
+            <li>点をタップすると、トラップを1つ仕掛けられます（線は使いません）。自分にしか見えず、ほかの人が踏むとそのターンはそこで止まります（自分は踏んでも平気）。踏まれると全員に見えるようになり、その場に残ります。もう一度タップで回収、別の点で移せます。</li>
             <li>構築中のほかの人の操作は見えません。締め切ると全員の操作が同時に反映されます（つなぐ・重ね塗りが先、回収が後）。</li>
-            <li>盤面は、下のスクロールバーか左右の ‹ › で横に動かします。</li>
-            <li>ルート決定（{ROUTE_MS / 1000}秒）：自分のパケットから線の上をなぞって、一筆書きで道を描きます。途中で離しても、矢印の先から続けて描けます。道の途中の点を押すと、そこまで戻せます。</li>
-            <li>実行：全員が描いた道を最後まで同時に進みます。パケットどうしはぶつかりません。</li>
+            <li>盤面は、下のスクロールバーか左右の ‹ › で横に動かします（盤面を指でなぞると線を引きます）。</li>
+            <li>ルート決定（{ROUTE_MS / 1000}秒）：自分のコマから線の上をなぞって、一筆書きで道を描きます。途中で離しても、矢印の先から続けて描けます。道の途中の点を押すとそこまで戻せ、「けす」で描き直せます。動かないときは「ここで待つ」。</li>
+            <li>実行：全員が決めた道を最後まで同時に進みます。コマどうしはぶつかりません。ほかの人の地点は素通りします。</li>
           </ul>
         </div>
       </details>

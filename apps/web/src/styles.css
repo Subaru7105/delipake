@@ -485,6 +485,12 @@ fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 legend { color: var(--muted); padding: 0 6px; }
 .segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .segmented .on { border-color: var(--accent); color: var(--accent); }
+.segmented.two { grid-template-columns: repeat(2, 1fr); }
+.course-select { margin-top: 12px; display: grid; gap: 6px; }
+.course-label { font-size: 0.85rem; color: var(--muted); text-align: left; }
+.course-select .hint { margin: 0; }
+.course-current { display: grid; gap: 2px; margin: 4px 0; text-align: center; }
+.course-current small { color: var(--muted); }
 .toggle { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .toggle input { width: 20px; height: 20px; }
 
@@ -527,6 +533,11 @@ legend { color: var(--muted); padding: 0 6px; }
 
 .demo { display: grid; gap: 4px; }
 .demo-board-wrap { position: relative; pointer-events: none; }
+.practice-task { margin: 0; min-height: 2.6em; font-size: 0.9rem; font-weight: 700; text-align: center; color: var(--text, #e2e8f0); }
+.practice-task.cleared { color: #4ade80; }
+.practice-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.85rem; color: var(--muted); }
+.practice-notice { margin: 0; font-size: 0.8rem; text-align: center; color: #fbbf24; }
+.try-btn { justify-self: center; min-width: 12em; }
 .demo-note { min-height: 1.5em; text-align: center; font-size: 0.85rem; font-weight: 700; color: var(--accent); }
 /* 指（タッチの位置）。押している間は小さく濃くなる */
 .demo-finger {

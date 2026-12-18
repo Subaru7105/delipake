@@ -1,4 +1,4 @@
-import type { EdgePair, Point } from '@delipake/core';
+import { RACE_COURSE_IDS, type EdgePair, type Point, type RaceCourseId } from '@delipake/core';
 import { MAX_NAME_LENGTH, type ClientMessage, type ClientRaceAction } from '@delipake/protocol';
 
 /** 受信した JSON 文字列をクライアントメッセージとして検証する。不正なら null。 */
@@ -26,6 +26,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return { t: 'start' };
     case 'leave':
       return { t: 'leave' };
+    case 'course':
+      return RACE_COURSE_IDS.includes(data.course as RaceCourseId) ? { t: 'course', course: data.course as RaceCourseId } : null;
     case 'action': {
       const action = parseAction(data.action);
       return action ? { t: 'action', action } : null;

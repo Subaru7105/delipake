@@ -5,6 +5,8 @@ import {
   closeRoutes,
   createRace,
   createStandardRace,
+  RACE_COURSE_IDS,
+  RACE_COURSES,
   decideRaceBuild,
   decideRaceRoute,
   edgesWithBuild,
@@ -203,8 +205,9 @@ describe('route and execution', () => {
 });
 
 describe('standard race', () => {
-  it('gives every seat its own checkpoints at the same distances', () => {
-    const s = createStandardRace(['P1', 'P2', 'P3', 'P4']);
+  it.each(RACE_COURSE_IDS)('gives every seat its own checkpoints at the same distances (%s)', (course) => {
+    const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course);
+    expect(s.config.height).toBe(RACE_COURSES[course].height);
     const legs = s.packets.map((x) => {
       const course = [x.position, ...checkpointsOf(s, x.player)];
       return course.slice(1).map((c, i) => Math.abs(c.x - course[i]!.x) + Math.abs(c.y - course[i]!.y)).join();
@@ -231,11 +234,11 @@ describe('standard race', () => {
     expect(packetOf(state, 'A')!.next).toBe(0);
   });
 
-  it('bots finish within the turn limit, with or without traps', () => {
+  it.each(RACE_COURSE_IDS)('bots finish within the turn limit, with or without traps (%s)', (course) => {
     for (const aggression of [0, 0.5]) {
       let seed = 7;
       const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      let s = createStandardRace(['P1', 'P2', 'P3', 'P4']);
+      let s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course);
       while (s.phase !== 'finished') {
         for (const id of s.players) {
           if (isFinished(packetOf(s, id)!, s)) continue;

@@ -6,6 +6,7 @@ import type {
   Delivery,
   Dir,
   Edge,
+  EdgePair,
   EditAction,
   GameConfig,
   GameState,
@@ -118,46 +119,52 @@ export function applyAction(state: GameState, action: EditAction): ActionResult 
     return { ok: true, state: { ...state, plans: { ...state.plans, [action.player]: action.dir } } };
   }
 
-  if (action.type === 'pass') return { ok: true, state: endTurn(state) };
+  if (action.type === 'pass') return { ok: true, state: endTurn(state, action.player) };
 
-  const { a, b } = action;
-  if (!inBounds(state.config, a) || !inBounds(state.config, b)) return { ok: false, error: 'out_of_bounds' };
-  if (!isAdjacent(a, b)) return { ok: false, error: 'not_adjacent' };
-  const exists = new EdgeIndex(state.edges).has(a, b);
-  const key = edgeKey(a, b);
-  const used = state.turnEdits;
-  const touched = [used.add, used.remove].some((e) => e !== null && edgeKey(e[0], e[1]) === key);
-
-  let edges: readonly Edge[];
-  let turnEdits: TurnEdits;
-  if (action.type === 'add') {
-    if (used.add) return { ok: false, error: 'add_used' };
-    if (exists) return { ok: false, error: 'edge_exists' };
-    if (touched) return { ok: false, error: 'same_edge_twice' };
-    edges = [...state.edges, { a, b, owner: action.player }];
-    turnEdits = { ...used, add: [a, b] };
-  } else {
-    if (used.remove) return { ok: false, error: 'remove_used' };
-    if (!exists) return { ok: false, error: 'edge_not_found' };
-    if (touched) return { ok: false, error: 'same_edge_twice' };
-    edges = state.edges.filter((e) => edgeKey(e.a, e.b) !== key);
-    turnEdits = { ...used, remove: [a, b] };
+  const edges = new EdgeIndex(state.edges);
+  for (const pair of [action.add, action.remove]) {
+    if (!pair) continue;
+    const [a, b] = pair;
+    if (!inBounds(state.config, a) || !inBounds(state.config, b)) return { ok: false, error: 'out_of_bounds' };
+    if (!isAdjacent(a, b)) return { ok: false, error: 'not_adjacent' };
   }
-
-  const next = { ...state, edges, turnEdits };
-  // 両方の枠を使い切ったら自動で手番終了
-  return { ok: true, state: turnEdits.add && turnEdits.remove ? endTurn(next) : next };
+  if (action.add && edges.has(action.add[0], action.add[1])) return { ok: false, error: 'edge_exists' };
+  if (action.remove && !edges.has(action.remove[0], action.remove[1])) return { ok: false, error: 'edge_not_found' };
+  // 同じ場所をつなぐ線と切る線の両方に選ぶことはない（切る線は既存、つなぐ線は空きなので通常は起きない）
+  if (action.add && action.remove && pairKey(action.add) === pairKey(action.remove)) {
+    return { ok: false, error: 'same_edge_twice' };
+  }
+  return { ok: true, state: { ...state, turnEdits: { add: action.add, remove: action.remove } } };
 }
 
-/** 今の手番で使える編集（まだ使っていない枠） */
-export function remainingEdits(state: GameState): { readonly add: boolean; readonly remove: boolean } {
-  return { add: state.turnEdits.add === null, remove: state.turnEdits.remove === null };
+const pairKey = (pair: EdgePair): string => edgeKey(pair[0], pair[1]);
+
+/** 下書きを盤面に反映した線の一覧。つないだ線の所有者は player になる。 */
+export function edgesWithTurnEdits(state: GameState, player: PlayerId | null = currentPlayer(state)): readonly Edge[] {
+  const { add, remove } = state.turnEdits;
+  if (!add && !remove) return state.edges;
+  let edges = state.edges;
+  if (remove) {
+    const key = pairKey(remove);
+    edges = edges.filter((e) => edgeKey(e.a, e.b) !== key);
+  }
+  if (add) edges = [...edges, { a: add[0], b: add[1], owner: player }];
+  return edges;
 }
 
-function endTurn(state: GameState): GameState {
+/** 下書きを反映した盤面（進路予告用）。手番は進めない。 */
+export function withTurnEdits(state: GameState): GameState {
+  const { add, remove } = state.turnEdits;
+  if (!add && !remove) return state;
+  return { ...state, edges: edgesWithTurnEdits(state), turnEdits: NO_EDITS };
+}
+
+/** 手番を終える：下書きを盤面へ反映し、次の人の番にする */
+function endTurn(state: GameState, player: PlayerId): GameState {
+  const edges = edgesWithTurnEdits(state, player);
   const turnIndex = state.turnIndex + 1;
   const phase = turnIndex >= state.turnOrder.length ? 'execute' : 'edit';
-  return { ...state, turnIndex, phase, turnEdits: NO_EDITS };
+  return { ...state, edges, turnIndex, phase, turnEdits: NO_EDITS };
 }
 
 export interface ExecutionResult {

@@ -37,8 +37,6 @@ export interface GameController {
   /** この端末から今操作できるか */
   readonly canEdit: boolean;
 
-  readonly selection: Slot | null;
-  readonly selectionIsRemoval: boolean;
   readonly packets: readonly PacketView[];
   readonly previews: ReadonlyMap<PlayerId, Point[]>;
   readonly execution: { readonly played: number; readonly total: number } | null;
@@ -50,9 +48,14 @@ export interface GameController {
   /** この端末から矢印を操作できるとき */
   readonly aim: AimControl | null;
 
-  readonly tapSlot: (slot: Slot) => void;
-  readonly confirm: () => void;
-  readonly clearSelection: () => void;
+  /** 点から隣の点へなぞった：そこに線をつなぐ（下書き） */
+  readonly draw: (slot: Slot) => void;
+  /** 線を長押しした：切る予定にする（下書き。もう一度で取りやめ） */
+  readonly press: (slot: Slot) => void;
+  /** 下書きを元に戻す／やり直す。できないときは null */
+  readonly undo: (() => void) | null;
+  readonly redo: (() => void) | null;
+  /** 手番終了（下書きを盤面に反映）。下書きがなければパス */
   readonly pass: () => void;
   readonly quit: () => void;
   /** 再戦。できない場合（オンラインのホスト以外）は null。 */

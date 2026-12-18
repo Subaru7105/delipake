@@ -67,8 +67,8 @@ export interface GameState {
   readonly turnOrder: readonly PlayerId[];
   readonly turnIndex: number;
   /**
-   * 今の手番ですでに行った編集。1手番に「つなぐ1本」と「切る1本」を1回ずつまで行える。
-   * 両方使うかパス（手番終了）で次の人の番になり、空に戻る。
+   * 今の手番の編集の下書き（つなぐ1本・切る1本まで）。手番が終わったとき（手番終了・パス・時間切れ）に
+   * 盤面へ反映され、空に戻る。下書きは何度でも書き換えられる（元に戻す／やり直しも下書きの書き換え）。
    */
   readonly turnEdits: TurnEdits;
   readonly deliveries: readonly Delivery[];
@@ -82,16 +82,19 @@ export interface GameState {
   readonly ranking: readonly (readonly PlayerId[])[] | null;
 }
 
-/** 手番中に使った編集枠。使った線の位置を持つ（同じ線を1手番に2回いじることはできない）。 */
+/** 隣り合う2点を結ぶ線の位置 */
+export type EdgePair = readonly [Point, Point];
+
+/** 手番中の編集の下書き。どちらも null なら何もしていない。 */
 export interface TurnEdits {
-  readonly add: readonly [Point, Point] | null;
-  readonly remove: readonly [Point, Point] | null;
+  readonly add: EdgePair | null;
+  readonly remove: EdgePair | null;
 }
 
 export type EditAction =
-  | { readonly type: 'add'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
-  | { readonly type: 'remove'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
-  /** 手番を終える。何も編集していなければパス、編集済みなら残りの枠を使わずに終える。 */
+  /** 今の手番の下書きを丸ごと置き換える。手番は進まない。 */
+  | { readonly type: 'edit'; readonly player: PlayerId; readonly add: EdgePair | null; readonly remove: EdgePair | null }
+  /** 手番を終える。下書きがあれば盤面へ反映する（何もなければパス）。 */
   | { readonly type: 'pass'; readonly player: PlayerId }
   /** 進行方向の矢印を選ぶ。手番を消費しない（何度でも選び直せる）。 */
   | { readonly type: 'aim'; readonly player: PlayerId; readonly dir: Dir };
@@ -104,11 +107,7 @@ export type ActionError =
   | 'edge_exists'
   | 'edge_not_found'
   | 'bad_direction'
-  /** この手番ではもう線をつないだ */
-  | 'add_used'
-  /** この手番ではもう線を切った */
-  | 'remove_used'
-  /** この手番でつないだ（切った）線をすぐ切る（つなぎ直す）ことはできない */
+  /** つなぐ線と切る線に同じ場所は選べない */
   | 'same_edge_twice';
 
 export type ActionResult =

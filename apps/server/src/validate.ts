@@ -1,4 +1,4 @@
-import { DIRS, type Dir, type Point } from '@delipake/core';
+import { DIRS, type Dir, type EdgePair, type Point } from '@delipake/core';
 import { MAX_NAME_LENGTH, type ClientEditAction, type ClientMessage } from '@delipake/protocol';
 
 /** 受信した JSON 文字列をクライアントメッセージとして検証する。不正なら null。 */
@@ -41,10 +41,19 @@ function parseAction(v: unknown): ClientEditAction | null {
   if (!isObject(v)) return null;
   if (v.type === 'pass') return { type: 'pass' };
   if (v.type === 'aim') return DIRS.includes(v.dir as Dir) ? { type: 'aim', dir: v.dir as Dir } : null;
-  if (v.type !== 'add' && v.type !== 'remove') return null;
-  const a = parsePoint(v.a);
-  const b = parsePoint(v.b);
-  return a && b ? { type: v.type, a, b } : null;
+  if (v.type !== 'edit') return null;
+  const add = parsePair(v.add);
+  const remove = parsePair(v.remove);
+  return add !== undefined && remove !== undefined ? { type: 'edit', add, remove } : null;
+}
+
+/** null は「なし」、undefined は不正 */
+function parsePair(v: unknown): EdgePair | null | undefined {
+  if (v === null) return null;
+  if (!Array.isArray(v) || v.length !== 2) return undefined;
+  const a = parsePoint(v[0]);
+  const b = parsePoint(v[1]);
+  return a && b ? [a, b] : undefined;
 }
 
 function parsePoint(v: unknown): Point | null {

@@ -10,7 +10,7 @@ import {
 } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameController } from './game/controller';
-import { useCountdown, usePlayback, usePreviews, useSelection } from './game/hooks';
+import { useCountdown, usePlayback, usePreviews, useTurnDraft } from './game/hooks';
 import { ACTION_ERROR_TEXT } from './game/messages';
 import { packetsDuringExecution } from './game/view';
 import { PLAYER_STYLES } from './theme';
@@ -90,7 +90,7 @@ export function useHotseatGame() {
   }, [handoverRemainingMs, endHandover]);
 
   const canEdit = active !== null && !inHandover;
-  const sel = useSelection(game, active, canEdit, submit);
+  const draft = useTurnDraft(game, active, canEdit, submit);
 
   // --- 実行フェーズ：全員の編集が終わったら計算し、1歩ずつ再生してから確定する ---
   useEffect(() => {
@@ -123,12 +123,12 @@ export function useHotseatGame() {
   useEffect(() => {
     if (remainingMs === 0 && deadline?.key === turnKey && firedFor.current !== turnKey) {
       firedFor.current = turnKey;
-      sel.pass();
+      draft.pass();
     }
-  }, [remainingMs, deadline, turnKey, sel]);
+  }, [remainingMs, deadline, turnKey, draft]);
 
   // 矢印：手番の人だけ（交代の待機中も）選べる。予告も手番の人の分だけ出す
-  const previews = usePreviews(game, sel.tentative, execution !== null, active);
+  const previews = usePreviews(game, draft.tentative, execution !== null, active);
   const aimPacket = active && game ? game.packets.find((p) => p.player === active) : undefined;
   const setAim = useCallback(
     (dir: Dir) => {
@@ -151,14 +151,12 @@ export function useHotseatGame() {
         disconnected: NO_ONE,
         active,
         canEdit,
-        selection: sel.selection,
-        selectionIsRemoval: sel.selectionIsRemoval,
         packets,
         previews,
         execution: execution ? { played, total: execution.frames.length } : null,
         remainingMs,
         turnMs: TURN_MS,
-        message: sel.notice ?? message,
+        message: draft.notice ?? message,
         handover:
           active !== null && handoverRemainingMs !== null
             ? { player: active, isMe: false, remainingMs: handoverRemainingMs, totalMs: HANDOVER_MS, skip: endHandover }
@@ -167,10 +165,11 @@ export function useHotseatGame() {
           game && active && aimPacket
             ? { player: active, dir: game.plans[active] ?? aimPacket.heading, set: setAim }
             : null,
-        tapSlot: sel.tapSlot,
-        confirm: sel.confirm,
-        clearSelection: sel.clearSelection,
-        pass: sel.pass,
+        draw: draft.draw,
+        press: draft.press,
+        undo: draft.undo,
+        redo: draft.redo,
+        pass: draft.pass,
         quit,
         restart: () => start(game.players.length, timerEnabled),
       }

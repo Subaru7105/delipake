@@ -152,30 +152,35 @@ describe('試合進行', () => {
     others[0]!.session.handle({ t: 'action', action: { type: 'pass' } });
     expect(others[0]!.lastError).toBe('action_rejected');
 
-    host.session.handle({ t: 'action', action: { type: 'add', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } } });
+    host.session.handle({ t: 'action', action: { type: 'edit', add: [{ x: 0, y: 0 }, { x: 1, y: 0 }], remove: null } });
+    host.session.handle({ t: 'action', action: { type: 'pass' } });
     const edge = host.room.game!.edges.at(-1);
     expect(edge?.owner).toBe('P1');
   });
 
-  it('1本目の編集では手番もタイマーも続き、つなぐ＋切るの両方で次の人の番になる', () => {
+  it('下書きの編集では手番もタイマーも続き、手番終了で盤面に反映される', () => {
     const { host } = setupRoom(2);
     host.session.handle({ t: 'start' });
     vi.advanceTimersByTime(3_000);
-    host.session.handle({ t: 'action', action: { type: 'add', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } } });
+    host.session.handle({
+      t: 'action',
+      action: { type: 'edit', add: [{ x: 0, y: 0 }, { x: 1, y: 0 }], remove: [{ x: 3, y: 3 }, { x: 3, y: 4 }] },
+    });
+    const edgesBefore = host.room.game!.edges.length;
     expect(host.room.game?.turnIndex).toBe(0);
     expect(host.room.game?.turnEdits.add).not.toBeNull();
     expect(host.room.turnRemainingMs).toBe(OPTS.turnMs - 3_000);
-    host.session.handle({ t: 'action', action: { type: 'add', a: { x: 0, y: 1 }, b: { x: 1, y: 1 } } });
-    expect(host.lastError).toBe('action_rejected');
-    host.session.handle({ t: 'action', action: { type: 'remove', a: { x: 3, y: 3 }, b: { x: 3, y: 4 } } });
+    host.session.handle({ t: 'action', action: { type: 'pass' } });
     expect(host.room.game?.turnIndex).toBe(1);
+    expect(host.room.game?.edges).toHaveLength(edgesBefore);
+    expect(host.room.game?.edges.at(-1)?.owner).toBe('P1');
     expect(host.room.turnRemainingMs).toBe(OPTS.turnMs);
   });
 
-  it('時間切れでも、それまでに確定した編集は残る', () => {
+  it('時間切れでも、下書きの編集は盤面に反映される', () => {
     const { host } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'add', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } } });
+    host.session.handle({ t: 'action', action: { type: 'edit', add: [{ x: 0, y: 0 }, { x: 1, y: 0 }], remove: null } });
     vi.advanceTimersByTime(OPTS.turnMs);
     expect(host.room.game?.turnIndex).toBe(1);
     expect(host.room.game?.edges.at(-1)?.owner).toBe('P1');
@@ -211,7 +216,7 @@ describe('試合進行', () => {
   it('試合中に切断しても同じトークンで復帰でき、状態が再送される', () => {
     const { host, others } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'add', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } } });
+    host.session.handle({ t: 'action', action: { type: 'edit', add: [{ x: 0, y: 0 }, { x: 1, y: 0 }], remove: null } });
     host.session.handle({ t: 'action', action: { type: 'pass' } });
 
     const guest = others[0]!;
@@ -359,7 +364,7 @@ describe('矢印（進行方向）', () => {
     host.session.handle({ t: 'action', action: { type: 'aim', dir: 'S' } });
     expect(host.room.game?.plans).toEqual({ P1: 'S' });
     expect(host.room.handoverRemainingMs).not.toBeNull();
-    host.session.handle({ t: 'action', action: { type: 'add', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } } });
+    host.session.handle({ t: 'action', action: { type: 'edit', add: [{ x: 0, y: 0 }, { x: 1, y: 0 }], remove: null } });
     expect(host.lastError).toBe('action_rejected');
   });
 });

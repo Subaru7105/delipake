@@ -2,7 +2,7 @@ import { currentPlayer, type Dir, type EditAction, type PlayerId } from '@delipa
 import type { ClientEditAction } from '@delipake/protocol';
 import { useCallback, useMemo } from 'react';
 import type { GameController } from '../game/controller';
-import { useCountdown, usePlayback, usePreviews, useSelection } from '../game/hooks';
+import { useCountdown, usePlayback, usePreviews, useTurnDraft } from '../game/hooks';
 import { packetsDuringExecution } from '../game/view';
 import type { useConnection } from './connection';
 
@@ -13,7 +13,7 @@ const toClientAction = (a: EditAction): ClientEditAction =>
     ? { type: 'pass' }
     : a.type === 'aim'
       ? { type: 'aim', dir: a.dir }
-      : { type: a.type, a: a.a, b: a.b };
+      : { type: 'edit', add: a.add, remove: a.remove };
 
 /** サーバーから受け取ったルーム状態をゲーム画面用のコントローラーに変換する */
 export function useOnlineGame(conn: Connection): GameController | null {
@@ -33,7 +33,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
     (action: EditAction) => conn.send({ t: 'action', action: toClientAction(action) }),
     [conn.send],
   );
-  const sel = useSelection(game, active, canEdit, submit);
+  const draft = useTurnDraft(game, active, canEdit, submit);
 
   // 実行フェーズは受信時点の経過時間から再生する（再接続しても位置がずれない）
   const stepMs = view?.stepMs ?? 450;
@@ -46,7 +46,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
 
   // 矢印は自分の手番（と直前の待機）だけ選べる。予告は自分の分だけ
   const myTurn = active !== null && active === me;
-  const previews = usePreviews(game, sel.tentative, exec !== null, myTurn ? me : null);
+  const previews = usePreviews(game, draft.tentative, exec !== null, myTurn ? me : null);
   const myPacket = game && me ? game.packets.find((p) => p.player === me) : undefined;
   const setAim = useCallback((dir: Dir) => conn.send({ t: 'action', action: { type: 'aim', dir } }), [conn.send]);
   const packets = useMemo(
@@ -68,8 +68,6 @@ export function useOnlineGame(conn: Connection): GameController | null {
     disconnected,
     active,
     canEdit,
-    selection: sel.selection,
-    selectionIsRemoval: sel.selectionIsRemoval,
     packets,
     previews,
     execution: exec ? { played, total: exec.frames.length } : null,
@@ -85,15 +83,16 @@ export function useOnlineGame(conn: Connection): GameController | null {
           }
         : null,
     turnMs: view.turnMs,
-    message: sel.notice ?? conn.error,
+    message: draft.notice ?? conn.error,
     aim:
       myTurn && me && myPacket && conn.status === 'open'
         ? { player: me, dir: game.plans[me] ?? myPacket.heading, set: setAim }
         : null,
-    tapSlot: sel.tapSlot,
-    confirm: sel.confirm,
-    clearSelection: sel.clearSelection,
-    pass: sel.pass,
+    draw: draft.draw,
+    press: draft.press,
+    undo: draft.undo,
+    redo: draft.redo,
+    pass: draft.pass,
     quit: conn.leave,
     restart: view.hostId === me ? () => conn.send({ t: 'start' }) : null,
   };

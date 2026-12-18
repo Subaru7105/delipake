@@ -1,9 +1,9 @@
 import {
-  applyAction,
   EdgeIndex,
+  edgeKey,
+  type EdgePair,
   previewPath,
   type Dir,
-  type EditAction,
   type GameState,
   type PacketStatus,
   type PlayerId,
@@ -19,26 +19,15 @@ export interface PacketView {
   readonly status: PacketStatus;
 }
 
-export const sameSlot = (a: Slot | null, b: Slot | null): boolean =>
-  !!a && !!b && a.a.x === b.a.x && a.a.y === b.a.y && a.b.x === b.b.x && a.b.y === b.b.y;
-
 export function hasEdgeAt(game: GameState, slot: Slot): boolean {
   return new EdgeIndex(game.edges).has(slot.a, slot.b);
 }
 
-/** その場所をタップしたときの操作：線があれば切断、なければ追加 */
-export function actionForSlot(game: GameState, slot: Slot, player: PlayerId): EditAction {
-  return hasEdgeAt(game, slot)
-    ? { type: 'remove', player, a: slot.a, b: slot.b }
-    : { type: 'add', player, a: slot.a, b: slot.b };
-}
+export const pairOf = (slot: Slot): EdgePair => [slot.a, slot.b];
 
-/** 選択中の操作を仮適用した盤面。適用できなければ null。 */
-export function tentativeState(game: GameState, slot: Slot | null, player: PlayerId | null): GameState | null {
-  if (!slot || !player || game.phase !== 'edit') return null;
-  const r = applyAction(game, actionForSlot(game, slot, player));
-  return r.ok ? r.state : null;
-}
+/** 向きを問わず同じ場所の線か */
+export const samePair = (x: EdgePair | null, y: EdgePair | null): boolean =>
+  x === y || (!!x && !!y && edgeKey(x[0], x[1]) === edgeKey(y[0], y[1]));
 
 /**
  * 次の実行で通る点列（現在地を含む）。

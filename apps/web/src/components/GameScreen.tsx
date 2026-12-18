@@ -1,5 +1,5 @@
-import { DIRS, EdgeIndex, inBounds, remainingEdits, step, type Dir, type GameState, type PlayerId } from '@delipake/core';
-import { useMemo, type ReactNode } from 'react';
+import { DIRS, EdgeIndex, edgesWithTurnEdits, inBounds, step, type Dir, type GameState, type PlayerId } from '@delipake/core';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import type { GameController, Handover } from '../game/controller';
 import { playerStyle } from '../theme';
 import { AimStick, type DirAvailability } from './AimStick';
@@ -25,14 +25,43 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   const aimPlayer = aim?.player ?? null;
   const available = useMemo(() => availability(game, aimPlayer), [game, aimPlayer]);
 
+  // キーボード：Ctrl+Z で元に戻す、Ctrl+Y（Ctrl+Shift+Z）でやり直す
+  const { undo, redo } = ctl;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      const action = k === 'z' && !e.shiftKey ? undo : k === 'y' || (k === 'z' && e.shiftKey) ? redo : undefined;
+      if (action === undefined) return;
+      e.preventDefault();
+      action?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
+
   return (
     <div className="game">
       <header className="topbar">
         <span className="logo">DELIPAKE</span>
         {badge}
-        <span className="round">
-          ROUND {game.round}/{game.config.maxRounds}
-        </span>
+        {ctl.canEdit ? (
+          <span className="history" role="group" aria-label="編集の履歴">
+            <span className="round compact" aria-label={`ラウンド ${game.round}/${game.config.maxRounds}`}>
+              R{game.round}/{game.config.maxRounds}
+            </span>
+            <button disabled={!undo} onClick={() => undo?.()} title="元に戻す（Ctrl+Z）" aria-label="元に戻す">
+              ↶<span className="history-text">戻す</span>
+            </button>
+            <button disabled={!redo} onClick={() => redo?.()} title="やり直す（Ctrl+Y）" aria-label="やり直す">
+              ↷<span className="history-text">進む</span>
+            </button>
+          </span>
+        ) : (
+          <span className="round">
+            ROUND {game.round}/{game.config.maxRounds}
+          </span>
+        )}
         <button className="ghost" onClick={ctl.quit}>やめる</button>
       </header>
 
@@ -42,11 +71,10 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             game={game}
             packets={ctl.packets}
             previews={ctl.previews}
-            selection={ctl.selection}
-            selectionIsRemoval={ctl.selectionIsRemoval}
             activePlayer={executing ? null : ctl.active}
             interactive={ctl.canEdit}
-            onTapSlot={ctl.tapSlot}
+            onDraw={ctl.draw}
+            onPress={ctl.press}
           />
           {executing && (
             <div className="banner">
@@ -54,7 +82,25 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             </div>
           )}
         </div>
-        {!finished && <AimStick aim={aim} available={available} />}
+        {!finished && (
+          <AimStick
+            aim={aim}
+            available={available}
+            controls={
+              ctl.canEdit ? (
+                <>
+                  {ctl.remainingMs !== null && (
+                    <TurnTimer remainingMs={ctl.remainingMs} turnMs={ctl.turnMs} color={activeStyle.color} />
+                  )}
+                  <EditSlots game={game} />
+                  <button className={`end-turn ${usedAny(game) ? 'primary' : ''}`} onClick={ctl.pass}>
+                    {usedAny(game) ? '手番終了（確定）' : 'パス'}
+                  </button>
+                </>
+              ) : undefined
+            }
+          />
+        )}
       </div>
 
       {/* 交代の待機：画面全体を薄く覆う（スティックと待機カードはその上に出す） */}
@@ -78,31 +124,8 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
               <TurnPanel ctl={ctl} nameOf={nameOf} />
             )}
 
-            {ctl.remainingMs !== null && !executing && !ctl.handover && (
-              <div className="timer">
-                <div
-                  className="timer-fill"
-                  style={{
-                    width: `${(ctl.remainingMs / ctl.turnMs) * 100}%`,
-                    background: ctl.remainingMs < 3000 ? '#f87171' : activeStyle.color,
-                  }}
-                />
-                <span>{Math.ceil(ctl.remainingMs / 1000)}</span>
-              </div>
-            )}
-
-            {ctl.canEdit && <EditSlots game={game} />}
-
-            {ctl.canEdit && (
-              <div className="actions">
-                <button className="primary" disabled={!ctl.selection} onClick={ctl.confirm}>
-                  確定
-                </button>
-                <button disabled={!ctl.selection} onClick={ctl.clearSelection}>
-                  取消
-                </button>
-                <button onClick={ctl.pass}>{usedAny(game) ? '手番終了' : 'パス'}</button>
-              </div>
+            {!ctl.canEdit && ctl.remainingMs !== null && !executing && !ctl.handover && (
+              <TurnTimer remainingMs={ctl.remainingMs} turnMs={ctl.turnMs} color={activeStyle.color} />
             )}
 
             {ctl.message && <div className="message">{ctl.message}</div>}
@@ -115,15 +138,28 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   );
 }
 
+/** 手番の残り時間。自分の手番ではスティックの横（スクロールせずに見える位置）に出す */
+function TurnTimer({ remainingMs, turnMs, color }: { remainingMs: number; turnMs: number; color: string }) {
+  return (
+    <div className="timer">
+      <div
+        className="timer-fill"
+        style={{ width: `${(remainingMs / turnMs) * 100}%`, background: remainingMs < 3000 ? '#f87171' : color }}
+      />
+      <span>{Math.ceil(remainingMs / 1000)}</span>
+    </div>
+  );
+}
+
 const usedAny = (game: GameState) => game.turnEdits.add !== null || game.turnEdits.remove !== null;
 
-/** この手番で使える編集の枠：つなぐ1本・切る1本。使ったものは済みにする */
+/** この手番の編集の枠：つなぐ1本・切る1本。下書きに入れたものは「予定」にする */
 function EditSlots({ game }: { game: GameState }) {
-  const left = remainingEdits(game);
+  const { add, remove } = game.turnEdits;
   return (
-    <div className="edit-slots" aria-label="この手番でできる編集">
-      <span className={left.add ? '' : 'used'}>{left.add ? '＋ つなぐ 1本' : '✓ つないだ'}</span>
-      <span className={left.remove ? '' : 'used'}>{left.remove ? '× 切る 1本' : '✓ 切った'}</span>
+    <div className="edit-slots" aria-label="この手番の編集">
+      <span className={add ? 'used' : ''}>{add ? '✓ つなぐ' : '＋ つなぐ'}</span>
+      <span className={remove ? 'used' : ''}>{remove ? '✓ 切る' : '× 切る'}</span>
     </div>
   );
 }
@@ -132,7 +168,8 @@ function EditSlots({ game }: { game: GameState }) {
 function availability(game: GameState, player: PlayerId | null): Record<Dir, DirAvailability> | null {
   const packet = player ? game.packets.find((p) => p.player === player) : undefined;
   if (!packet) return null;
-  const edges = new EdgeIndex(game.edges);
+  // この手番の下書き（つなぐ・切る）を反映した盤面で見る
+  const edges = new EdgeIndex(edgesWithTurnEdits(game));
   const result = {} as Record<Dir, DirAvailability>;
   for (const d of DIRS) {
     const next = step(packet.position, d);
@@ -192,10 +229,8 @@ function HandoverCard({ handover, name }: { handover: Handover; name: string }) 
 }
 
 function editHint(game: GameState): string {
-  const left = remainingEdits(game);
-  if (left.add && left.remove) return '点から隣の点へなぞって、線を1本つなぎ・1本切れます（片方だけでもOK）。進む方向は下のスティックで';
-  if (left.add) return 'あと1本つなげます。終えるなら「手番終了」';
-  return 'あと1本切れます。終えるなら「手番終了」';
+  if (!usedAny(game)) return '点から隣の点へなぞると線をつなぎ、線を長押しすると切ります（各1本まで）。進む方向は下のスティックで';
+  return '「手番終了」か時間切れで確定します。上の ↶ ↷ で戻す／進む';
 }
 
 function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
@@ -219,11 +254,7 @@ function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId
     ? 'まもなく手番が始まります'
     : !ctl.canEdit
     ? '考え中… 点線は各パケットの次の進路です'
-    : ctl.selection
-      ? ctl.selectionIsRemoval
-        ? 'この線を切断します。「確定」で決定（同じ所をもう一度なぞってもOK）'
-        : 'ここに線をつなぎます。「確定」で決定（同じ所をもう一度なぞってもOK）'
-      : editHint(ctl.game);
+    : editHint(ctl.game);
 
   return (
     <div className={`turn ${ctl.canEdit && online ? 'my-turn' : ''}`} style={{ borderColor: st.color }}>

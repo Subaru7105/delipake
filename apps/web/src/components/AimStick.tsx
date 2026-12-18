@@ -1,5 +1,5 @@
 import { DELTA, DIRS, type Dir } from '@delipake/core';
-import { useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { AimControl } from '../game/controller';
 import { playerStyle } from '../theme';
 
@@ -13,6 +13,8 @@ interface Props {
   /** 操作できないとき（他の人の手番・実行中）は null */
   aim: AimControl | null;
   available: Readonly<Record<Dir, DirAvailability>> | null;
+  /** スティックの左に置く操作（手番終了など）。縦画面でもスクロールせずに届く位置 */
+  controls?: ReactNode;
 }
 
 /** SVG 座標での大きさ */
@@ -36,7 +38,7 @@ const KEY_DIR: Record<string, Dir> = { ArrowUp: 'N', ArrowRight: 'E', ArrowDown:
  * 進行方向を選ぶアナログスティック。倒した方向（縦横の大きいほう）が進む方向になる。
  * 離すとノブは選んだ方向に少し倒れたまま残り、今の向きが一目で分かる。
  */
-export function AimStick({ aim, available }: Props) {
+export function AimStick({ aim, available, controls }: Props) {
   const [knob, setKnob] = useState<{ x: number; y: number } | null>(null);
   const enabled = aim !== null;
   const color = aim ? playerStyle(aim.player).color : '#475569';
@@ -122,16 +124,21 @@ export function AimStick({ aim, available }: Props) {
           fill={enabled ? color : '#334155'}
         />
       </svg>
-      <div className="stick-label">
-        {aim ? (
-          <>
-            進む方向 <strong style={{ color }}>{DIR_LABEL[aim.dir]}</strong>
-            {available && !available[aim.dir].open && <span className="stick-warn">今は線がありません</span>}
-            <span className="stick-note">他の人には見えません</span>
-          </>
-        ) : (
-          <span className="stick-note">自分の手番になると進む方向を選べます</span>
-        )}
+      <div className="stick-side">
+        <div className={`stick-label ${controls ? 'compact' : ''}`}>
+          {aim ? (
+            <>
+              <span>
+                進む方向 <strong style={{ color }}>{DIR_LABEL[aim.dir]}</strong>
+              </span>
+              {available && !available[aim.dir].open && <span className="stick-warn">今は線がありません</span>}
+              {!controls && <span className="stick-note">他の人には見えません</span>}
+            </>
+          ) : (
+            <span className="stick-note">自分の手番になると進む方向を選べます</span>
+          )}
+        </div>
+        {controls}
       </div>
     </div>
   );

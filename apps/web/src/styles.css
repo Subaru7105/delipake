@@ -55,6 +55,21 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .topbar { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .logo { font-weight: 800; letter-spacing: 0.15em; color: var(--accent); text-shadow: 0 0 10px #22d3ee88; }
 .round { color: var(--muted); font-size: 0.9rem; }
+/* 元に戻す／やり直す（手番中だけ上部に出す） */
+.history { display: flex; align-items: center; gap: 6px; }
+.round.compact { font-size: 0.8rem; margin-right: 2px; }
+.history button {
+  min-height: 40px; padding: 4px 12px; font-size: 1.15rem; line-height: 1;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.history-text { font-size: 0.8rem; }
+.topbar button, .history button { white-space: nowrap; }
+/* 幅の狭い縦画面：上部を1行に収める */
+@media (max-width: 400px) {
+  .logo { letter-spacing: 0.06em; font-size: 0.9rem; }
+  .history-text { display: none; }
+  .history button { padding: 4px 10px; }
+}
 
 .board-col { grid-area: board; }
 .board-wrap { position: relative; }
@@ -95,13 +110,26 @@ button.big { font-size: 1.25rem; padding: 16px; }
 @media (hover: hover) { .hit:hover { fill: #ffffff0d; } }
 
 /* 線の編集：点から隣の点へなぞる。なぞる間は画面をスクロールさせない */
-.board.editable { touch-action: none; cursor: crosshair; }
+.board.editable { touch-action: none; cursor: crosshair; -webkit-touch-callout: none; -webkit-user-select: none; }
+
+/* 長押しの進み具合（輪が一周したら切る予定になる） */
+.press-ring {
+  fill: none; stroke: #f87171; stroke-width: 5; stroke-linecap: round;
+  stroke-dasharray: 100; stroke-dashoffset: 100;
+  transform-box: fill-box; transform-origin: center; transform: rotate(-90deg);
+  animation: press-fill 450ms linear forwards;
+}
+@keyframes press-fill { to { stroke-dashoffset: 0; } }
+/* この手番でつなぐ線（下書き）はゆっくり明滅させて、まだ確定していないことを示す */
+.edge-draft { animation: draft-blink 1.4s ease-in-out infinite; }
+@keyframes draft-blink { 50% { opacity: 0.55; } }
 .board.dragging { cursor: grabbing; }
 
 /* 進行方向のスティック（盤面の下） */
 .stick {
   position: relative; z-index: 21;
-  display: flex; align-items: center; justify-content: center; gap: 16px;
+  /* スティックは右側（右手の親指で操作しやすい位置）、説明は左側 */
+  display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 16px;
   margin-top: 8px; padding: 6px 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
 }
@@ -111,7 +139,12 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .stick-base { fill: #0b0f1a; stroke-width: 3; stroke-opacity: 0.6; }
 .stick-knob { transition: cx 120ms ease-out, cy 120ms ease-out; stroke: #0b0f1a; stroke-width: 3; }
 .stick-knob.held { transition: none; }
+.stick-side { flex: 1; min-width: 0; display: grid; gap: 8px; align-content: center; }
 .stick-label { display: grid; gap: 2px; min-width: 9em; font-size: 0.95rem; }
+.stick-label.compact { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 0.85rem; }
+.stick-label.compact strong { font-size: 1.1rem; }
+.stick-side .edit-slots span { padding: 4px; font-size: 0.8rem; white-space: nowrap; }
+.stick-side .end-turn { width: 100%; min-height: 48px; white-space: nowrap; padding-inline: 8px; }
 .stick-label strong { font-size: 1.4rem; margin-left: 4px; }
 .stick-warn { color: #fbbf24; font-size: 0.8rem; }
 .stick-note { color: var(--muted); font-size: 0.8rem; }
@@ -175,7 +208,7 @@ button.big { font-size: 1.25rem; padding: 16px; }
 }
 .edit-slots span.used { border-color: var(--line); color: var(--muted); font-weight: 400; }
 
-.actions { display: grid; grid-template-columns: 1.6fr 1fr 1.3fr; gap: 8px; }
+.actions { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .actions button { white-space: nowrap; padding-inline: 8px; }
 .result .actions { grid-template-columns: 1fr 1fr; }
 
@@ -227,6 +260,7 @@ legend { color: var(--muted); padding: 0 6px; }
 
 @media (prefers-reduced-motion: reduce) {
   .packet, .timer-fill, .stick-knob { transition: none; }
+  .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg { animation: none; }
 }
 

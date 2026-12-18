@@ -2,7 +2,7 @@
  * DELIPAKE オンライン対戦の通信プロトコル（WebSocket, JSON）。
  * クライアントとサーバーで共有する型と上限値。
  */
-import type { Dir, GameState, PlayerId, Point, StepFrame } from '@delipake/core';
+import type { Dir, EdgePair, GameState, PlayerId, StepFrame } from '@delipake/core';
 
 export const MAX_PLAYERS = 4;
 export const MIN_PLAYERS = 2;
@@ -12,8 +12,9 @@ export const MAX_NAME_LENGTH = 12;
 
 /** 編集操作。プレイヤーIDは送らない（サーバーが接続から決める）。 */
 export type ClientEditAction =
-  | { readonly type: 'add'; readonly a: Point; readonly b: Point }
-  | { readonly type: 'remove'; readonly a: Point; readonly b: Point }
+  /** 今の手番の下書き（つなぐ1本・切る1本）を丸ごと置き換える。手番は進まない。 */
+  | { readonly type: 'edit'; readonly add: EdgePair | null; readonly remove: EdgePair | null }
+  /** 手番終了（下書きを盤面に反映）。下書きがなければパス。 */
   | { readonly type: 'pass' }
   /** 進行方向の矢印。手番中と、その直前の交代の待機中に選べる。 */
   | { readonly type: 'aim'; readonly dir: Dir };

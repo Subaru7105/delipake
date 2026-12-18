@@ -1,85 +1,126 @@
-import { applyAction, type ActionError, type EditAction, type GameState, type PlayerId, type StepFrame } from '@delipake/core';
+import {
+  applyAction,
+  withTurnEdits,
+  type EditAction,
+  type GameState,
+  type PlayerId,
+  type StepFrame,
+  type TurnEdits,
+} from '@delipake/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Slot } from '../geometry';
 import { ACTION_ERROR_TEXT } from './messages';
-import { actionForSlot, hasEdgeAt, previewsFor, sameSlot, tentativeState } from './view';
+import { hasEdgeAt, pairOf, previewsFor, samePair } from './view';
+
+const EMPTY: TurnEdits = { add: null, remove: null };
+const sameEdits = (x: TurnEdits, y: TurnEdits) => samePair(x.add, y.add) && samePair(x.remove, y.remove);
 
 /**
- * 2段階の編集操作：1回目のタップで選択（仮適用した予告を表示）、同じ場所の再タップか確定で送信。
- * submit は確定した操作を実際に適用する（ローカル適用またはサーバー送信）。
+ * 手番中の編集の下書き（つなぐ1本・切る1本）と、元に戻す／やり直しの履歴。
+ * 下書きはゲーム状態（turnEdits）にあり、変えるたびに submit で丸ごと送る。手番終了で盤面に反映される。
+ * 履歴はこの端末だけが持ち、手番が変わると消える。
  */
-export function useSelection(
+export function useTurnDraft(
   game: GameState | null,
   active: PlayerId | null,
   canEdit: boolean,
   submit: (action: EditAction) => void,
 ) {
-  const [selection, setSelection] = useState<Slot | null>(null);
-  /** 選べなかった理由（この手番でもう使った枠など） */
-  const [rejected, setRejected] = useState<ActionError | null>(null);
+  const [history, setHistory] = useState<{ past: TurnEdits[]; future: TurnEdits[] }>({ past: [], future: [] });
+  /** 操作できなかった理由 */
+  const [notice, setNotice] = useState<string | null>(null);
 
-  // 手番が変わったら選択を解除する
   const turnKey = game ? `${game.round}-${game.turnIndex}-${game.phase}` : '';
   useEffect(() => {
-    setSelection(null);
-    setRejected(null);
+    setHistory({ past: [], future: [] });
+    setNotice(null);
   }, [turnKey]);
 
-  const tapSlot = useCallback(
-    (slot: Slot) => {
-      if (!game || !active || !canEdit) return;
-      if (sameSlot(selection, slot)) {
-        submit(actionForSlot(game, slot, active));
-        setSelection(null);
-        return;
-      }
-      // その場所の操作（つなぐ／切る）が今の手番でまだできるかを先に確かめる
-      const check = applyAction(game, actionForSlot(game, slot, active));
+  const current = game?.phase === 'edit' ? game.turnEdits : EMPTY;
+
+  const send = useCallback(
+    (next: TurnEdits): boolean => {
+      if (!game || !active || !canEdit) return false;
+      const action: EditAction = { type: 'edit', player: active, add: next.add, remove: next.remove };
+      const check = applyAction(game, action);
       if (!check.ok) {
-        setRejected(check.error);
-        setSelection(null);
-        return;
+        setNotice(ACTION_ERROR_TEXT[check.error]);
+        return false;
       }
-      setRejected(null);
-      setSelection(slot);
+      setNotice(null);
+      submit(action);
+      return true;
     },
-    [game, active, canEdit, selection, submit],
+    [game, active, canEdit, submit],
   );
 
-  const confirm = useCallback(() => {
-    if (!game || !active || !canEdit || !selection) return;
-    submit(actionForSlot(game, selection, active));
-    setSelection(null);
-    setRejected(null);
-  }, [game, active, canEdit, selection, submit]);
+  /** 新しい下書きにする（やり直しの履歴は消える） */
+  const change = useCallback(
+    (next: TurnEdits) => {
+      if (sameEdits(next, current)) return;
+      if (send(next)) setHistory((h) => ({ past: [...h.past, current], future: [] }));
+    },
+    [current, send],
+  );
+
+  /** なぞった場所に線をつなぐ（つなぐのは1本まで。2本目は前の1本と入れ替え） */
+  const draw = useCallback(
+    (slot: Slot) => {
+      if (!game) return;
+      if (hasEdgeAt(game, slot)) {
+        setNotice('すでに線があります。線を切るときは、その線を長押ししてください');
+        return;
+      }
+      change({ ...current, add: pairOf(slot) });
+    },
+    [game, current, change],
+  );
+
+  /**
+   * 長押しした線を切る予定にする（切るのは1本まで。2本目は前の1本と入れ替え）。
+   * 切る予定の線をもう一度長押しすると取りやめ、この手番でつないだ線を長押しするとつなぐのを取りやめる。
+   */
+  const press = useCallback(
+    (slot: Slot) => {
+      const pair = pairOf(slot);
+      if (samePair(current.remove, pair)) change({ ...current, remove: null });
+      else if (samePair(current.add, pair)) change({ ...current, add: null });
+      else change({ ...current, remove: pair });
+    },
+    [current, change],
+  );
+
+  const undo = useCallback(() => {
+    const prev = history.past.at(-1);
+    if (!prev || !send(prev)) return;
+    setHistory((h) => ({ past: h.past.slice(0, -1), future: [current, ...h.future] }));
+  }, [history, current, send]);
+
+  const redo = useCallback(() => {
+    const next = history.future[0];
+    if (!next || !send(next)) return;
+    setHistory((h) => ({ past: [...h.past, current], future: h.future.slice(1) }));
+  }, [history, current, send]);
 
   const pass = useCallback(() => {
     if (!active || !canEdit) return;
     submit({ type: 'pass', player: active });
-    setSelection(null);
   }, [active, canEdit, submit]);
 
-  const tentative = useMemo(
-    () => (game && canEdit ? tentativeState(game, selection, active) : null),
-    [game, selection, active, canEdit],
-  );
+  const tentative = useMemo(() => (game?.phase === 'edit' ? withTurnEdits(game) : null), [game]);
 
   return {
-    selection: canEdit ? selection : null,
-    notice: canEdit && rejected ? ACTION_ERROR_TEXT[rejected] : null,
-    selectionIsRemoval: !!(game && selection && hasEdgeAt(game, selection)),
-    tentative,
-    tapSlot,
-    confirm,
+    draw,
+    press,
     pass,
-    clearSelection: () => {
-      setSelection(null);
-      setRejected(null);
-    },
+    undo: canEdit && history.past.length > 0 ? undo : null,
+    redo: canEdit && history.future.length > 0 ? redo : null,
+    tentative,
+    notice: canEdit ? notice : null,
   };
 }
 
-/** 編集フェーズ中の、指定プレイヤーの進路予告（選択中なら仮適用後の盤面で計算） */
+/** 編集フェーズ中の、指定プレイヤーの進路予告（下書きを反映した盤面で計算） */
 export function usePreviews(
   game: GameState | null,
   tentative: GameState | null,

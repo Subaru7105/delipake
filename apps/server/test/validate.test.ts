@@ -10,8 +10,8 @@ describe('parseClientMessage', () => {
       action: { type: 'aim', dir: 'W' },
     });
     expect(
-      parseClientMessage('{"t":"action","action":{"type":"add","a":{"x":0,"y":1},"b":{"x":1,"y":1},"player":"P2"}}'),
-    ).toEqual({ t: 'action', action: { type: 'add', a: { x: 0, y: 1 }, b: { x: 1, y: 1 } } });
+      parseClientMessage('{"t":"action","action":{"type":"edit","add":[{"x":0,"y":1},{"x":1,"y":1}],"remove":null,"player":"P2"}}'),
+    ).toEqual({ t: 'action', action: { type: 'edit', add: [{ x: 0, y: 1 }, { x: 1, y: 1 }], remove: null } });
   });
 
   it('クライアントが送ったプレイヤーIDは無視する', () => {
@@ -25,8 +25,11 @@ describe('parseClientMessage', () => {
       '[]',
       '{"t":"unknown"}',
       '{"t":"join","code":1,"name":"a"}',
-      '{"t":"action","action":{"type":"add","a":{"x":0.5,"y":0},"b":{"x":1,"y":0}}}',
-      '{"t":"action","action":{"type":"add","a":{"x":"0","y":0},"b":{"x":1,"y":0}}}',
+      '{"t":"action","action":{"type":"edit","add":[{"x":0.5,"y":0},{"x":1,"y":0}],"remove":null}}',
+      '{"t":"action","action":{"type":"edit","add":[{"x":"0","y":0},{"x":1,"y":0}],"remove":null}}',
+      '{"t":"action","action":{"type":"edit","add":[{"x":0,"y":0}],"remove":null}}',
+      '{"t":"action","action":{"type":"edit","add":null}}',
+      '{"t":"action","action":{"type":"add","a":{"x":0,"y":0},"b":{"x":1,"y":0}}}',
       '{"t":"action","action":{"type":"teleport"}}',
       '{"t":"action","action":{"type":"aim","dir":"NE"}}',
     ]) {

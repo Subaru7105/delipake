@@ -1,4 +1,4 @@
-import { edgeKey, inBounds, nodeKey, type GameState, type PlayerId, type Point } from '@delipake/core';
+import { edgeKey, inBounds, nodeKey, type Edge, type GameState, type PlayerId, type Point } from '@delipake/core';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { CELL, MARGIN, NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
@@ -9,16 +9,30 @@ interface Props {
   game: GameState;
   packets: readonly PacketView[];
   previews: ReadonlyMap<PlayerId, Point[]>;
-  selection: Slot | null;
-  selectionIsRemoval: boolean;
   activePlayer: PlayerId | null;
   interactive: boolean;
-  /** ノードから隣のノードへドラッグし終えたとき */
-  onTapSlot: (slot: Slot) => void;
+  /** 点から隣の点へなぞり終えたとき（線をつなぐ） */
+  onDraw: (slot: Slot) => void;
+  /** 線を長押ししたとき（切る予定にする／取りやめる） */
+  onPress: (slot: Slot) => void;
 }
 
-/** ドラッグを始められる、ノード中心からの距離 */
+/** なぞり始められる、点の中心からの距離 */
 const GRAB_R = 42;
+/** 長押しを受け付ける、線からの距離 */
+const PRESS_R = 26;
+/** 長押しと判定するまでの時間 */
+export const LONG_PRESS_MS = 450;
+/** これ以上指が動いたら長押しではなく、なぞる操作とみなす */
+const MOVE_TOL = 12;
+
+interface Gesture {
+  readonly start: { x: number; y: number };
+  /** なぞり始めの点（点の近くで押したとき） */
+  readonly node: Point | null;
+  /** 長押しの対象の線（線の近くで押したとき） */
+  readonly slot: Slot | null;
+}
 /** これ以上引っぱると隣のノードにつながる（1マスに対する割合） */
 const SNAP_RATIO = 0.5;
 
@@ -42,17 +56,32 @@ const STACK_OFFSETS: Record<number, [number, number][]> = {
 const PREVIEW_SHIFT = [-6, -2, 2, 6];
 
 export function Board(props: Props) {
-  const { game, packets, previews, selection, selectionIsRemoval, activePlayer, interactive, onTapSlot } = props;
+  const { game, packets, previews, activePlayer, interactive, onDraw, onPress } = props;
   const { width, height } = boardSize(game.config);
   const slots = allSlots(game.config);
-  const selectedKey = selection ? edgeKey(selection.a, selection.b) : null;
+  const { add: draftAdd, remove: draftRemove } = game.phase === 'edit' ? game.turnEdits : { add: null, remove: null };
+  const removeKey = draftRemove ? edgeKey(draftRemove[0], draftRemove[1]) : null;
+  const draftColor = playerStyle(activePlayer).color;
 
   const svgRef = useRef<SVGSVGElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  // 手番が終わったらドラッグ途中でも取りやめる
+  /** 長押し中の場所（進み具合の輪を出す） */
+  const [pressing, setPressing] = useState<{ x: number; y: number } | null>(null);
+
+  const reset = () => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+    gesture.current = null;
+    setDrag(null);
+    setPressing(null);
+  };
+  // 手番が終わったら操作の途中でも取りやめる
   useEffect(() => {
-    if (!interactive) setDrag(null);
+    if (!interactive) reset();
   }, [interactive]);
+  useEffect(() => () => reset(), []);
 
   const toSvg = (e: PointerEvent) => {
     const ctm = svgRef.current?.getScreenCTM();
@@ -65,25 +94,49 @@ export function Board(props: Props) {
     if (!interactive || !e.isPrimary) return;
     const at = toSvg(e);
     if (!at) return;
-    const from = { x: Math.round((at.x - MARGIN) / CELL), y: Math.round((at.y - MARGIN) / CELL) };
-    if (!inBounds(game.config, from)) return;
-    if (Math.hypot(at.x - toPx(from.x), at.y - toPx(from.y)) > GRAB_R) return;
+    const near = { x: Math.round((at.x - MARGIN) / CELL), y: Math.round((at.y - MARGIN) / CELL) };
+    const nodeDist = Math.hypot(at.x - toPx(near.x), at.y - toPx(near.y));
+    const node = inBounds(game.config, near) && nodeDist <= GRAB_R ? near : null;
+    // 点の真上は長押しの対象にしない（どの線か決められないため）
+    const pressable = draftAdd ? [...game.edges, { a: draftAdd[0], b: draftAdd[1], owner: null }] : game.edges;
+    const slot = nodeDist > NODE_R + 6 ? nearestEdge(pressable, at) : null;
+    if (!node && !slot) return;
+
     e.currentTarget.setPointerCapture(e.pointerId);
     e.preventDefault();
-    setDrag({ from, at, to: null });
+    reset();
+    gesture.current = { start: at, node, slot };
+    if (slot) {
+      setPressing(at);
+      pressTimer.current = setTimeout(() => {
+        reset();
+        navigator.vibrate?.(15);
+        onPress(slot);
+      }, LONG_PRESS_MS);
+    }
   };
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
-    if (!drag) return;
+    const g = gesture.current;
+    if (!g) return;
     const at = toSvg(e);
     if (!at) return;
-    setDrag({ from: drag.from, at, to: dragTarget(game, drag.from, at) });
+    if (!drag && Math.hypot(at.x - g.start.x, at.y - g.start.y) < MOVE_TOL) return;
+    // 動いたら長押しは取りやめ、点から始めていればなぞる操作
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+    setPressing(null);
+    if (!g.node) {
+      gesture.current = null;
+      return;
+    }
+    setDrag({ from: g.node, at, to: dragTarget(game, g.node, at) });
   };
 
   const onPointerUp = () => {
-    if (!drag) return;
-    if (drag.to) onTapSlot(normalizeSlot(drag.from, drag.to));
-    setDrag(null);
+    const done = drag?.to ? normalizeSlot(drag.from, drag.to) : null;
+    reset();
+    if (done) onDraw(done);
   };
 
   const stacks = new Map<string, PacketView[]>();
@@ -102,7 +155,8 @@ export function Board(props: Props) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => setDrag(null)}
+      onPointerCancel={reset}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <defs>
         {/* 水平・垂直の線は bbox の高さ/幅が0になり、objectBoundingBox 基準のフィルタだと消えてしまう */}
@@ -136,24 +190,36 @@ export function Board(props: Props) {
           const key = edgeKey(e.a, e.b);
           const owned = e.owner !== null;
           const color = owned ? playerStyle(e.owner).color : INITIAL_EDGE_COLOR;
-          const dim = selectedKey === key && selectionIsRemoval;
+          const removing = key === removeKey;
           return (
             <line
               key={key}
+              className={removing ? 'edge-removing' : undefined}
               x1={toPx(e.a.x)} y1={toPx(e.a.y)} x2={toPx(e.b.x)} y2={toPx(e.b.y)}
               stroke={color}
               strokeWidth={owned ? 9 : 7}
-              opacity={dim ? 0.25 : 1}
-              filter={owned ? 'url(#glow)' : undefined}
+              opacity={removing ? 0.25 : 1}
+              strokeDasharray={removing ? '10 8' : undefined}
+              filter={owned && !removing ? 'url(#glow)' : undefined}
             />
           );
         })}
+        {/* この手番でつなぐ線（下書き）。手番終了で確定する */}
+        {draftAdd && (
+          <line
+            className="edge-draft"
+            x1={toPx(draftAdd[0].x)} y1={toPx(draftAdd[0].y)} x2={toPx(draftAdd[1].x)} y2={toPx(draftAdd[1].y)}
+            stroke={draftColor}
+            strokeWidth={9}
+            filter="url(#glow)"
+          />
+        )}
       </g>
 
       {/* 線の所有者記号（色に頼らない識別） */}
       <g>
         {game.edges
-          .filter((e) => e.owner !== null)
+          .filter((e) => e.owner !== null && edgeKey(e.a, e.b) !== removeKey)
           .map((e) => {
             const cx = (toPx(e.a.x) + toPx(e.b.x)) / 2;
             const cy = (toPx(e.a.y) + toPx(e.b.y)) / 2;
@@ -167,10 +233,9 @@ export function Board(props: Props) {
           })}
       </g>
 
-      {/* 選択中の編集 */}
-      {selection && (
-        <SelectionMark slot={selection} removal={selectionIsRemoval} color={playerStyle(activePlayer).color} />
-      )}
+      {/* 下書きの印：つなぐ線は ＋、切る線は × */}
+      {draftAdd && <DraftMark pair={draftAdd} color={draftColor} text="+" />}
+      {draftRemove && <DraftMark pair={draftRemove} color="#f87171" text="×" />}
 
       {/* ノード */}
       <g fill="#cbd5e1">
@@ -242,7 +307,10 @@ export function Board(props: Props) {
         })}
       </g>
 
-      {drag && <DragLine drag={drag} color={playerStyle(activePlayer).color} />}
+      {drag && <DragLine drag={drag} color={draftColor} />}
+      {pressing && (
+        <circle className="press-ring" cx={pressing.x} cy={pressing.y} r={26} pathLength={100} pointerEvents="none" />
+      )}
     </svg>
   );
 }
@@ -296,19 +364,33 @@ function DragLine({ drag, color }: { drag: Drag; color: string }) {
   );
 }
 
-function SelectionMark({ slot, removal, color }: { slot: Slot; removal: boolean; color: string }) {
-  const x1 = toPx(slot.a.x);
-  const y1 = toPx(slot.a.y);
-  const x2 = toPx(slot.b.x);
-  const y2 = toPx(slot.b.y);
-  const cx = (x1 + x2) / 2;
-  const cy = (y1 + y2) / 2;
-  const markColor = removal ? '#f87171' : color;
+/** 押した位置に最も近い線（PRESS_R 以内）。線は縦か横なので点と線分の距離で測る */
+function nearestEdge(edges: readonly Edge[], at: { x: number; y: number }): Slot | null {
+  let best: Slot | null = null;
+  let bestDist = PRESS_R;
+  for (const e of edges) {
+    const x1 = toPx(Math.min(e.a.x, e.b.x));
+    const x2 = toPx(Math.max(e.a.x, e.b.x));
+    const y1 = toPx(Math.min(e.a.y, e.b.y));
+    const y2 = toPx(Math.max(e.a.y, e.b.y));
+    const dx = at.x < x1 ? x1 - at.x : at.x > x2 ? at.x - x2 : 0;
+    const dy = at.y < y1 ? y1 - at.y : at.y > y2 ? at.y - y2 : 0;
+    const d = Math.hypot(dx, dy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = normalizeSlot(e.a, e.b);
+    }
+  }
+  return best;
+}
+
+function DraftMark({ pair, color, text }: { pair: readonly [Point, Point]; color: string; text: string }) {
+  const cx = (toPx(pair[0].x) + toPx(pair[1].x)) / 2;
+  const cy = (toPx(pair[0].y) + toPx(pair[1].y)) / 2;
   return (
-    <g className="selection">
-      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={markColor} strokeWidth={10} strokeDasharray={removal ? '6 6' : undefined} opacity={0.9} filter="url(#glow)" />
-      <circle cx={cx} cy={cy} r={16} fill="#0b0f1a" stroke={markColor} strokeWidth={3} />
-      <text x={cx} y={cy} className="selection-symbol" fill={markColor}>{removal ? '×' : '+'}</text>
+    <g className="draft-mark" pointerEvents="none">
+      <circle cx={cx} cy={cy} r={15} fill="#0b0f1a" stroke={color} strokeWidth={3} />
+      <text x={cx} y={cy} className="selection-symbol" fill={color}>{text}</text>
     </g>
   );
 }

@@ -68,7 +68,7 @@ export function useTurnDraft(
     (slot: Slot) => {
       if (!game) return;
       if (hasEdgeAt(game, slot)) {
-        setNotice('すでに線があります。線を切るときは、その線を横切るようになぞってください');
+        setNotice('すでに線があります。線を切るときは、その線をタップして「切る」を押してください');
         return;
       }
       change({ ...current, add: pairOf(slot) });
@@ -77,8 +77,8 @@ export function useTurnDraft(
   );
 
   /**
-   * 横切った線を切る予定にする（切るのは1本まで。2本目は前の1本と入れ替え）。
-   * 切る予定の線をもう一度切ると取りやめ、この手番でつないだ線を切るとつなぐのを取りやめる。
+   * 選んだ線を切る予定にする（切るのは1本まで。2本目は前の1本と入れ替え）。
+   * 切る予定の線では取りやめ、この手番でつないだ線ではつなぐのを取りやめる（吹き出しの文言もそれに合わせる）。
    */
   const cut = useCallback(
     (slot: Slot) => {

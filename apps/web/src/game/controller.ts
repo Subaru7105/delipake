@@ -56,7 +56,7 @@ export interface GameController {
 
   /** 点から隣の点へなぞった：そこに線をつなぐ（下書き） */
   readonly draw: (slot: Slot) => void;
-  /** 線を横切るようになぞった：切る予定にする（下書き。もう一度で取りやめ） */
+  /** 線を選んで「切る」を押した：切る予定にする（下書き。もう一度で取りやめ） */
   readonly cut: (slot: Slot) => void;
   /** 下書きを元に戻す／やり直す。できないときは null */
   readonly undo: (() => void) | null;

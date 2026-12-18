@@ -62,14 +62,16 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             ROUND {game.round}/{game.config.maxRounds}
           </span>
         )}
-        <span className="topbar-actions">
-          {ctl.pause && !finished && (
-            <button className="ghost pause-btn" onClick={ctl.pause.toggle} title="一時停止" aria-label="一時停止">
+        {/* CPU対戦は右上に一時停止（やめるときは一時停止画面の「タイトルへ」）。オンラインは「やめる」 */}
+        {ctl.pause ? (
+          !finished && (
+            <button className="pause-btn" onClick={ctl.pause.toggle} title="一時停止" aria-label="一時停止">
               ⏸<span className="history-text">一時停止</span>
             </button>
-          )}
+          )
+        ) : (
           <button className="ghost" onClick={ctl.quit}>やめる</button>
-        </span>
+        )}
       </header>
 
       <div className="board-col">

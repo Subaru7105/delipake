@@ -312,11 +312,16 @@ function MiniStick({ dir }: { dir: Dir }) {
   );
 }
 
-/** 遊び方のカード。← → かスワイプでめくる */
-export function RulesGuide() {
+/**
+ * 遊び方のカード。← → かスワイプでめくる。
+ * onFinish を渡すと（チュートリアル）、最初と最後で折り返さず、最後のカードの → が「はじめる」になる。
+ */
+export function RulesGuide({ onFinish }: { onFinish?: () => void } = {}) {
   const [index, setIndex] = useState(0);
   const demo = DEMOS[index]!;
-  const go = (delta: number) => setIndex((i) => (i + delta + DEMOS.length) % DEMOS.length);
+  const last = index === DEMOS.length - 1;
+  const go = (delta: number) =>
+    setIndex((i) => (onFinish ? Math.min(DEMOS.length - 1, Math.max(0, i + delta)) : (i + delta + DEMOS.length) % DEMOS.length));
   const swipe = useRef<number | null>(null);
 
   const onPointerDown = (e: PointerEvent) => {
@@ -340,7 +345,7 @@ export function RulesGuide() {
       <DemoPlayer key={index} demo={demo} />
       <p className="guide-text">{demo.text}</p>
       <div className="guide-nav">
-        <button onClick={() => go(-1)} aria-label="前へ">←</button>
+        <button onClick={() => go(-1)} aria-label="前へ" disabled={!!onFinish && index === 0}>←</button>
         <span className="guide-dots" role="tablist" aria-label="遊び方のページ">
           {DEMOS.map((d, i) => (
             <button
@@ -353,7 +358,11 @@ export function RulesGuide() {
             />
           ))}
         </span>
-        <button onClick={() => go(1)} aria-label="次へ">→</button>
+        {onFinish && last ? (
+          <button className="primary guide-finish" onClick={onFinish}>はじめる</button>
+        ) : (
+          <button onClick={() => go(1)} aria-label="次へ">→</button>
+        )}
       </div>
     </div>
   );

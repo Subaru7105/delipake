@@ -388,14 +388,27 @@ legend { color: var(--muted); padding: 0 6px; }
 .toggle { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .toggle input { width: 20px; height: 20px; }
 
+/* タイトル画面のチュートリアル：一番目立つ位置に、枠を光らせて置く */
+.tutorial-btn {
+  display: grid; gap: 2px; justify-items: center;
+  border: 2px solid var(--accent); color: var(--accent); background: #22d3ee14;
+  box-shadow: 0 0 18px -6px var(--accent); animation: tutorial-glow 2.4s ease-in-out infinite;
+}
+.tutorial-btn small { font-size: 0.8rem; color: var(--muted); font-weight: 400; }
+@keyframes tutorial-glow { 50% { box-shadow: 0 0 4px -4px var(--accent); } }
+.tutorial { gap: 12px; padding-top: 20px; text-align: left; }
+.tutorial-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tutorial .hint { margin: 0; }
+.guide-finish { min-width: 110px; }
+.guide-nav > button:disabled { opacity: 0.35; }
+
 .rules { text-align: left; background: var(--panel); border-radius: 12px; padding: 10px 14px; }
 .rules summary { cursor: pointer; color: var(--muted); }
 .rules ul { padding-left: 1.2em; line-height: 1.6; font-size: 0.9rem; }
 
 /* ---------- 遊び方（図解）：本物の盤面を小さく動かす ---------- */
 .rules[open] > summary { margin-bottom: 10px; }
-.rules-text { margin-top: 10px; }
-.rules-text summary { font-size: 0.85rem; }
+.rules-text { margin-top: 0; }
 .guide { display: grid; gap: 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .guide-head { display: flex; align-items: baseline; gap: 10px; }
 .guide-head strong { font-size: 1.1rem; }
@@ -430,6 +443,7 @@ legend { color: var(--muted); padding: 0 6px; }
   .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving, .timer.warn { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }
+  .tutorial-btn { animation: none; }
 }
 
 /* ---------- オンライン ---------- */

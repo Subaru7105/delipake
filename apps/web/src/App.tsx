@@ -4,22 +4,24 @@ import { resetCoach } from './components/Coach';
 import { GameScreen } from './components/GameScreen';
 import { PacketSprite } from './components/PacketSprite';
 import { ONLINE_ENABLED } from './config';
+import { markTutorialSeen, tutorialSeen } from './game/tutorial';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
 import { PLAYER_STYLES } from './theme';
 import { TURN_MS, useBotGame } from './cpu/useBotGame';
 
-type Mode = 'title' | 'cpu' | 'online';
+type Mode = 'title' | 'tutorial' | 'cpu' | 'online';
 
-/** 遊び方の図解は開いたときに読み込む（最初の表示を軽くする） */
+/** 遊び方の図解（チュートリアル）は開いたときに読み込む（最初の表示を軽くする） */
 const RulesGuide = lazy(() => import('./components/RulesGuide').then((m) => ({ default: m.RulesGuide })));
 
 const inviteCode = (): string => new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
 
 export function App() {
-  // 招待リンクから来た場合や、オンライン対戦中にリロードした場合はオンライン画面から始める
+  // 招待リンクから来た場合や、オンライン対戦中にリロードした場合はオンライン画面から始める。
+  // それ以外で初めて開いたときは、チュートリアルから始める
   const [mode, setMode] = useState<Mode>(() =>
-    ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : 'title',
+    ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : tutorialSeen() ? 'title' : 'tutorial',
   );
   const cpu = useBotGame();
 
@@ -28,6 +30,16 @@ export function App() {
     setMode('title');
   };
 
+  if (mode === 'tutorial') {
+    return (
+      <TutorialScreen
+        onClose={() => {
+          markTutorialSeen();
+          setMode('title');
+        }}
+      />
+    );
+  }
   if (mode === 'online' && ONLINE_ENABLED) return <OnlineScreen initialCode={inviteCode()} onBack={backToTitle} />;
   if (mode === 'cpu' && cpu.controller) {
     return <GameScreen ctl={{ ...cpu.controller, quit: () => { cpu.controller?.quit(); setMode('title'); } }} />;
@@ -40,14 +52,39 @@ export function App() {
         setMode('cpu');
       }}
       onOnline={() => setMode('online')}
+      onTutorial={() => setMode('tutorial')}
     />
   );
 }
 
-function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; onOnline: () => void }) {
+/** チュートリアル：遊び方のカードを1枚目から順にめくり、最後に「はじめる」でタイトルへ。初回はスキップもできる */
+function TutorialScreen({ onClose }: { onClose: () => void }) {
+  const [first] = useState(() => !tutorialSeen());
+  return (
+    <div className="setup tutorial">
+      <header className="tutorial-head">
+        <h1 className="title small">{first ? 'ようこそ！' : 'チュートリアル'}</h1>
+        <button className="ghost" onClick={onClose}>
+          {first ? 'スキップ' : 'とじる'}
+        </button>
+      </header>
+      <p className="hint">
+        {first ? 'まずは遊び方を見てみよう。' : ''}→ を押すか、左右にスワイプしてめくれます。
+      </p>
+      <Suspense fallback={<p className="hint">読み込み中…</p>}>
+        <RulesGuide onFinish={onClose} />
+      </Suspense>
+    </div>
+  );
+}
+
+function TitleScreen(props: {
+  onCpu: (players: number, timer: boolean) => void;
+  onOnline: () => void;
+  onTutorial: () => void;
+}) {
   const [players, setPlayers] = useState(4);
   const [timer, setTimer] = useState(true);
-  const [rulesOpen, setRulesOpen] = useState(false);
   const [coachReset, setCoachReset] = useState(false);
   const onResetCoach = () => {
     resetCoach();
@@ -64,6 +101,11 @@ function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; 
           </svg>
         ))}
       </div>
+
+      <button className="big tutorial-btn" onClick={props.onTutorial}>
+        <span aria-hidden="true">📖</span> チュートリアル
+        <small>遊び方を図解で見る</small>
+      </button>
 
       {ONLINE_ENABLED ? (
         <button className="primary big" onClick={props.onOnline}>
@@ -92,16 +134,9 @@ function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; 
         </button>
       </fieldset>
 
-      <details className="rules" onToggle={(e) => setRulesOpen(e.currentTarget.open)}>
-        <summary>遊び方（図解）</summary>
-        {/* 開いている間だけ動かす */}
-        {rulesOpen && (
-          <Suspense fallback={<p className="hint">読み込み中…</p>}>
-            <RulesGuide />
-          </Suspense>
-        )}
-        <details className="rules-text">
-          <summary>くわしいルール（文章）</summary>
+      <details className="rules">
+        <summary>くわしいルール（文章）</summary>
+        <div className="rules-text">
           <ul>
             <li>手番では、点から隣の点へなぞって線を1本つなぎ、既にある線（誰の線でも可）をタップして「✂ 切る」で1本切れます。片方だけでもかまいません。「手番終了」か時間切れで確定し、それまでは ↶ ↷ で戻せます。</li>
             <li>既にある線の上をなぞると重ね塗りになります（「つなぐ」を1回使い、線は自分の色になります）。重ね塗りした線は、切られても1回分残ります（古いほうから消えます）。絶対に通りたい線の守りに使えます。</li>
@@ -111,7 +146,7 @@ function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; 
             <li>方向を選ばなかったときは、前回と同じ向きに進もうとします。</li>
             <li>自分の記号の宛先サーバーに着けば配送完了。他人の宛先に着くと誤配送で停止します。最大{DEFAULT_CONFIG.maxRounds}ラウンド。</li>
           </ul>
-        </details>
+        </div>
         <button className="ghost coach-reset" onClick={onResetCoach} disabled={coachReset}>
           {coachReset ? '次の対戦で操作の案内を表示します' : '操作の案内をもう一度表示する'}
         </button>

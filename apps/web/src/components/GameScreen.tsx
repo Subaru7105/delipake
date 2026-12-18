@@ -105,6 +105,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
 
       {/* 交代の待機：画面全体を薄く覆う（スティックと待機カードはその上に出す） */}
       {showHandover && <div className="handover-veil" aria-hidden="true" />}
+      {showHandover && <HandoverCard handover={ctl.handover!} name={nameOf(ctl.handover!.player)} />}
 
       <aside className="side">
         {finished ? (
@@ -118,11 +119,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           />
         ) : (
           <>
-            {showHandover ? (
-              <HandoverCard handover={ctl.handover!} name={nameOf(ctl.handover!.player)} />
-            ) : (
-              <TurnPanel ctl={ctl} nameOf={nameOf} />
-            )}
+            <TurnPanel ctl={ctl} nameOf={nameOf} />
 
             {!ctl.canEdit && ctl.remainingMs !== null && !executing && !ctl.handover && (
               <TurnTimer remainingMs={ctl.remainingMs} turnMs={ctl.turnMs} color={activeStyle.color} />
@@ -179,8 +176,8 @@ function availability(game: GameState, player: PlayerId | null): Record<Dir, Dir
 }
 
 /**
- * 交代の待機。画面は薄く覆われ（盤面は透けて見える）、このカードで何秒後に誰の番かを一目で示す。
- * カードは情報欄の先頭に置き、盤面とスティックを隠さない。
+ * 交代の待機。画面は薄く覆われ（盤面は透けて見える）、画面上部のメッセージで何秒後に誰の番かを一目で示す。
+ * スクロール位置に関係なく見えるよう、画面上部に固定する（スティックは隠さない）。
  */
 function HandoverCard({ handover, name }: { handover: Handover; name: string }) {
   const st = playerStyle(handover.player);
@@ -188,41 +185,36 @@ function HandoverCard({ handover, name }: { handover: Handover; name: string }) 
   return (
     <div className="handover" role="status" aria-live="polite">
       <div className="handover-card" style={{ borderColor: st.color }}>
-        {handover.isMe ? (
-          <>
-            <div className="handover-lead">
-              あと <span className="handover-count">{sec}</span> 秒で開始
-            </div>
-            <div className="handover-title" style={{ color: st.color }}>
-              次はあなたの番です
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="handover-lead">
-              待機 <span className="handover-count">{sec}</span> 秒後
-            </div>
-            <div className="handover-title">
-              次は{' '}
-              <span style={{ color: st.color }}>
-                {st.symbol} {name}
-              </span>{' '}
-              さんの番です
-            </div>
-          </>
-        )}
+        <div className="handover-row">
+          <div className="handover-count" aria-label={`${sec}秒後`}>{sec}</div>
+          <div className="handover-text">
+            <div className="handover-lead">{handover.isMe ? '秒後に開始' : '秒後に交代'}</div>
+            {handover.isMe ? (
+              <div className="handover-title" style={{ color: st.color }}>
+                次はあなたの番です
+              </div>
+            ) : (
+              <div className="handover-title">
+                次は{' '}
+                <span style={{ color: st.color }}>
+                  {st.symbol} {name}
+                </span>{' '}
+                さんの番です
+              </div>
+            )}
+          </div>
+          {handover.skip && (
+            <button className="primary" onClick={handover.skip}>
+              すぐ始める
+            </button>
+          )}
+        </div>
         <div className="handover-bar">
           <div
             className="handover-fill"
             style={{ width: `${(handover.remainingMs / handover.totalMs) * 100}%`, background: st.color }}
           />
         </div>
-        {handover.skip && <div className="handover-hint">待機中もスティックで進む方向を選べます</div>}
-        {handover.skip && (
-          <button className="primary" onClick={handover.skip}>
-            すぐ始める
-          </button>
-        )}
       </div>
     </div>
   );
@@ -251,7 +243,9 @@ function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId
         : `${nameOf(ctl.active)} の手番`
       : `${nameOf(ctl.active)} の手番`;
   const hint = ctl.handover
-    ? 'まもなく手番が始まります'
+    ? ctl.handover.skip
+      ? 'まもなく手番が始まります。待機中もスティックで進む方向を選べます'
+      : 'まもなく手番が始まります'
     : !ctl.canEdit
     ? '考え中… 点線は各パケットの次の進路です'
     : editHint(ctl.game);

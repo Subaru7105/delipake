@@ -161,31 +161,37 @@ button.big { font-size: 1.25rem; padding: 16px; }
   padding: 6px 14px; border-radius: 999px; font-weight: 700; pointer-events: none;
 }
 
-/* 交代の待機：画面全体を薄く覆う。盤面は透けて見え、スティックと待機カードだけ覆いの上に出す */
+/* 交代の待機：画面全体を薄く覆う。盤面は透けて見え、スティックと上部のメッセージだけ覆いの上に出す */
 .handover-veil {
   position: fixed; inset: 0; z-index: 20;
   background: #0b0f1a59; pointer-events: none;
   animation: fade-in 0.2s ease-out;
 }
-.handover { position: relative; z-index: 21; display: grid; animation: fade-in 0.2s ease-out; }
+.handover {
+  position: fixed; z-index: 22; left: 50%; transform: translateX(-50%);
+  top: max(8px, env(safe-area-inset-top)); width: min(520px, calc(100% - 16px));
+  animation: drop-in 0.25s ease-out;
+}
+@keyframes drop-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .handover-card {
-  width: 100%; padding: 16px 20px 14px;
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  background: #121a2ed9; border: 2px solid; border-radius: 16px;
+  padding: 10px 14px 10px;
+  display: grid; gap: 8px;
+  background: #121a2eeb; border: 2px solid; border-radius: 14px;
   backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  box-shadow: 0 10px 40px #0008; text-align: center;
+  box-shadow: 0 10px 30px #000a;
 }
-.handover-hint { color: var(--muted); font-size: 0.85rem; }
-.handover-lead { color: var(--muted); font-size: 1rem; }
+.handover-row { display: flex; align-items: center; gap: 12px; }
 .handover-count {
-  display: inline-block; min-width: 1.2em; margin: 0 2px;
+  flex: none; min-width: 1.3em; text-align: center;
   color: var(--text); font-size: 2.4rem; font-weight: 800; line-height: 1;
-  font-variant-numeric: tabular-nums; vertical-align: -0.15em;
+  font-variant-numeric: tabular-nums;
 }
-.handover-title { font-size: 1.35rem; font-weight: 800; line-height: 1.4; }
-.handover-bar { width: 100%; height: 5px; background: #24304fbf; border-radius: 999px; overflow: hidden; }
+.handover-text { flex: 1; min-width: 0; }
+.handover-lead { color: var(--muted); font-size: 0.8rem; }
+.handover-title { font-size: 1.1rem; font-weight: 800; line-height: 1.35; }
+.handover-bar { width: 100%; height: 4px; background: #24304fbf; border-radius: 999px; overflow: hidden; }
 .handover-fill { height: 100%; transition: width 0.1s linear; }
-.handover-card button { width: 100%; }
+.handover-card button { flex: none; min-height: 44px; padding: 8px 12px; white-space: nowrap; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- 情報欄 ---------- */

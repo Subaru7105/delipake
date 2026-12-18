@@ -1,13 +1,14 @@
 import { EdgeIndex, edgeKey, inBounds, nodeKey, samePoint } from './board.js';
 import { DIRS, step } from './direction.js';
+import { addLimit } from './game.js';
 import type { Dir, EdgePair, GameState, Packet, PlayerId, Point } from './types.js';
 
 /** ボットの1手番の判断 */
 export interface BotMove {
   /** 進む方向（矢印） */
   readonly aim: Dir;
-  /** つなぐ線（なければ null） */
-  readonly add: EdgePair | null;
+  /** つなぐ線（ためた数に応じて複数。なければ空） */
+  readonly adds: readonly EdgePair[];
   /** 切る線（なければ null） */
   readonly remove: EdgePair | null;
 }
@@ -17,6 +18,8 @@ export interface BotOptions {
   readonly rng?: () => number;
   /** 他人の線を切って邪魔をする確率（0〜1） */
   readonly aggression?: number;
+  /** 次の1歩に線があるとき、何もせずパスしてつなぐ回数をためる確率（0〜1） */
+  readonly saving?: number;
 }
 
 /** 1歩の重み。線がない場所は「つなぐ」手間の分だけわずかに重くする（歩数が最優先） */
@@ -105,7 +108,8 @@ function plannedRoute(map: RouteMap, start: Point, heading: Dir, rng: () => numb
 /**
  * ボットの手番の判断。
  * - 宛先への最短の道筋を選び、その1歩目の方向に矢印を向ける。
- * - 道筋のうち、まだ線がない最初の場所に線をつなぐ（1歩目に線がなければそこ、あれば先回り）。
+ * - 道筋のうち、まだ線がない場所に手前から順に線をつなぐ（つなげる本数 = 1 + ためた数）。
+ * - 1歩目に線があって急がなくてよいときは、saving の確率で何もせずパスし、つなぐ回数をためる。
  * - aggression の確率で、他人が次に通りそうな線を切って邪魔をする。矢印は秘密なので、
  *   相手の道筋は盤面から推測する。このラウンドで手番を終えた相手（直せない）と、宛先に近い相手を優先する。
  * 返す手はいずれも applyAction で有効な手になる。
@@ -113,6 +117,7 @@ function plannedRoute(map: RouteMap, start: Point, heading: Dir, rng: () => numb
 export function decideBotMove(state: GameState, player: PlayerId, options: BotOptions = {}): BotMove | null {
   const rng = options.rng ?? Math.random;
   const aggression = options.aggression ?? 0.6;
+  const saving = options.saving ?? 0.3;
   const packet = state.packets.find((p) => p.player === player);
   const target = destinationOf(state, player);
   if (!packet || !target || packet.status === 'delivered') return null;
@@ -122,11 +127,16 @@ export function decideBotMove(state: GameState, player: PlayerId, options: BotOp
   const route = plannedRoute(map, packet.position, packet.heading, rng);
   const first = route[0];
   const aim = first ? dirBetween(first[0], first[1]) : packet.heading;
-  const add = route.find(([a, b]) => !edges.has(a, b)) ?? null;
+  const missing = route.filter(([a, b]) => !edges.has(a, b));
 
+  // 次の1歩はもう進めるので、今回は何もせずためておく
+  const canSave = (state.savedAdds[player] ?? 0) < state.config.maxSavedAdds;
+  if (first && edges.has(first[0], first[1]) && canSave && rng() < saving) return { aim, adds: [], remove: null };
+
+  const adds = missing.slice(0, addLimit(state, player));
   const own = new Set(route.map(([a, b]) => edgeKey(a, b)));
   const remove = rng() < aggression ? pickSabotage(state, edges, player, own, rng) : null;
-  return { aim, add, remove };
+  return { aim, adds, remove };
 }
 
 /** 他人が次に通りそうな線のうち、切ると一番効きそうなもの */

@@ -42,6 +42,8 @@ export interface GameConfig {
   readonly stepsPerExecution: number;
   /** このラウンドの実行が終わった時点で試合終了 */
   readonly maxRounds: number;
+  /** パスでためられる「つなぐ」の追加回数の上限（1手番につなげるのは最大 1 + この値） */
+  readonly maxSavedAdds: number;
 }
 
 export type Phase = 'edit' | 'execute' | 'finished';
@@ -67,11 +69,17 @@ export interface GameState {
   readonly turnOrder: readonly PlayerId[];
   readonly turnIndex: number;
   /**
-   * 今の手番の編集の下書き（つなぐ1本・切る1本まで）。手番が終わったとき（手番終了・パス・時間切れ）に
+   * 今の手番の編集の下書き（つなぐのは 1 + ためた数 まで、切るのは1本まで）。手番が終わったとき（手番終了・パス・時間切れ）に
    * 盤面へ反映され、空に戻る。下書きは何度でも書き換えられる（元に戻す／やり直しも下書きの書き換え）。
    */
   readonly turnEdits: TurnEdits;
   readonly deliveries: readonly Delivery[];
+  /**
+   * パスでためた「つなぐ」の追加回数（全員に公開）。
+   * つなぐも切るもしないで手番を終えると +1（上限 config.maxSavedAdds）。
+   * 線を1本でもつなぐと（一部しか使わなくても）0 に戻る。切るだけの手番では変わらない。
+   */
+  readonly savedAdds: Readonly<Record<PlayerId, number>>;
   /**
    * このラウンドに各プレイヤーが矢印で選んだ進行方向。
    * 他のプレイヤーには秘密（オンラインではサーバーが本人以外の分を隠して配信する）。
@@ -85,15 +93,21 @@ export interface GameState {
 /** 隣り合う2点を結ぶ線の位置 */
 export type EdgePair = readonly [Point, Point];
 
-/** 手番中の編集の下書き。どちらも null なら何もしていない。 */
+/** 手番中の編集の下書き。adds が空で remove が null なら何もしていない。 */
 export interface TurnEdits {
-  readonly add: EdgePair | null;
+  /** つなぐ線（通常1本まで。パスでためた分だけ増える） */
+  readonly adds: readonly EdgePair[];
   readonly remove: EdgePair | null;
 }
 
 export type EditAction =
   /** 今の手番の下書きを丸ごと置き換える。手番は進まない。 */
-  | { readonly type: 'edit'; readonly player: PlayerId; readonly add: EdgePair | null; readonly remove: EdgePair | null }
+  | {
+      readonly type: 'edit';
+      readonly player: PlayerId;
+      readonly adds: readonly EdgePair[];
+      readonly remove: EdgePair | null;
+    }
   /** 手番を終える。下書きがあれば盤面へ反映する（何もなければパス）。 */
   | { readonly type: 'pass'; readonly player: PlayerId }
   /** 進行方向の矢印を選ぶ。手番を消費しない（何度でも選び直せる）。 */
@@ -107,8 +121,10 @@ export type ActionError =
   | 'edge_exists'
   | 'edge_not_found'
   | 'bad_direction'
-  /** つなぐ線と切る線に同じ場所は選べない */
-  | 'same_edge_twice';
+  /** 同じ場所を2回選んだ（つなぐ線どうし、つなぐ線と切る線） */
+  | 'same_edge_twice'
+  /** つなげる本数（1 + ためた数）を超えた */
+  | 'too_many_adds';
 
 export type ActionResult =
   | { readonly ok: true; readonly state: GameState }

@@ -259,6 +259,8 @@ button.big { font-size: 1.25rem; padding: 16px; }
   border: 2px solid var(--accent); color: var(--accent);
 }
 .edit-slots span.used { border-color: var(--line); color: var(--muted); font-weight: 400; }
+/* ためた分があるとき：つなぐ枠を目立たせる */
+.edit-slots span.bonus:not(.used) { background: #22d3ee22; }
 
 .actions { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .actions button { white-space: nowrap; padding-inline: 8px; }
@@ -275,6 +277,11 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .players li.misdelivered .pstatus { color: #fca5a5; }
 .pname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .pstatus { color: var(--muted); }
+/* パスでためた、つなぐ回数（全員に公開） */
+.saved {
+  display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px;
+  background: #22d3ee22; border: 1px solid var(--accent); color: var(--accent); font-weight: 800; font-size: 0.8rem;
+}
 .porder { color: var(--muted); font-size: 0.8rem; }
 .chip { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: #0b0f1a; font-size: 13px; font-family: system-ui, sans-serif; }
 

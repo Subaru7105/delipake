@@ -16,6 +16,7 @@ export {
   turnOrderFor,
   currentPlayer,
   applyAction,
+  addLimit,
   edgesWithTurnEdits,
   withTurnEdits,
   executeRound,

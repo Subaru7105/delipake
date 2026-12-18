@@ -42,10 +42,19 @@ function parseAction(v: unknown): ClientEditAction | null {
   if (v.type === 'pass') return { type: 'pass' };
   if (v.type === 'aim') return DIRS.includes(v.dir as Dir) ? { type: 'aim', dir: v.dir as Dir } : null;
   if (v.type !== 'edit') return null;
-  const add = parsePair(v.add);
+  // つなぐ線は配列（本数の上限は core が検証する。ここでは極端に長いものだけ弾く）
+  if (!Array.isArray(v.adds) || v.adds.length > MAX_ADDS) return null;
+  const adds: EdgePair[] = [];
+  for (const raw of v.adds) {
+    const pair = parsePair(raw);
+    if (!pair) return null;
+    adds.push(pair);
+  }
   const remove = parsePair(v.remove);
-  return add !== undefined && remove !== undefined ? { type: 'edit', add, remove } : null;
+  return remove !== undefined ? { type: 'edit', adds, remove } : null;
 }
+
+const MAX_ADDS = 8;
 
 /** null は「なし」、undefined は不正 */
 function parsePair(v: unknown): EdgePair | null | undefined {

@@ -13,7 +13,7 @@ const toClientAction = (a: EditAction): ClientEditAction =>
     ? { type: 'pass' }
     : a.type === 'aim'
       ? { type: 'aim', dir: a.dir }
-      : { type: 'edit', add: a.add, remove: a.remove };
+      : { type: 'edit', adds: a.adds, remove: a.remove };
 
 /** サーバーから受け取ったルーム状態をゲーム画面用のコントローラーに変換する */
 export function useOnlineGame(conn: Connection): GameController | null {

@@ -9,5 +9,6 @@ export const ACTION_ERROR_TEXT: Record<ActionError, string> = {
   edge_exists: 'すでに線があります',
   edge_not_found: '線がありません',
   bad_direction: 'その方向は選べません',
-  same_edge_twice: '同じ線をつないで切ることはできません',
+  same_edge_twice: '同じ場所は2回選べません',
+  too_many_adds: 'これ以上つなげません（パスするとためられます）',
 };

@@ -13,7 +13,7 @@ export const MAX_NAME_LENGTH = 12;
 /** 編集操作。プレイヤーIDは送らない（サーバーが接続から決める）。 */
 export type ClientEditAction =
   /** 今の手番の下書き（つなぐ1本・切る1本）を丸ごと置き換える。手番は進まない。 */
-  | { readonly type: 'edit'; readonly add: EdgePair | null; readonly remove: EdgePair | null }
+  | { readonly type: 'edit'; readonly adds: readonly EdgePair[]; readonly remove: EdgePair | null }
   /** 手番終了（下書きを盤面に反映）。下書きがなければパス。 */
   | { readonly type: 'pass' }
   /** 進行方向の矢印。手番中と、その直前の交代の待機中に選べる。 */

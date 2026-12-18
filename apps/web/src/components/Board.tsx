@@ -63,7 +63,7 @@ export function Board(props: Props) {
   const { game, packets, previews, activePlayer, interactive, onDraw, onCut } = props;
   const { width, height } = boardSize(game.config);
   const slots = allSlots(game.config);
-  const { add: draftAdd, remove: draftRemove } = game.phase === 'edit' ? game.turnEdits : { add: null, remove: null };
+  const { adds: draftAdds, remove: draftRemove } = game.phase === 'edit' ? game.turnEdits : NO_DRAFT;
   const removeKey = draftRemove ? edgeKey(draftRemove[0], draftRemove[1]) : null;
   const draftColor = playerStyle(activePlayer).color;
 
@@ -85,7 +85,7 @@ export function Board(props: Props) {
     }
   }, [interactive]);
   // 下書きが変わったら（切った・つないだ・↶↷）選択を解く
-  const draftKey = `${draftAdd ? edgeKey(draftAdd[0], draftAdd[1]) : ''}/${removeKey ?? ''}`;
+  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${removeKey ?? ''}`;
   // オンラインでは受信のたびに配列が作り直されるので、中身で比べる
   const edgesKey = game.edges.map((e) => edgeKey(e.a, e.b)).join(';');
   useEffect(() => setSelected(null), [draftKey, edgesKey]);
@@ -106,7 +106,7 @@ export function Board(props: Props) {
     const nodeDist = Math.hypot(at.x - toPx(near.x), at.y - toPx(near.y));
     const node = inBounds(game.config, near) && nodeDist <= GRAB_R ? near : null;
     // 点の真上はどの線か決められないので、タップで選ぶ対象にしない
-    const selectable = draftAdd ? [...game.edges, { a: draftAdd[0], b: draftAdd[1], owner: null }] : game.edges;
+    const selectable = [...game.edges, ...draftAdds.map(([a, b]) => ({ a, b, owner: null }))];
     const slot = nodeDist > NODE_R + 6 ? nearestEdge(selectable, at) : null;
 
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -143,7 +143,7 @@ export function Board(props: Props) {
   // 図解では操作の代わりに demo の内容を表示する
   const shownSelected = interactive ? selected : (props.demo?.selected ?? null);
   const shownDrag = drag ?? props.demo?.drag ?? null;
-  const bubble = shownSelected ? bubbleFor(game, shownSelected, draftAdd, draftRemove) : null;
+  const bubble = shownSelected ? bubbleFor(game, shownSelected, draftAdds, draftRemove) : null;
 
   const stacks = new Map<string, PacketView[]>();
   for (const p of packets) {
@@ -212,15 +212,16 @@ export function Board(props: Props) {
           );
         })}
         {/* この手番でつなぐ線（下書き）。手番終了で確定する */}
-        {draftAdd && (
+        {draftAdds.map(([a, b]) => (
           <line
+            key={edgeKey(a, b)}
             className="edge-draft"
-            x1={toPx(draftAdd[0].x)} y1={toPx(draftAdd[0].y)} x2={toPx(draftAdd[1].x)} y2={toPx(draftAdd[1].y)}
+            x1={toPx(a.x)} y1={toPx(a.y)} x2={toPx(b.x)} y2={toPx(b.y)}
             stroke={draftColor}
             strokeWidth={9}
             filter="url(#glow)"
           />
-        )}
+        ))}
       </g>
 
       {/* 線の所有者記号（色に頼らない識別） */}
@@ -250,7 +251,9 @@ export function Board(props: Props) {
       )}
 
       {/* 下書きの印：つなぐ線は ＋、切る線は × */}
-      {draftAdd && <DraftMark pair={draftAdd} color={draftColor} text="+" />}
+      {draftAdds.map((p) => (
+        <DraftMark key={edgeKey(p[0], p[1])} pair={p} color={draftColor} text="+" />
+      ))}
       {draftRemove && <DraftMark pair={draftRemove} color="#f87171" text="×" />}
 
       {/* ノード */}
@@ -346,6 +349,7 @@ export function Board(props: Props) {
   );
 }
 
+const NO_DRAFT = { adds: [], remove: null } as const;
 const sameSlot = (x: Slot, y: Slot) => edgeKey(x.a, x.b) === edgeKey(y.a, y.b);
 const asSlot = (pair: readonly [Point, Point] | null): Slot | null => (pair ? normalizeSlot(pair[0], pair[1]) : null);
 
@@ -366,17 +370,17 @@ interface Bubble {
 function bubbleFor(
   game: GameState,
   slot: Slot,
-  draftAdd: readonly [Point, Point] | null,
+  draftAdds: readonly (readonly [Point, Point])[],
   draftRemove: readonly [Point, Point] | null,
 ): Bubble {
   const removing = asSlot(draftRemove);
-  const adding = asSlot(draftAdd);
+  const adding = draftAdds.some((p) => sameSlot(asSlot(p)!, slot));
   const horizontal = slot.a.y === slot.b.y;
   const side = horizontal ? (slot.a.y === 0 ? 'down' : 'up') : slot.a.x === game.config.width - 1 ? 'left' : 'right';
   const x = (toPx(slot.a.x) + toPx(slot.b.x)) / 2;
   const y = (toPx(slot.a.y) + toPx(slot.b.y)) / 2;
   if (removing && sameSlot(removing, slot)) return { label: '切るのをやめる', side, tone: 'undo', x, y };
-  if (adding && sameSlot(adding, slot)) return { label: 'つなぐのをやめる', side, tone: 'undo', x, y };
+  if (adding) return { label: 'つなぐのをやめる', side, tone: 'undo', x, y };
   return { label: '✂ 切る', side, tone: 'cut', x, y };
 }
 

@@ -1,4 +1,14 @@
-import { DIRS, EdgeIndex, edgesWithTurnEdits, inBounds, step, type Dir, type GameState, type PlayerId } from '@delipake/core';
+import {
+  addLimit,
+  DIRS,
+  EdgeIndex,
+  edgesWithTurnEdits,
+  inBounds,
+  step,
+  type Dir,
+  type GameState,
+  type PlayerId,
+} from '@delipake/core';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import type { GameController, Handover } from '../game/controller';
 import { playerStyle } from '../theme';
@@ -101,9 +111,9 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
                   {ctl.remainingMs !== null && (
                     <TurnTimer remainingMs={ctl.remainingMs} turnMs={ctl.turnMs} color={activeStyle.color} />
                   )}
-                  <EditSlots game={game} />
+                  <EditSlots game={game} player={ctl.active!} />
                   <button className={`end-turn ${usedAny(game) ? 'primary' : ''}`} onClick={ctl.pass}>
-                    {usedAny(game) ? '手番終了（確定）' : 'パス'}
+                    {usedAny(game) ? '手番終了（確定）' : passLabel(game, ctl.active!)}
                   </button>
                 </>
               ) : undefined
@@ -175,14 +185,26 @@ function TurnTimer({ remainingMs, turnMs, color }: { remainingMs: number; turnMs
   );
 }
 
-const usedAny = (game: GameState) => game.turnEdits.add !== null || game.turnEdits.remove !== null;
+const usedAny = (game: GameState) => game.turnEdits.adds.length > 0 || game.turnEdits.remove !== null;
 
-/** この手番の編集の枠：つなぐ1本・切る1本。下書きに入れたものは「予定」にする */
-function EditSlots({ game }: { game: GameState }) {
-  const { add, remove } = game.turnEdits;
+/** 何もせずに手番を終えるボタンの文言。ためられるときは「＋1ためる」と添える */
+function passLabel(game: GameState, player: PlayerId): string {
+  const saved = game.savedAdds[player] ?? 0;
+  return saved < game.config.maxSavedAdds ? 'パス（＋1ためる）' : 'パス';
+}
+
+/**
+ * この手番の編集の枠：つなぐ（1 + ためた数）・切る1本。下書きに入れたものは「予定」にする。
+ * ためた分があるときは「つなぐ 1/3」のように本数を出す。
+ */
+function EditSlots({ game, player }: { game: GameState; player: PlayerId }) {
+  const { adds, remove } = game.turnEdits;
+  const limit = addLimit(game, player);
+  const addText =
+    limit === 1 ? (adds.length ? '✓ つなぐ' : '＋ つなぐ') : `${adds.length >= limit ? '✓' : '＋'} つなぐ ${adds.length}/${limit}`;
   return (
     <div className="edit-slots" aria-label="この手番の編集">
-      <span className={add ? 'used' : ''}>{add ? '✓ つなぐ' : '＋ つなぐ'}</span>
+      <span className={`${adds.length >= limit ? 'used' : ''} ${limit > 1 ? 'bonus' : ''}`}>{addText}</span>
       <span className={remove ? 'used' : ''}>{remove ? '✓ 切る' : '× 切る'}</span>
     </div>
   );
@@ -248,7 +270,7 @@ function HandoverCard({ handover, name }: { handover: Handover; name: string }) 
 }
 
 function editHint(game: GameState): string {
-  if (!usedAny(game)) return '点から隣の点へなぞると線をつなぎ、線をタップして「切る」で切ります（各1本まで）。進む方向は下のスティックで';
+  if (!usedAny(game)) return '点から隣の点へなぞると線をつなぎ、線をタップして「切る」で切ります（各1本まで。何もせずパスすると次はつなぐ＋1）。進む方向は下のスティックで';
   return '「手番終了」か時間切れで確定します。上の ↶ ↷ で戻す／進む';
 }
 
@@ -313,7 +335,12 @@ function PlayerList(props: {
               {nameOf(id)}
               {id === me && <span className="you">あなた</span>}
             </span>
-            <span className="pstatus">{disconnected.has(id) ? '切断中' : statusText[packet.status]}</span>
+            <span className="pstatus">
+              {(game.savedAdds[id] ?? 0) > 0 && (
+                <span className="saved" title="パスでためた、つなぐ回数">＋{game.savedAdds[id]}</span>
+              )}
+              {disconnected.has(id) ? '切断中' : statusText[packet.status]}
+            </span>
             <span className="porder">{order >= 0 ? `手番 ${order + 1}` : ''}</span>
           </li>
         );

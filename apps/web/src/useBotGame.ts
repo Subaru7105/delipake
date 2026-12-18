@@ -67,12 +67,13 @@ function botPlan(key: string, game: GameState, player: PlayerId): BotPlan {
   if (move) {
     steps.push([wait, { type: 'aim', player, dir: move.aim }]);
     wait = 0;
-    if (move.add) {
-      steps.push([0, { type: 'edit', player, add: move.add, remove: null }]);
+    // つなぐ線は1本ずつ増やして見せる（ためた分があると複数本）
+    for (let i = 1; i <= move.adds.length; i++) {
+      steps.push([wait, { type: 'edit', player, adds: move.adds.slice(0, i), remove: null }]);
       wait = between(500, 1100);
     }
     if (move.remove) {
-      steps.push([wait, { type: 'edit', player, add: move.add, remove: move.remove }]);
+      steps.push([wait, { type: 'edit', player, adds: move.adds, remove: move.remove }]);
       wait = between(600, 1200);
     }
   }

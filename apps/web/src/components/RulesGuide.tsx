@@ -72,9 +72,9 @@ function board(
   return { ...game, edges: game.edges.map((e) => ({ ...e, owner: owners.get(edgeKey(e.a, e.b)) ?? null })) };
 }
 
-const withDraft = (game: GameState, add: EdgePair | null, remove: EdgePair | null): GameState => ({
+const withDraft = (game: GameState, adds: readonly EdgePair[], remove: EdgePair | null): GameState => ({
   ...game,
-  turnEdits: { add, remove },
+  turnEdits: { adds, remove },
 });
 
 const ME: PlayerSetup = { id: 'P1', source: P(0, 1), heading: 'E', destination: P(3, 1) };
@@ -114,7 +114,7 @@ const DEMOS: readonly Demo[] = [
           drag: { from, at: { x: toPx(2), y: toPx(1) }, to: P(2, 1) },
         },
         {
-          ms: 1800, game: withDraft(g, pair(P(1, 1), P(2, 1)), null), packets: pk,
+          ms: 1800, game: withDraft(g, [pair(P(1, 1), P(2, 1))], null), packets: pk,
           finger: { x: 2.3, y: 1.6, down: false }, note: '＋ 1手番に1本',
         },
       ];
@@ -134,8 +134,37 @@ const DEMOS: readonly Demo[] = [
         { ms: 550, game: g, packets: pk, finger: { x: 2.5, y: 0.55, down: false }, selected: target },
         { ms: 300, game: g, packets: pk, finger: { x: 2.5, y: 0.55, down: true }, selected: target },
         {
-          ms: 1800, game: withDraft(g, null, pair(target.a, target.b)), packets: pk,
+          ms: 1800, game: withDraft(g, [], pair(target.a, target.b)), packets: pk,
           finger: { x: 2.8, y: 0.3, down: false }, note: '× 1手番に1本',
+        },
+      ];
+    },
+  },
+  {
+    title: 'パスでためる',
+    text: `つなぐも切るもしないでパスすると、次の手番につなげる線が＋1（最大＋${DEFAULT_CONFIG.maxSavedAdds}）。線をつなぐと、ためた分は元に戻ります。`,
+    scenes: () => {
+      const g = board([ME], [[P(0, 1), P(1, 1)]]);
+      const pk = [packet('P1', P(0, 1), 'E')];
+      const first = pair(P(1, 1), P(2, 1));
+      const second = pair(P(2, 1), P(3, 1));
+      return [
+        { ms: 1500, game: g, packets: pk, reset: true, note: '何もせず「パス」すると…' },
+        { ms: 1400, game: g, packets: pk, note: '次の手番は 2本 つなげる！' },
+        { ms: 350, game: g, packets: pk, finger: { x: 1, y: 1, down: true } },
+        {
+          ms: 450, game: g, packets: pk, finger: { x: 2, y: 1, down: true },
+          drag: { from: P(1, 1), at: { x: toPx(2), y: toPx(1) }, to: P(2, 1) },
+        },
+        { ms: 350, game: withDraft(g, [first], null), packets: pk, finger: { x: 2, y: 1, down: false } },
+        { ms: 300, game: withDraft(g, [first], null), packets: pk, finger: { x: 2, y: 1, down: true } },
+        {
+          ms: 450, game: withDraft(g, [first], null), packets: pk, finger: { x: 3, y: 1, down: true },
+          drag: { from: P(2, 1), at: { x: toPx(3), y: toPx(1) }, to: P(3, 1) },
+        },
+        {
+          ms: 2000, game: withDraft(g, [first, second], null), packets: pk,
+          finger: { x: 3.2, y: 1.7, down: false }, note: '2本つないだ → ためた分は 0 に',
         },
       ];
     },

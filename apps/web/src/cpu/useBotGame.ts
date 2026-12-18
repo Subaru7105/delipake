@@ -195,9 +195,10 @@ export function useBotGame() {
     }
   }, [remainingMs, deadline, turnKey, submit, myTurn, botActive]);
 
-  // 矢印は自分の手番（と直前の待機）だけ選べる。予告も自分の分だけ
-  const previews = usePreviews(game, draft.tentative, execution !== null, myTurn ? ME : null);
+  // 矢印は、配送を終えるまで自分の手番でなくても選べる。予告は自分の分だけ
+  const previews = usePreviews(game, draft.tentative, execution !== null, ME);
   const myPacket = game?.packets.find((p) => p.player === ME);
+  const canAim = game?.phase === 'edit' && !execution && !paused && !!myPacket && myPacket.status !== 'delivered';
   const setAim = useCallback((dir: Dir) => setGame(applied({ type: 'aim', player: ME, dir })), []);
   const packets = useMemo(
     () => (!game ? [] : execution ? packetsDuringExecution(execution.base, execution.frames, played) : game.packets),
@@ -229,7 +230,7 @@ export function useBotGame() {
               }
             : null,
         aim:
-          myTurn && myPacket && !paused ? { player: ME, dir: game.plans[ME] ?? myPacket.heading, set: setAim } : null,
+          canAim && myPacket ? { player: ME, dir: game.plans[ME] ?? myPacket.heading, set: setAim } : null,
         draw: draft.draw,
         cut: draft.cut,
         undo: draft.undo,

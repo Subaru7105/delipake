@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   addLimit,
+  cutLimit,
+  edgeKey,
+  layersOf,
   applyAction,
   createGame,
   createStandardGame,
@@ -62,8 +65,8 @@ describe('createGame', () => {
 describe('applyAction', () => {
   const g = createStandardGame(['A', 'B', 'C', 'D']);
   const edit = (player: string, add: [Point, Point] | null, remove: [Point, Point] | null = null) =>
-    ({ type: 'edit', player, adds: add ? [add] : [], remove }) as const;
-  const NONE = { adds: [], remove: null };
+    ({ type: 'edit', player, adds: add ? [add] : [], removes: remove ? [remove] : [] }) as const;
+  const NONE = { adds: [], removes: [] };
 
   it('つなぐ線は下書きになり、手番終了で盤面に反映されて所有者が記録される', () => {
     const s1 = ok(applyAction(g, edit('A', [p(0, 0), p(1, 0)])));
@@ -98,12 +101,40 @@ describe('applyAction', () => {
     expect(applyAction(g, { type: 'pass', player: 'B' })).toEqual({ ok: false, error: 'not_your_turn' });
     expect(applyAction(g, edit('A', [p(0, 0), p(1, 1)]))).toEqual({ ok: false, error: 'not_adjacent' });
     expect(applyAction(g, edit('A', [p(6, 0), p(7, 0)]))).toEqual({ ok: false, error: 'out_of_bounds' });
-    expect(applyAction(g, edit('A', [p(3, 3), p(3, 4)]))).toEqual({ ok: false, error: 'edge_exists' });
     expect(applyAction(g, edit('A', null, [p(0, 0), p(1, 0)]))).toEqual({ ok: false, error: 'edge_not_found' });
     // ためていなければ、つなげるのは1本まで
     expect(
-      applyAction(g, { type: 'edit', player: 'A', adds: [[p(0, 0), p(1, 0)], [p(0, 1), p(1, 1)]], remove: null }),
+      applyAction(g, { type: 'edit', player: 'A', adds: [[p(0, 0), p(1, 0)], [p(0, 1), p(1, 1)]], removes: [] }),
     ).toEqual({ ok: false, error: 'too_many_adds' });
+    // 切れるのも1本まで
+    expect(
+      applyAction(g, { type: 'edit', player: 'A', adds: [], removes: [[p(3, 3), p(3, 4)], [p(3, 2), p(3, 3)]] }),
+    ).toEqual({ ok: false, error: 'too_many_removes' });
+  });
+
+  describe('重ね塗り', () => {
+    // (3,3)-(3,4) は初期線
+    const initial = [p(3, 3), p(3, 4)] as [Point, Point];
+    const find = (s: GameState) => s.edges.find((e) => edgeKey(e.a, e.b) === edgeKey(initial[0], initial[1]));
+
+    it('線がある場所につなぐと、重なりが増えて塗った人の線になる', () => {
+      const s = ok(applyAction(ok(applyAction(g, edit('A', initial))), { type: 'pass', player: 'A' }));
+      expect(find(s)).toEqual({ a: initial[0], b: initial[1], owner: 'A', layers: 2 });
+      expect(s.edges).toHaveLength(g.edges.length);
+    });
+
+    it('重ね塗りした線は1回切られても残り、もう1回切ると消える', () => {
+      let s = ok(applyAction(ok(applyAction(g, edit('A', initial))), { type: 'pass', player: 'A' }));
+      s = ok(applyAction(ok(applyAction(s, edit('B', null, initial))), { type: 'pass', player: 'B' }));
+      expect(find(s)).toEqual({ a: initial[0], b: initial[1], owner: 'A' });
+      expect(layersOf(find(s)!)).toBe(1);
+      s = ok(applyAction(ok(applyAction(s, edit('C', null, initial))), { type: 'pass', player: 'C' }));
+      expect(find(s)).toBeUndefined();
+    });
+
+    it('同じ手番に同じ線を重ね塗りして切ることはできない', () => {
+      expect(applyAction(g, edit('A', initial, initial))).toEqual({ ok: false, error: 'same_edge_twice' });
+    });
   });
 
   describe('パスでつなぐ回数をためる', () => {
@@ -130,24 +161,38 @@ describe('applyAction', () => {
       let s = round(two); // A:1（2ラウンド目は B から）
       s = ok(applyAction(s, { type: 'pass', player: 'B' }));
       expect(currentPlayer(s)).toBe('A');
-      s = ok(applyAction(s, { type: 'edit', player: 'A', adds: twoAdds, remove: null }));
+      s = ok(applyAction(s, { type: 'edit', player: 'A', adds: twoAdds, removes: [] }));
       s = ok(applyAction(s, { type: 'pass', player: 'A' }));
       expect(s.edges.filter((e) => e.owner === 'A')).toHaveLength(2);
       expect(s.savedAdds.A).toBe(0);
       expect(s.savedAdds.B).toBe(2);
     });
 
-    it('切るだけの手番では増えも減りもしない', () => {
+    it('切るだけの手番では、つなぐ回数は増えも減りもしない', () => {
       let s = round(two); // A:1, B:1
-      s = ok(applyAction(s, { type: 'edit', player: 'B', adds: [], remove: [p(3, 3), p(3, 4)] }));
+      s = ok(applyAction(s, { type: 'edit', player: 'B', adds: [], removes: [[p(3, 3), p(3, 4)]] }));
       s = ok(applyAction(s, { type: 'pass', player: 'B' }));
+      expect(s.savedAdds.B).toBe(1);
+      expect(s.savedCuts.B).toBe(0);
+    });
+
+    it('パスすると切る回数も +1 され、ためた分だけ多く切れる。切ると 0 に戻る', () => {
+      let s = round(two);
+      expect(s.savedCuts).toEqual({ A: 1, B: 1 });
+      expect(cutLimit(s, 'B')).toBe(2);
+      const cuts = [[p(3, 3), p(3, 4)], [p(3, 2), p(3, 3)]] as const;
+      s = ok(applyAction(s, { type: 'edit', player: 'B', adds: [], removes: cuts }));
+      s = ok(applyAction(s, { type: 'pass', player: 'B' }));
+      expect(s.edges).toHaveLength(two.edges.length - 2);
+      expect(s.savedCuts.B).toBe(0);
+      // つなぐ回数はそのまま
       expect(s.savedAdds.B).toBe(1);
     });
 
     it('同じ線を2回つなぐことはできない', () => {
       const s = round(two);
       const dup = [[p(0, 0), p(1, 0)], [p(1, 0), p(0, 0)]] as const;
-      expect(applyAction(ok(applyAction(s, { type: 'pass', player: 'B' })), { type: 'edit', player: 'A', adds: dup, remove: null }))
+      expect(applyAction(ok(applyAction(s, { type: 'pass', player: 'B' })), { type: 'edit', player: 'A', adds: dup, removes: [] }))
         .toEqual({ ok: false, error: 'same_edge_twice' });
     });
   });
@@ -175,15 +220,23 @@ describe('矢印（aim）', () => {
     expect(currentPlayer(s2)).toBe('A');
   });
 
-  it('手番でないプレイヤーや不正な方向は拒否する', () => {
-    expect(applyAction(g, { type: 'aim', player: 'B', dir: 'N' })).toEqual({ ok: false, error: 'not_your_turn' });
+  it('手番でないプレイヤーも方向を選べる（手番は進まない）', () => {
+    const s = ok(applyAction(g, { type: 'aim', player: 'B', dir: 'N' }));
+    expect(s.plans).toEqual({ B: 'N' });
+    expect(currentPlayer(s)).toBe('A');
+  });
+
+  it('配送を終えた人・参加していない人・不正な方向は拒否する', () => {
+    const done: GameState = { ...g, packets: g.packets.map((pk) => (pk.player === 'B' ? { ...pk, status: 'delivered' } : pk)) };
+    expect(applyAction(done, { type: 'aim', player: 'B', dir: 'N' })).toEqual({ ok: false, error: 'no_packet' });
+    expect(applyAction(g, { type: 'aim', player: 'Z', dir: 'N' })).toEqual({ ok: false, error: 'no_packet' });
     expect(applyAction(g, { type: 'aim', player: 'A', dir: 'X' as 'N' })).toEqual({ ok: false, error: 'bad_direction' });
   });
 
   it('選んだ方向で実行され、実行後は選択が消えて向きだけが残る', () => {
     // A は (0,3) 東向き。北に線を足してから北を選ぶ
     let s = ok(applyAction(g, { type: 'aim', player: 'A', dir: 'N' }));
-    s = ok(applyAction(s, { type: 'edit', player: 'A', adds: [[p(0, 3), p(0, 2)]], remove: null }));
+    s = ok(applyAction(s, { type: 'edit', player: 'A', adds: [[p(0, 3), p(0, 2)]], removes: [] }));
     s = ok(applyAction(s, { type: 'pass', player: 'A' }));
     s = ok(applyAction(s, { type: 'pass', player: 'B' }));
     const { state } = executeRound(s);
@@ -241,7 +294,7 @@ describe('executeRound', () => {
   it('配送完了したプレイヤーは次ラウンドの手番に含まれない', () => {
     // B の経路を切っておく
     let g = raceGame();
-    g = ok(applyAction(g, { type: 'edit', player: 'A', adds: [], remove: [p(2, 2), p(3, 2)] }));
+    g = ok(applyAction(g, { type: 'edit', player: 'A', adds: [], removes: [[p(2, 2), p(3, 2)]] }));
     g = ok(applyAction(g, { type: 'pass', player: 'A' }));
     g = ok(applyAction(g, { type: 'pass', player: 'B' }));
     const { state } = executeRound(g);

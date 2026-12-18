@@ -27,6 +27,9 @@ export const PlayerList = memo(function PlayerList(props: {
               {(game.savedAdds[id] ?? 0) > 0 && (
                 <span className="saved" title="パスでためた、つなぐ回数">＋{game.savedAdds[id]}</span>
               )}
+              {(game.savedCuts[id] ?? 0) > 0 && (
+                <span className="saved" title="パスでためた、切る回数">✂{game.savedCuts[id]}</span>
+              )}
               {disconnected.has(id) ? '切断中' : statusText[packet.status]}
             </span>
             <span className="porder">{order >= 0 ? `手番 ${order + 1}` : ''}</span>

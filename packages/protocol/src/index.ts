@@ -25,11 +25,11 @@ export const TIMING = {
 
 /** 編集操作。プレイヤーIDは送らない（サーバーが接続から決める）。 */
 export type ClientEditAction =
-  /** 今の手番の下書き（つなぐ1本・切る1本）を丸ごと置き換える。手番は進まない。 */
-  | { readonly type: 'edit'; readonly adds: readonly EdgePair[]; readonly remove: EdgePair | null }
+  /** 今の手番の下書き（つなぐ線・切る線。それぞれ 1 + ためた数 まで）を丸ごと置き換える。手番は進まない。 */
+  | { readonly type: 'edit'; readonly adds: readonly EdgePair[]; readonly removes: readonly EdgePair[] }
   /** 手番終了（下書きを盤面に反映）。下書きがなければパス。 */
   | { readonly type: 'pass' }
-  /** 進行方向の矢印。手番中と、その直前の交代の待機中に選べる。 */
+  /** 進行方向の矢印。編集フェーズ中なら、自分の手番でなくてもいつでも選べる（配送を終えた人は除く）。 */
   | { readonly type: 'aim'; readonly dir: Dir };
 
 export type ClientMessage =

@@ -36,11 +36,11 @@ export function botPlan(key: string, game: GameState, player: PlayerId, rng: () 
     wait = 0;
     // つなぐ線は1本ずつ増やして見せる（ためた分があると複数本）
     for (let i = 1; i <= move.adds.length; i++) {
-      steps.push([wait, { type: 'edit', player, adds: move.adds.slice(0, i), remove: null }]);
+      steps.push([wait, { type: 'edit', player, adds: move.adds.slice(0, i), removes: [] }]);
       wait = between(500, 1100);
     }
-    if (move.remove) {
-      steps.push([wait, { type: 'edit', player, adds: move.adds, remove: move.remove }]);
+    for (let i = 1; i <= move.removes.length; i++) {
+      steps.push([wait, { type: 'edit', player, adds: move.adds, removes: move.removes.slice(0, i) }]);
       wait = between(600, 1200);
     }
   }

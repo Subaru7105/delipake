@@ -51,7 +51,7 @@ describe('botPlan（ボットの1手番の予定）', () => {
         .steps.map(([, a]) => a)
         .filter((a) => a.type === 'edit');
       edits.forEach((a, i) => {
-        if (a.type !== 'edit' || a.remove) return;
+        if (a.type !== 'edit' || a.removes.length > 0) return;
         expect(a.adds).toHaveLength(i + 1);
       });
     }

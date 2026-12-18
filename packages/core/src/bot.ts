@@ -1,16 +1,16 @@
 import { EdgeIndex, edgeKey, inBounds, nodeKey, samePoint } from './board.js';
 import { DIRS, step } from './direction.js';
-import { addLimit } from './game.js';
+import { addLimit, layersOf } from './game.js';
 import type { Dir, EdgePair, GameState, Packet, PlayerId, Point } from './types.js';
 
 /** ボットの1手番の判断 */
 export interface BotMove {
   /** 進む方向（矢印） */
   readonly aim: Dir;
-  /** つなぐ線（ためた数に応じて複数。なければ空） */
+  /** つなぐ線（ためた数に応じて複数。なければ空）。すでに線がある場所は重ね塗り */
   readonly adds: readonly EdgePair[];
-  /** 切る線（なければ null） */
-  readonly remove: EdgePair | null;
+  /** 切る線（なければ空） */
+  readonly removes: readonly EdgePair[];
 }
 
 export interface BotOptions {
@@ -109,6 +109,7 @@ function plannedRoute(map: RouteMap, start: Point, heading: Dir, rng: () => numb
  * ボットの手番の判断。
  * - 宛先への最短の道筋を選び、その1歩目の方向に矢印を向ける。
  * - 道筋のうち、まだ線がない場所に手前から順に線をつなぐ（つなげる本数 = 1 + ためた数）。
+ *   本数が余ったら、道筋の手前の重ね塗りしていない線を重ね塗りして、切られても残るようにする。
  * - 1歩目に線があって急がなくてよいときは、saving の確率で何もせずパスし、つなぐ回数をためる。
  * - aggression の確率で、他人が次に通りそうな線を切って邪魔をする。矢印は秘密なので、
  *   相手の道筋は盤面から推測する。このラウンドで手番を終えた相手（直せない）と、宛先に近い相手を優先する。
@@ -131,12 +132,15 @@ export function decideBotMove(state: GameState, player: PlayerId, options: BotOp
 
   // 次の1歩はもう進めるので、今回は何もせずためておく
   const canSave = (state.savedAdds[player] ?? 0) < state.config.maxSavedAdds;
-  if (first && edges.has(first[0], first[1]) && canSave && rng() < saving) return { aim, adds: [], remove: null };
+  if (first && edges.has(first[0], first[1]) && canSave && rng() < saving) return { aim, adds: [], removes: [] };
 
-  const adds = missing.slice(0, addLimit(state, player));
+  const limit = addLimit(state, player);
+  const thin = new Set(state.edges.filter((e) => layersOf(e) === 1).map((e) => edgeKey(e.a, e.b)));
+  const reinforce = route.filter(([a, b]) => thin.has(edgeKey(a, b)));
+  const adds = [...missing, ...reinforce].slice(0, limit);
   const own = new Set(route.map(([a, b]) => edgeKey(a, b)));
-  const remove = rng() < aggression ? pickSabotage(state, edges, player, own, rng) : null;
-  return { aim, adds, remove };
+  const sabotage = rng() < aggression ? pickSabotage(state, edges, player, own, rng) : null;
+  return { aim, adds, removes: sabotage ? [sabotage] : [] };
 }
 
 /** 他人が次に通りそうな線のうち、切ると一番効きそうなもの */

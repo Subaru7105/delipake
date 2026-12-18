@@ -64,7 +64,7 @@ describe('WebSocket サーバー', () => {
     // 開始直後は交代の待機。手番の人が「すぐ始める」で切り上げてから操作する
     expect(started.room.handoverRemainingMs).toBeGreaterThan(0);
     a.send({ t: 'ready' });
-    a.send({ t: 'action', action: { type: 'edit', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]], remove: null } });
+    a.send({ t: 'action', action: { type: 'edit', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]], removes: [] } });
     a.send({ t: 'action', action: { type: 'pass' } });
     const updated = await b.waitFor(
       (m): m is Extract<ServerMessage, { t: 'room' }> => m.t === 'room' && (m.room.game?.turnIndex ?? 0) === 1,

@@ -44,7 +44,7 @@ export function Coach({ game, me, canEdit }: { game: GameState; me: PlayerId | n
   };
 
   const adds = game.phase === 'edit' ? game.turnEdits.adds.length : 0;
-  const removing = game.phase === 'edit' && game.turnEdits.remove !== null;
+  const removing = game.phase === 'edit' && game.turnEdits.removes.length > 0;
   const aim = me ? game.plans[me] : undefined;
 
   // 向きの案内は、案内に入った時点の向きから変えたら進める（先に記録してから下で比べる）

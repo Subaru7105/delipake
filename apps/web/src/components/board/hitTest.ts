@@ -64,22 +64,24 @@ export interface Bubble {
 
 /**
  * 選んだ線の横に出す吹き出し。指や線を隠さないよう、横線なら上、縦線なら右に出す（盤面の端では反対側）。
- * 文言は線の状態で変える：普通の線は「切る」、切る予定の線は「切るのをやめる」、この手番でつないだ線は「つなぐのをやめる」。
+ * 文言は線の状態で変える：普通の線は「切る」、切る予定の線は「切るのをやめる」、
+ * この手番でつないだ線は「つなぐのをやめる」、重ね塗りする線は「重ね塗りをやめる」。
  */
 export function bubbleFor(
   game: GameState,
   slot: Slot,
   draftAdds: readonly (readonly [Point, Point])[],
-  draftRemove: readonly [Point, Point] | null,
+  draftRemoves: readonly (readonly [Point, Point])[],
 ): Bubble {
-  const removing = asSlot(draftRemove);
+  const removing = draftRemoves.some((p) => sameSlot(asSlot(p)!, slot));
   const adding = draftAdds.some((p) => sameSlot(asSlot(p)!, slot));
+  const painted = adding && game.edges.some((e) => sameSlot(normalizeSlot(e.a, e.b), slot));
   const horizontal = slot.a.y === slot.b.y;
   const side = horizontal ? (slot.a.y === 0 ? 'down' : 'up') : slot.a.x === game.config.width - 1 ? 'left' : 'right';
   const x = (toPx(slot.a.x) + toPx(slot.b.x)) / 2;
   const y = (toPx(slot.a.y) + toPx(slot.b.y)) / 2;
-  if (removing && sameSlot(removing, slot)) return { label: '切るのをやめる', side, tone: 'undo', x, y };
-  if (adding) return { label: 'つなぐのをやめる', side, tone: 'undo', x, y };
+  if (removing) return { label: '切るのをやめる', side, tone: 'undo', x, y };
+  if (adding) return { label: painted ? '重ね塗りをやめる' : 'つなぐのをやめる', side, tone: 'undo', x, y };
   return { label: '✂ 切る', side, tone: 'cut', x, y };
 }
 

@@ -1,4 +1,4 @@
-import { edgeKey, nodeKey, type GameState, type PlayerId, type Point } from '@delipake/core';
+import { edgeKey, layersOf, nodeKey, type GameState, type PlayerId, type Point } from '@delipake/core';
 import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
@@ -14,7 +14,7 @@ import {
   type Drag,
   type Gesture,
 } from './board/hitTest';
-import { Badge, DraftMark, DragLine } from './board/parts';
+import { Badge, DraftMark, DragLine, LayerCount } from './board/parts';
 
 export type { Drag } from './board/hitTest';
 
@@ -52,8 +52,9 @@ export const Board = memo(function Board(props: Props) {
   const { game, packets, previews, activePlayer, interactive, onDraw, onCut } = props;
   const { width, height } = boardSize(game.config);
   const slots = allSlots(game.config);
-  const { adds: draftAdds, remove: draftRemove } = game.phase === 'edit' ? game.turnEdits : NO_DRAFT;
-  const removeKey = draftRemove ? edgeKey(draftRemove[0], draftRemove[1]) : null;
+  const { adds: draftAdds, removes: draftRemoves } = game.phase === 'edit' ? game.turnEdits : NO_DRAFT;
+  const removeKeys = new Set(draftRemoves.map(([a, b]) => edgeKey(a, b)));
+  const existingKeys = new Set(game.edges.map((e) => edgeKey(e.a, e.b)));
   const draftColor = playerStyle(activePlayer).color;
 
   const svgRef = useRef<SVGSVGElement>(null);
@@ -74,7 +75,7 @@ export const Board = memo(function Board(props: Props) {
     }
   }, [interactive]);
   // 下書きが変わったら（切った・つないだ・↶↷）選択を解く
-  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${removeKey ?? ''}`;
+  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${[...removeKeys].join(',')}`;
   // オンラインでは受信のたびに配列が作り直されるので、中身で比べる
   const edgesKey = game.edges.map((e) => edgeKey(e.a, e.b)).join(';');
   useEffect(() => setSelected(null), [draftKey, edgesKey]);
@@ -128,7 +129,7 @@ export const Board = memo(function Board(props: Props) {
   // 図解では操作の代わりに demo の内容を表示する
   const shownSelected = interactive ? selected : (props.demo?.selected ?? null);
   const shownDrag = drag ?? props.demo?.drag ?? null;
-  const bubble = shownSelected ? bubbleFor(game, shownSelected, draftAdds, draftRemove) : null;
+  const bubble = shownSelected ? bubbleFor(game, shownSelected, draftAdds, draftRemoves) : null;
 
   const stacks = new Map<string, PacketView[]>();
   for (const p of packets) {
@@ -182,18 +183,26 @@ export const Board = memo(function Board(props: Props) {
           const key = edgeKey(e.a, e.b);
           const owned = e.owner !== null;
           const color = owned ? playerStyle(e.owner).color : INITIAL_EDGE_COLOR;
-          const removing = key === removeKey;
+          const layers = layersOf(e);
+          // 重ね塗りした線は切っても1回分残るので、消える表示にはしない
+          const removing = removeKeys.has(key) && layers === 1;
+          const xy = { x1: toPx(e.a.x), y1: toPx(e.a.y), x2: toPx(e.b.x), y2: toPx(e.b.y) };
           return (
-            <line
-              key={key}
-              className={removing ? 'edge-removing' : undefined}
-              x1={toPx(e.a.x)} y1={toPx(e.a.y)} x2={toPx(e.b.x)} y2={toPx(e.b.y)}
-              stroke={color}
-              strokeWidth={owned ? 9 : 7}
-              opacity={removing ? 0.25 : 1}
-              strokeDasharray={removing ? '10 8' : undefined}
-              filter={owned && !removing ? 'url(#glow)' : undefined}
-            />
+            <g key={key}>
+              {/* 重ね塗り：重なりの数だけ太い縁取りを付ける */}
+              {layers > 1 && (
+                <line {...xy} className="edge-layers" stroke={color} strokeWidth={9 + 8 * (layers - 1)} opacity={0.3} />
+              )}
+              <line
+                {...xy}
+                className={removing ? 'edge-removing' : undefined}
+                stroke={color}
+                strokeWidth={owned ? 9 : 7}
+                opacity={removing ? 0.25 : 1}
+                strokeDasharray={removing ? '10 8' : undefined}
+                filter={owned && !removing ? 'url(#glow)' : undefined}
+              />
+            </g>
           );
         })}
         {/* この手番でつなぐ線（下書き）。手番終了で確定する */}
@@ -212,15 +221,17 @@ export const Board = memo(function Board(props: Props) {
       {/* 線の所有者記号（色に頼らない識別） */}
       <g>
         {game.edges
-          .filter((e) => e.owner !== null && edgeKey(e.a, e.b) !== removeKey)
+          .filter((e) => (e.owner !== null || layersOf(e) > 1) && !removeKeys.has(edgeKey(e.a, e.b)))
           .map((e) => {
             const cx = (toPx(e.a.x) + toPx(e.b.x)) / 2;
             const cy = (toPx(e.a.y) + toPx(e.b.y)) / 2;
-            const st = playerStyle(e.owner);
+            const color = e.owner !== null ? playerStyle(e.owner).color : INITIAL_EDGE_COLOR;
+            const layers = layersOf(e);
             return (
               <g key={edgeKey(e.a, e.b)} transform={`translate(${cx} ${cy})`}>
-                <circle r={11} fill="#0b0f1a" stroke={st.color} strokeWidth={2} />
-                <text className="edge-symbol" fill={st.color}>{st.symbol}</text>
+                <circle r={11} fill="#0b0f1a" stroke={color} strokeWidth={2} />
+                <text className="edge-symbol" fill={color}>{e.owner !== null ? playerStyle(e.owner).symbol : ''}</text>
+                {layers > 1 && <LayerCount count={layers} color={color} />}
               </g>
             );
           })}
@@ -235,11 +246,18 @@ export const Board = memo(function Board(props: Props) {
         />
       )}
 
-      {/* 下書きの印：つなぐ線は ＋、切る線は × */}
+      {/* 下書きの印：つなぐ線は ＋、重ね塗りは 重、切る線は × */}
       {draftAdds.map((p) => (
-        <DraftMark key={edgeKey(p[0], p[1])} pair={p} color={draftColor} text="+" />
+        <DraftMark
+          key={edgeKey(p[0], p[1])}
+          pair={p}
+          color={draftColor}
+          text={existingKeys.has(edgeKey(p[0], p[1])) ? '重' : '+'}
+        />
       ))}
-      {draftRemove && <DraftMark pair={draftRemove} color="#f87171" text="×" />}
+      {draftRemoves.map((p) => (
+        <DraftMark key={edgeKey(p[0], p[1])} pair={p} color="#f87171" text="×" />
+      ))}
 
       {/* ノード */}
       <g fill="#cbd5e1">
@@ -334,4 +352,4 @@ export const Board = memo(function Board(props: Props) {
   );
 });
 
-const NO_DRAFT = { adds: [], remove: null } as const;
+const NO_DRAFT = { adds: [], removes: [] } as const;

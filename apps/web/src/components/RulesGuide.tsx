@@ -74,7 +74,7 @@ function board(
 
 const withDraft = (game: GameState, adds: readonly EdgePair[], remove: EdgePair | null): GameState => ({
   ...game,
-  turnEdits: { adds, remove },
+  turnEdits: { adds, removes: remove ? [remove] : [] },
 });
 
 const ME: PlayerSetup = { id: 'P1', source: P(0, 1), heading: 'E', destination: P(3, 1) };
@@ -141,8 +141,37 @@ const DEMOS: readonly Demo[] = [
     },
   },
   {
+    title: '重ね塗り',
+    text: '線の上をなぞると重ね塗り（「つなぐ」を1回使う）。重ね塗りした線は、切られても1回分残ります。絶対に通りたい線を守ろう。',
+    scenes: () => {
+      const target = pair(P(1, 1), P(2, 1));
+      const g = board([ME], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)], [P(2, 1), P(3, 1)]]);
+      const pk = [packet('P1', P(0, 1), 'E')];
+      const layered = (layers: number): GameState => ({
+        ...g,
+        edges: g.edges.map((e) =>
+          edgeKey(e.a, e.b) === edgeKey(target[0], target[1])
+            ? { ...e, owner: 'P1', ...(layers > 1 ? { layers } : {}) }
+            : e,
+        ),
+      });
+      return [
+        { ms: 700, game: g, packets: pk, finger: { x: 1.35, y: 1.7, down: false }, reset: true },
+        { ms: 400, game: g, packets: pk, finger: { x: 1, y: 1, down: true } },
+        {
+          ms: 600, game: g, packets: pk, finger: { x: 2, y: 1, down: true },
+          drag: { from: P(1, 1), at: { x: toPx(2), y: toPx(1) }, to: P(2, 1) },
+        },
+        { ms: 1300, game: withDraft(g, [target], null), packets: pk, finger: { x: 2.3, y: 1.6, down: false }, note: '線の上をなぞると「重」' },
+        { ms: 1500, game: layered(2), packets: pk, note: '手番終了で ×2 に' },
+        { ms: 1300, game: withDraft(layered(2), [], target), packets: pk, note: '他の人に切られても…' },
+        { ms: 1900, game: layered(1), packets: pk, note: '1回分残る！' },
+      ];
+    },
+  },
+  {
     title: 'パスでためる',
-    text: `つなぐも切るもしないでパスすると、次の手番につなげる線が＋1（最大＋${DEFAULT_CONFIG.maxSavedAdds}）。線をつなぐと、ためた分は元に戻ります。`,
+    text: `つなぐも切るもしないでパスすると、次の手番につなげる線と切れる線がそれぞれ＋1（最大＋${DEFAULT_CONFIG.maxSavedAdds}）。使うと、ためた分は元に戻ります。`,
     scenes: () => {
       const g = board([ME], [[P(0, 1), P(1, 1)]]);
       const pk = [packet('P1', P(0, 1), 'E')];
@@ -150,7 +179,7 @@ const DEMOS: readonly Demo[] = [
       const second = pair(P(2, 1), P(3, 1));
       return [
         { ms: 1500, game: g, packets: pk, reset: true, note: '何もせず「パス」すると…' },
-        { ms: 1400, game: g, packets: pk, note: '次の手番は 2本 つなげる！' },
+        { ms: 1400, game: g, packets: pk, note: '次の手番は 2本 つなげて、2本 切れる！' },
         { ms: 350, game: g, packets: pk, finger: { x: 1, y: 1, down: true } },
         {
           ms: 450, game: g, packets: pk, finger: { x: 2, y: 1, down: true },
@@ -171,7 +200,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: '進む方向を選ぶ',
-    text: '盤面の下のスティックで、パケットが進む方向を選びます。点線が次に進む先（他の人には見えません）。',
+    text: '盤面の下のスティックで、パケットが進む方向を選びます。自分の手番でなくても選び直せます。点線が次に進む先（他の人には見えません）。',
     scenes: () => {
       const g = board([ME], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)], [P(1, 0), P(1, 1)]]);
       const at = P(1, 1);

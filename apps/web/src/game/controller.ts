@@ -13,7 +13,7 @@ export interface Handover {
   readonly skip: (() => void) | null;
 }
 
-/** 進行方向の矢印。手番中と、その直前の交代の待機中だけ操作できる。 */
+/** 進行方向の矢印。編集フェーズ中なら、自分の手番でなくても操作できる（配送を終えたら操作できない）。 */
 export interface AimControl {
   readonly player: PlayerId;
   /** 今の進行方向（このラウンドに選んだ方向、なければ前回の向き） */

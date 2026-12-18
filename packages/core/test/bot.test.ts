@@ -32,7 +32,7 @@ function playBotTurn(state: GameState, rng: () => number, aggression = 0.6): Gam
   const move = decideBotMove(state, player, { rng, aggression });
   expect(move).not.toBeNull();
   let s = ok(applyAction(state, { type: 'aim', player, dir: move!.aim }));
-  s = ok(applyAction(s, { type: 'edit', player, adds: move!.adds, remove: move!.remove }));
+  s = ok(applyAction(s, { type: 'edit', player, adds: move!.adds, removes: move!.removes }));
   return ok(applyAction(s, { type: 'pass', player }));
 }
 
@@ -47,7 +47,7 @@ describe('decideBotMove', () => {
     const move = decideBotMove(game, 'A', { rng: seeded(1), aggression: 0 })!;
     expect(move.aim).toBe('E');
     expect(move.adds).toEqual([[p(0, 0), p(1, 0)]]);
-    expect(move.remove).toBeNull();
+    expect(move.removes).toEqual([]);
   });
 
   it('1歩目に線があれば、その先のまだ線がない場所に先回りしてつなぐ', () => {
@@ -71,10 +71,22 @@ describe('decideBotMove', () => {
       ],
       initialEdges: [[p(0, 0), p(1, 0)]],
     });
-    expect(decideBotMove(game, 'A', { rng: seeded(1), aggression: 0, saving: 1 })).toEqual({ aim: 'E', adds: [], remove: null });
+    expect(decideBotMove(game, 'A', { rng: seeded(1), aggression: 0, saving: 1 })).toEqual({ aim: 'E', adds: [], removes: [] });
     const saved = { ...game, savedAdds: { A: 2 } };
     const move = decideBotMove(saved, 'A', { rng: seeded(1), aggression: 0, saving: 0 })!;
     expect(move.adds).toEqual([[p(1, 0), p(2, 0)], [p(2, 0), p(3, 0)], [p(3, 0), p(4, 0)]]);
+  });
+
+  it('つなぐ本数が余ったら、道筋の線を重ね塗りして守る', () => {
+    const game = createGame({
+      players: [
+        { id: 'A', source: p(0, 0), heading: 'E', destination: p(2, 0) },
+        { id: 'B', source: p(0, 3), heading: 'E', destination: p(3, 3) },
+      ],
+      initialEdges: [[p(0, 0), p(1, 0)]],
+    });
+    const move = decideBotMove({ ...game, savedAdds: { A: 1 } }, 'A', { rng: seeded(1), aggression: 0, saving: 0 })!;
+    expect(move.adds).toEqual([[p(1, 0), p(2, 0)], [p(0, 0), p(1, 0)]]);
   });
 
   it('他人の宛先は避けて回り道をする', () => {
@@ -101,7 +113,7 @@ describe('decideBotMove', () => {
     });
     const move = decideBotMove(game, 'A', { rng: seeded(1), aggression: 1, saving: 0 })!;
     expect(move.aim).toBe('S');
-    expect(move.remove).toEqual([p(3, 3), p(3, 2)]);
+    expect(move.removes).toEqual([[p(3, 3), p(3, 2)]]);
   });
 
   it('配送完了したプレイヤーには手を返さない', () => {

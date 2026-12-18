@@ -64,20 +64,22 @@ describe('bubbleFor（選んだ線の吹き出し）', () => {
   });
 
   it('横線は上、縦線は右に出す。盤面の端では反対側', () => {
-    expect(bubbleFor(game, horizontal, [], null).side).toBe('up');
-    expect(bubbleFor(game, vertical, [], null).side).toBe('right');
-    expect(bubbleFor(game, { a: pt(0, 0), b: pt(1, 0) }, [], null).side).toBe('down');
-    expect(bubbleFor(game, { a: pt(6, 0), b: pt(6, 1) }, [], null).side).toBe('left');
+    expect(bubbleFor(game, horizontal, [], []).side).toBe('up');
+    expect(bubbleFor(game, vertical, [], []).side).toBe('right');
+    expect(bubbleFor(game, { a: pt(0, 0), b: pt(1, 0) }, [], []).side).toBe('down');
+    expect(bubbleFor(game, { a: pt(6, 0), b: pt(6, 1) }, [], []).side).toBe('left');
   });
 
   it('線の状態で文言を変える', () => {
-    expect(bubbleFor(game, vertical, [], null)).toMatchObject({ label: '✂ 切る', tone: 'cut' });
-    expect(bubbleFor(game, vertical, [], [pt(3, 1), pt(3, 0)])).toMatchObject({ label: '切るのをやめる', tone: 'undo' });
-    expect(bubbleFor(game, horizontal, [[pt(0, 3), pt(1, 3)]], null)).toMatchObject({ label: 'つなぐのをやめる' });
+    expect(bubbleFor(game, vertical, [], [])).toMatchObject({ label: '✂ 切る', tone: 'cut' });
+    expect(bubbleFor(game, vertical, [], [[pt(3, 1), pt(3, 0)]])).toMatchObject({ label: '切るのをやめる', tone: 'undo' });
+    const empty = { a: pt(0, 0), b: pt(1, 0) };
+    expect(bubbleFor(game, empty, [[pt(0, 0), pt(1, 0)]], [])).toMatchObject({ label: 'つなぐのをやめる' });
+    expect(bubbleFor(game, vertical, [[pt(3, 0), pt(3, 1)]], [])).toMatchObject({ label: '重ね塗りをやめる' });
   });
 
   it('吹き出しの位置は線の中央', () => {
-    const b = bubbleFor(game, vertical, [], null);
+    const b = bubbleFor(game, vertical, [], []);
     expect([b.x, b.y]).toEqual([toPx(3), (toPx(0) + toPx(1)) / 2]);
   });
 });

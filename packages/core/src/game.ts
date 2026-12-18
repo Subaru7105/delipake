@@ -16,7 +16,7 @@ import type {
   TurnEdits,
 } from './types.js';
 
-const NO_EDITS: TurnEdits = { adds: [], remove: null };
+const NO_EDITS: TurnEdits = { adds: [], removes: [] };
 
 export const DEFAULT_CONFIG: GameConfig = {
   width: 7,
@@ -24,6 +24,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   stepsPerExecution: 1,
   maxRounds: 20,
   maxSavedAdds: 2,
+  maxSavedCuts: 2,
 };
 
 export interface PlayerSetup {
@@ -90,6 +91,7 @@ export function createGame(setup: GameSetup): GameState {
     turnEdits: NO_EDITS,
     deliveries: [],
     savedAdds: {},
+    savedCuts: {},
     plans: {},
     ranking: null,
   };
@@ -114,30 +116,31 @@ export function currentPlayer(state: GameState): PlayerId | null {
 /** 編集フェーズの1手を適用する。元の state は変更しない。 */
 export function applyAction(state: GameState, action: EditAction): ActionResult {
   if (state.phase !== 'edit') return { ok: false, error: 'not_edit_phase' };
-  if (currentPlayer(state) !== action.player) return { ok: false, error: 'not_your_turn' };
 
+  // 矢印は手番に関係なく、まだ配送を終えていない人ならいつでも選べる
   if (action.type === 'aim') {
     if (!DIRS.includes(action.dir)) return { ok: false, error: 'bad_direction' };
+    const packet = state.packets.find((p) => p.player === action.player);
+    if (!packet || packet.status === 'delivered') return { ok: false, error: 'no_packet' };
     return { ok: true, state: { ...state, plans: { ...state.plans, [action.player]: action.dir } } };
   }
 
+  if (currentPlayer(state) !== action.player) return { ok: false, error: 'not_your_turn' };
   if (action.type === 'pass') return { ok: true, state: endTurn(state, action.player) };
 
   if (action.adds.length > addLimit(state, action.player)) return { ok: false, error: 'too_many_adds' };
+  if (action.removes.length > cutLimit(state, action.player)) return { ok: false, error: 'too_many_removes' };
   const edges = new EdgeIndex(state.edges);
-  for (const pair of action.remove ? [...action.adds, action.remove] : action.adds) {
-    const [a, b] = pair;
+  for (const [a, b] of [...action.adds, ...action.removes]) {
     if (!inBounds(state.config, a) || !inBounds(state.config, b)) return { ok: false, error: 'out_of_bounds' };
     if (!isAdjacent(a, b)) return { ok: false, error: 'not_adjacent' };
   }
-  if (action.adds.some(([a, b]) => edges.has(a, b))) return { ok: false, error: 'edge_exists' };
-  if (action.remove && !edges.has(action.remove[0], action.remove[1])) return { ok: false, error: 'edge_not_found' };
-  // 同じ場所を2回は選べない（切る線は既存、つなぐ線は空きなので、つなぐ線と切る線が重なることは通常ない）
-  const keys = new Set(action.adds.map(pairKey));
-  if (keys.size < action.adds.length || (action.remove && keys.has(pairKey(action.remove)))) {
-    return { ok: false, error: 'same_edge_twice' };
-  }
-  return { ok: true, state: { ...state, turnEdits: { adds: action.adds, remove: action.remove } } };
+  // すでに線がある場所につなぐのは重ね塗り（許可）。切るのは線がある場所だけ
+  if (action.removes.some(([a, b]) => !edges.has(a, b))) return { ok: false, error: 'edge_not_found' };
+  // 1つの手番で同じ場所は1回しか選べない（重ね塗りを2回、切るのを2回、つなぐのと切るのを両方、はできない）
+  const keys = new Set([...action.adds, ...action.removes].map(pairKey));
+  if (keys.size < action.adds.length + action.removes.length) return { ok: false, error: 'same_edge_twice' };
+  return { ok: true, state: { ...state, turnEdits: { adds: action.adds, removes: action.removes } } };
 }
 
 /** このプレイヤーが今の手番でつなげる本数（1 + パスでためた数） */
@@ -145,42 +148,84 @@ export function addLimit(state: GameState, player: PlayerId): number {
   return 1 + (state.savedAdds[player] ?? 0);
 }
 
+/** このプレイヤーが今の手番で切れる本数（1 + パスでためた数） */
+export function cutLimit(state: GameState, player: PlayerId): number {
+  return 1 + (state.savedCuts[player] ?? 0);
+}
+
+/** 線の重なりの数（重ね塗りしていなければ 1） */
+export const layersOf = (edge: Edge): number => edge.layers ?? 1;
+
 const pairKey = (pair: EdgePair): string => edgeKey(pair[0], pair[1]);
 
-/** 下書きを盤面に反映した線の一覧。つないだ線の所有者は player になる。 */
+/**
+ * 下書きを盤面に反映した線の一覧。
+ * - 切る：重なりが1つ減る（古いほうから消える）。0 になれば線がなくなる。
+ * - つなぐ：空いていれば新しい線、線があれば重ね塗り（重なり +1、持ち主は player）。
+ */
 export function edgesWithTurnEdits(state: GameState, player: PlayerId | null = currentPlayer(state)): readonly Edge[] {
-  const { adds, remove } = state.turnEdits;
-  if (adds.length === 0 && !remove) return state.edges;
-  let edges = state.edges;
-  if (remove) {
-    const key = pairKey(remove);
-    edges = edges.filter((e) => edgeKey(e.a, e.b) !== key);
+  const { adds, removes } = state.turnEdits;
+  if (adds.length === 0 && removes.length === 0) return state.edges;
+  const cut = new Set(removes.map(pairKey));
+  const painted = new Set(adds.map(pairKey));
+  const edges: Edge[] = [];
+  for (const e of state.edges) {
+    const key = edgeKey(e.a, e.b);
+    if (painted.has(key)) {
+      painted.delete(key);
+      edges.push({ ...e, owner: player, layers: layersOf(e) + 1 });
+    } else if (cut.has(key)) {
+      const layers = layersOf(e) - 1;
+      if (layers > 0) edges.push(layers === 1 ? withoutLayers(e) : { ...e, layers });
+    } else {
+      edges.push(e);
+    }
   }
-  if (adds.length > 0) edges = [...edges, ...adds.map(([a, b]) => ({ a, b, owner: player }))];
+  for (const [a, b] of adds) {
+    if (painted.has(pairKey([a, b]))) edges.push({ a, b, owner: player });
+  }
   return edges;
+}
+
+/** 重なりが1に戻った線（layers を省いた形にそろえる） */
+function withoutLayers(e: Edge): Edge {
+  return { a: e.a, b: e.b, owner: e.owner };
 }
 
 /** 下書きを反映した盤面（進路予告用）。手番は進めない。 */
 export function withTurnEdits(state: GameState): GameState {
-  const { adds, remove } = state.turnEdits;
-  if (adds.length === 0 && !remove) return state;
+  const { adds, removes } = state.turnEdits;
+  if (adds.length === 0 && removes.length === 0) return state;
   return { ...state, edges: edgesWithTurnEdits(state), turnEdits: NO_EDITS };
 }
 
 /**
  * 手番を終える：下書きを盤面へ反映し、次の人の番にする。
- * 何もしなかった（完全なパス）ならつなぐ回数を1つためる。つないだらためた分は0に戻る。
+ * 何もしなかった（完全なパス）なら、つなぐ回数と切る回数をそれぞれ1つためる。
+ * つないだらつなぐ回数の、切ったら切る回数のためた分が0に戻る。
  */
 function endTurn(state: GameState, player: PlayerId): GameState {
   const edges = edgesWithTurnEdits(state, player);
   const turnIndex = state.turnIndex + 1;
   const phase = turnIndex >= state.turnOrder.length ? 'execute' : 'edit';
-  const { adds, remove } = state.turnEdits;
-  const saved = state.savedAdds[player] ?? 0;
-  const nextSaved =
-    adds.length > 0 ? 0 : !remove ? Math.min(state.config.maxSavedAdds, saved + 1) : saved;
-  const savedAdds = nextSaved === saved ? state.savedAdds : { ...state.savedAdds, [player]: nextSaved };
-  return { ...state, edges, turnIndex, phase, turnEdits: NO_EDITS, savedAdds };
+  const { adds, removes } = state.turnEdits;
+  const idle = adds.length === 0 && removes.length === 0;
+  const savedAdds = bump(state.savedAdds, player, adds.length > 0, idle, state.config.maxSavedAdds);
+  const savedCuts = bump(state.savedCuts, player, removes.length > 0, idle, state.config.maxSavedCuts);
+  return { ...state, edges, turnIndex, phase, turnEdits: NO_EDITS, savedAdds, savedCuts };
+}
+
+/** ためた回数の更新：使ったら0、何もしなかったら +1（上限 max）、それ以外はそのまま */
+function bump(
+  saved: Readonly<Record<PlayerId, number>>,
+  player: PlayerId,
+  used: boolean,
+  idle: boolean,
+  max: number,
+): Readonly<Record<PlayerId, number>> {
+  const cur = saved[player] ?? 0;
+  const next = used ? 0 : idle ? Math.min(max, cur + 1) : cur;
+  return next === cur ? saved : { ...saved, [player]: next };
 }
 
 export interface ExecutionResult {

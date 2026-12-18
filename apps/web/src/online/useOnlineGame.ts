@@ -13,7 +13,7 @@ const toClientAction = (a: EditAction): ClientEditAction =>
     ? { type: 'pass' }
     : a.type === 'aim'
       ? { type: 'aim', dir: a.dir }
-      : { type: 'edit', adds: a.adds, remove: a.remove };
+      : { type: 'edit', adds: a.adds, removes: a.removes };
 
 /** サーバーから受け取ったルーム状態をゲーム画面用のコントローラーに変換する */
 export function useOnlineGame(conn: Connection): GameController | null {
@@ -45,10 +45,11 @@ export function useOnlineGame(conn: Connection): GameController | null {
   const deadline = view?.turnRemainingMs != null ? receivedAt + view.turnRemainingMs : null;
   const remainingMs = useCountdown(deadline);
 
-  // 矢印は自分の手番（と直前の待機）だけ選べる。予告は自分の分だけ
-  const myTurn = active !== null && active === me;
-  const previews = usePreviews(game, draft.tentative, exec !== null, myTurn ? me : null);
+  // 矢印は、配送を終えるまで自分の手番でなくても選べる。予告は自分の分だけ
+  const previews = usePreviews(game, draft.tentative, exec !== null, me);
   const myPacket = game && me ? game.packets.find((p) => p.player === me) : undefined;
+  const canAim =
+    game?.phase === 'edit' && !exec && conn.status === 'open' && !!myPacket && myPacket.status !== 'delivered';
   const setAim = useCallback((dir: Dir) => send({ t: 'action', action: { type: 'aim', dir } }), [send]);
   const packets = useMemo(
     () => (!game ? [] : exec ? packetsDuringExecution(exec.base, exec.frames, played) : game.packets),
@@ -86,7 +87,7 @@ export function useOnlineGame(conn: Connection): GameController | null {
     turnMs: view.turnMs,
     message: draft.notice ?? conn.error,
     aim:
-      myTurn && me && myPacket && conn.status === 'open'
+      canAim && me && myPacket
         ? { player: me, dir: game.plans[me] ?? myPacket.heading, set: setAim }
         : null,
     draw: draft.draw,

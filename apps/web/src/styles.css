@@ -237,6 +237,7 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .server-symbol { font-size: 30px; }
 .selection-symbol { font-size: 26px; font-weight: 700; }
 .badge-text { font-size: 16px; font-weight: 800; }
+.layer-count { font-size: 14px; font-weight: 800; fill: #0b0f1a; }
 
 .banner {
   position: absolute; left: 50%; top: 12px; transform: translateX(-50%);

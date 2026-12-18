@@ -14,7 +14,7 @@ import { cutEdit, drawEdit, EMPTY_EDITS, sameEdits } from './draft';
 import { previewsFor } from './view';
 
 /**
- * 手番中の編集の下書き（つなぐのは 1 + パスでためた数、切るのは1本）と、元に戻す／やり直しの履歴。
+ * 手番中の編集の下書き（つなぐのも切るのも 1 + パスでためた数）と、元に戻す／やり直しの履歴。
  * 下書きはゲーム状態（turnEdits）にあり、変えるたびに submit で丸ごと送る。手番終了で盤面に反映される。
  * 履歴はこの端末だけが持ち、手番が変わると消える。
  */
@@ -39,7 +39,7 @@ export function useTurnDraft(
   const send = useCallback(
     (next: TurnEdits): boolean => {
       if (!game || !active || !canEdit) return false;
-      const action: EditAction = { type: 'edit', player: active, adds: next.adds, remove: next.remove };
+      const action: EditAction = { type: 'edit', player: active, adds: next.adds, removes: next.removes };
       const check = applyAction(game, action);
       if (!check.ok) {
         setNotice(ACTION_ERROR_TEXT[check.error]);
@@ -73,7 +73,12 @@ export function useTurnDraft(
   );
 
   /** 選んだ線の吹き出しを押した（切る予定にする／取りやめる。決まりは cutEdit） */
-  const cut = useCallback((slot: Slot) => change(cutEdit(current, slot)), [current, change]);
+  const cut = useCallback(
+    (slot: Slot) => {
+      if (game && active) change(cutEdit(game, active, current, slot));
+    },
+    [game, active, current, change],
+  );
 
   const undo = useCallback(() => {
     const prev = history.past.at(-1);

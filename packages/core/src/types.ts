@@ -9,11 +9,18 @@ export interface Point {
   readonly y: number;
 }
 
-/** 隣接2ノード間の通信経路。owner が null なら初期線。 */
+/**
+ * 隣接2ノード間の通信経路。owner が null なら初期線。
+ * すでにある線の上につなぐと重ね塗りになり、重なり（layers）が1つ増えて、線はつないだ人のものになる。
+ * 切ると重なりが1つ減り（古いほうから消える）、0 になると線がなくなる。
+ */
 export interface Edge {
   readonly a: Point;
   readonly b: Point;
+  /** いちばん新しく塗った人（重ね塗りされていなければ、つないだ人） */
   readonly owner: PlayerId | null;
+  /** 重なりの数。省略時は 1 */
+  readonly layers?: number;
 }
 
 export type ServerKind = 'source' | 'destination';
@@ -44,6 +51,8 @@ export interface GameConfig {
   readonly maxRounds: number;
   /** パスでためられる「つなぐ」の追加回数の上限（1手番につなげるのは最大 1 + この値） */
   readonly maxSavedAdds: number;
+  /** パスでためられる「切る」の追加回数の上限（1手番に切れるのは最大 1 + この値） */
+  readonly maxSavedCuts: number;
 }
 
 export type Phase = 'edit' | 'execute' | 'finished';
@@ -69,7 +78,7 @@ export interface GameState {
   readonly turnOrder: readonly PlayerId[];
   readonly turnIndex: number;
   /**
-   * 今の手番の編集の下書き（つなぐのは 1 + ためた数 まで、切るのは1本まで）。手番が終わったとき（手番終了・パス・時間切れ）に
+   * 今の手番の編集の下書き（つなぐのも切るのも、それぞれ 1 + ためた数 まで）。手番が終わったとき（手番終了・パス・時間切れ）に
    * 盤面へ反映され、空に戻る。下書きは何度でも書き換えられる（元に戻す／やり直しも下書きの書き換え）。
    */
   readonly turnEdits: TurnEdits;
@@ -81,7 +90,13 @@ export interface GameState {
    */
   readonly savedAdds: Readonly<Record<PlayerId, number>>;
   /**
-   * このラウンドに各プレイヤーが矢印で選んだ進行方向。
+   * パスでためた「切る」の追加回数（全員に公開）。
+   * つなぐも切るもしないで手番を終えると +1（上限 config.maxSavedCuts）。
+   * 線を1本でも切ると 0 に戻る。つなぐだけの手番では変わらない。
+   */
+  readonly savedCuts: Readonly<Record<PlayerId, number>>;
+  /**
+   * このラウンドに各プレイヤーが矢印で選んだ進行方向。自分の手番でなくても、編集フェーズ中ならいつでも選べる。
    * 他のプレイヤーには秘密（オンラインではサーバーが本人以外の分を隠して配信する）。
    * 選んでいないプレイヤーは前回の向き（packet.heading）のまま進む。実行後に空になる。
    */
@@ -93,11 +108,12 @@ export interface GameState {
 /** 隣り合う2点を結ぶ線の位置 */
 export type EdgePair = readonly [Point, Point];
 
-/** 手番中の編集の下書き。adds が空で remove が null なら何もしていない。 */
+/** 手番中の編集の下書き。adds も removes も空なら何もしていない。 */
 export interface TurnEdits {
-  /** つなぐ線（通常1本まで。パスでためた分だけ増える） */
+  /** つなぐ線（通常1本まで。パスでためた分だけ増える）。すでに線がある場所なら重ね塗り */
   readonly adds: readonly EdgePair[];
-  readonly remove: EdgePair | null;
+  /** 切る線（通常1本まで。パスでためた分だけ増える）。重ね塗りされた線は重なりが1つ減る */
+  readonly removes: readonly EdgePair[];
 }
 
 export type EditAction =
@@ -106,11 +122,11 @@ export type EditAction =
       readonly type: 'edit';
       readonly player: PlayerId;
       readonly adds: readonly EdgePair[];
-      readonly remove: EdgePair | null;
+      readonly removes: readonly EdgePair[];
     }
   /** 手番を終える。下書きがあれば盤面へ反映する（何もなければパス）。 */
   | { readonly type: 'pass'; readonly player: PlayerId }
-  /** 進行方向の矢印を選ぶ。手番を消費しない（何度でも選び直せる）。 */
+  /** 進行方向の矢印を選ぶ。手番を消費しない（自分の手番でなくても、何度でも選び直せる）。 */
   | { readonly type: 'aim'; readonly player: PlayerId; readonly dir: Dir };
 
 export type ActionError =
@@ -118,13 +134,16 @@ export type ActionError =
   | 'not_your_turn'
   | 'out_of_bounds'
   | 'not_adjacent'
-  | 'edge_exists'
   | 'edge_not_found'
+  /** 配送を終えた（または参加していない）プレイヤーは矢印を選べない */
+  | 'no_packet'
   | 'bad_direction'
   /** 同じ場所を2回選んだ（つなぐ線どうし、つなぐ線と切る線） */
   | 'same_edge_twice'
   /** つなげる本数（1 + ためた数）を超えた */
-  | 'too_many_adds';
+  | 'too_many_adds'
+  /** 切れる本数（1 + ためた数）を超えた */
+  | 'too_many_removes';
 
 export type ActionResult =
   | { readonly ok: true; readonly state: GameState }

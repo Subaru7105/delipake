@@ -35,10 +35,13 @@ describe('drawEdit（なぞってつなぐ）', () => {
     expect(drawn(saved, two, empty3).adds).toEqual([[empty1.a, empty1.b], [empty3.a, empty3.b]]);
   });
 
-  it('すでに線がある場所は理由を返す', () => {
-    const r = drawEdit(game, 'P1', EMPTY_EDITS, existing);
-    expect(r).toMatchObject({ ok: false });
-    expect(!r.ok && r.notice).toContain('すでに線があります');
+  it('すでに線がある場所は重ね塗りの予定になる', () => {
+    expect(drawn(game, EMPTY_EDITS, existing).adds).toEqual([[existing.a, existing.b]]);
+  });
+
+  it('切る予定の線は重ね塗りできず、理由を返す', () => {
+    const r = drawEdit(game, 'P1', cutEdit(game, 'P1', EMPTY_EDITS, existing), existing);
+    expect(!r.ok && r.notice).toContain('切る予定です');
   });
 
   it('もうつなぐ予定の場所は理由を返す', () => {
@@ -49,34 +52,44 @@ describe('drawEdit（なぞってつなぐ）', () => {
 });
 
 describe('cutEdit（選んだ線の吹き出し）', () => {
+  const cut = (g: GameState, current: TurnEdits, s: Slot) => cutEdit(g, 'P1', current, s);
+  const other = slot(3, 1, 3, 2);
+
   it('普通の線は切る予定にする', () => {
-    expect(cutEdit(EMPTY_EDITS, existing).remove).toEqual([existing.a, existing.b]);
+    expect(cut(game, EMPTY_EDITS, existing).removes).toEqual([[existing.a, existing.b]]);
   });
 
   it('切る予定の線をもう一度選ぶと取りやめる', () => {
-    expect(cutEdit(cutEdit(EMPTY_EDITS, existing), existing)).toEqual(EMPTY_EDITS);
+    expect(cut(game, cut(game, EMPTY_EDITS, existing), existing)).toEqual(EMPTY_EDITS);
   });
 
-  it('切るのは1本まで：別の線を選ぶと入れ替わる', () => {
-    const other = slot(3, 1, 3, 2);
-    expect(cutEdit(cutEdit(EMPTY_EDITS, existing), other).remove).toEqual([other.a, other.b]);
+  it('切れる本数を超えると、最後の1本と入れ替わる', () => {
+    expect(cut(game, cut(game, EMPTY_EDITS, existing), other).removes).toEqual([[other.a, other.b]]);
+  });
+
+  it('パスでためていると、その分だけ多く切れる', () => {
+    const saved: GameState = { ...game, savedCuts: { P1: 1 } };
+    expect(cut(saved, cut(saved, EMPTY_EDITS, existing), other).removes).toEqual([
+      [existing.a, existing.b],
+      [other.a, other.b],
+    ]);
   });
 
   it('この手番でつなぐ予定の線は、つなぐのを取りやめる', () => {
     const once = drawn(game, EMPTY_EDITS, empty1);
-    expect(cutEdit(once, empty1)).toEqual(EMPTY_EDITS);
+    expect(cut(game, once, empty1)).toEqual(EMPTY_EDITS);
   });
 });
 
 describe('sameEdits / usedAny', () => {
   it('同じ下書きかを比べる', () => {
     const once = drawn(game, EMPTY_EDITS, empty1);
-    expect(sameEdits(once, { adds: [[empty1.a, empty1.b]], remove: null })).toBe(true);
+    expect(sameEdits(once, { adds: [[empty1.a, empty1.b]], removes: [] })).toBe(true);
     expect(sameEdits(once, EMPTY_EDITS)).toBe(false);
   });
 
   it('つなぐか切るかを1つでも下書きしていれば true', () => {
     expect(usedAny(game)).toBe(false);
-    expect(usedAny({ ...game, turnEdits: cutEdit(EMPTY_EDITS, existing) })).toBe(true);
+    expect(usedAny({ ...game, turnEdits: cutEdit(game, 'P1', EMPTY_EDITS, existing) })).toBe(true);
   });
 });

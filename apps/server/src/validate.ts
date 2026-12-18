@@ -42,27 +42,30 @@ function parseAction(v: unknown): ClientEditAction | null {
   if (v.type === 'pass') return { type: 'pass' };
   if (v.type === 'aim') return DIRS.includes(v.dir as Dir) ? { type: 'aim', dir: v.dir as Dir } : null;
   if (v.type !== 'edit') return null;
-  // つなぐ線は配列（本数の上限は core が検証する。ここでは極端に長いものだけ弾く）
-  if (!Array.isArray(v.adds) || v.adds.length > MAX_ADDS) return null;
-  const adds: EdgePair[] = [];
-  for (const raw of v.adds) {
-    const pair = parsePair(raw);
-    if (!pair) return null;
-    adds.push(pair);
-  }
-  const remove = parsePair(v.remove);
-  return remove !== undefined ? { type: 'edit', adds, remove } : null;
+  // つなぐ線・切る線は配列（本数の上限は core が検証する。ここでは極端に長いものだけ弾く）
+  const adds = parsePairs(v.adds);
+  const removes = parsePairs(v.removes);
+  return adds && removes ? { type: 'edit', adds, removes } : null;
 }
 
-const MAX_ADDS = 8;
+const MAX_PAIRS = 8;
 
-/** null は「なし」、undefined は不正 */
-function parsePair(v: unknown): EdgePair | null | undefined {
-  if (v === null) return null;
-  if (!Array.isArray(v) || v.length !== 2) return undefined;
+function parsePairs(v: unknown): EdgePair[] | null {
+  if (!Array.isArray(v) || v.length > MAX_PAIRS) return null;
+  const pairs: EdgePair[] = [];
+  for (const raw of v) {
+    const pair = parsePair(raw);
+    if (!pair) return null;
+    pairs.push(pair);
+  }
+  return pairs;
+}
+
+function parsePair(v: unknown): EdgePair | null {
+  if (!Array.isArray(v) || v.length !== 2) return null;
   const a = parsePoint(v[0]);
   const b = parsePoint(v[1]);
-  return a && b ? [a, b] : undefined;
+  return a && b ? [a, b] : null;
 }
 
 function parsePoint(v: unknown): Point | null {

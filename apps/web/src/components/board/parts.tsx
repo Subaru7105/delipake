@@ -46,6 +46,16 @@ export function DraftMark({ pair, color, text }: { pair: readonly [Point, Point]
   );
 }
 
+/** 重ね塗りの数（線の所有者記号の右上に出す） */
+export function LayerCount({ count, color }: { count: number; color: string }) {
+  return (
+    <g transform="translate(15 -13)" pointerEvents="none">
+      <rect x={-13} y={-10} width={26} height={20} rx={10} fill={color} stroke="#0b0f1a" strokeWidth={2} />
+      <text className="layer-count">×{count}</text>
+    </g>
+  );
+}
+
 export function Badge({ text, color }: { text: string; color: string }) {
   return (
     <g transform="translate(18 -26)">

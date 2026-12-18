@@ -10,7 +10,7 @@ export interface DirAvailability {
 }
 
 interface Props {
-  /** 操作できないとき（他の人の手番・実行中）は null */
+  /** 操作できないとき（実行中・一時停止中・配送完了後）は null */
   aim: AimControl | null;
   available: Readonly<Record<Dir, DirAvailability>> | null;
   /** スティックの左に置く操作（手番終了など）。縦画面でもスクロールせずに届く位置 */
@@ -80,7 +80,7 @@ export function AimStick({ aim, available, controls }: Props) {
         viewBox={`${-VIEW} ${-VIEW} ${VIEW * 2} ${VIEW * 2}`}
         role="group"
         tabIndex={enabled ? 0 : -1}
-        aria-label={aim ? `進む方向：${DIR_LABEL[aim.dir]}（矢印キーでも選べます）` : '進む方向（自分の手番で選べます）'}
+        aria-label={aim ? `進む方向：${DIR_LABEL[aim.dir]}（矢印キーでも選べます）` : '進む方向（今は選べません）'}
         aria-disabled={!enabled}
         onKeyDown={onKeyDown}
         onPointerDown={(e) => {
@@ -135,7 +135,7 @@ export function AimStick({ aim, available, controls }: Props) {
               {!controls && <span className="stick-note">他の人には見えません</span>}
             </>
           ) : (
-            <span className="stick-note">自分の手番になると進む方向を選べます</span>
+            <span className="stick-note">今は進む方向を選べません</span>
           )}
         </div>
         {controls}

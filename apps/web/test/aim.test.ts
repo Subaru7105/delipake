@@ -21,7 +21,7 @@ describe('availability（スティックに出す各方向の状態）', () => {
     // 盤面の中にある、まだ線のない隣をつなぐ予定にする
     const dir = DIRS.find((d) => before[d].inBounds && !before[d].open)!;
     const next = step(packet.position, dir);
-    const drafted: GameState = { ...game, turnEdits: { adds: [[packet.position, next]], remove: null } };
+    const drafted: GameState = { ...game, turnEdits: { adds: [[packet.position, next]], removes: [] } };
     expect(availability(drafted, 'P1')![dir].open).toBe(true);
   });
 
@@ -30,7 +30,7 @@ describe('availability（スティックに出す各方向の状態）', () => {
     const dir = DIRS.find((d) => before[d].open);
     if (!dir) return; // 初期配置で線につながっていない席なら確かめようがない
     const next = step(packet.position, dir);
-    const drafted: GameState = { ...game, turnEdits: { adds: [], remove: [packet.position, next] } };
+    const drafted: GameState = { ...game, turnEdits: { adds: [], removes: [[packet.position, next]] } };
     expect(availability(drafted, 'P1')![dir].open).toBe(false);
   });
 });

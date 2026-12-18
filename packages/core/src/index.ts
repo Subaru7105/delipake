@@ -17,6 +17,8 @@ export {
   currentPlayer,
   applyAction,
   addLimit,
+  cutLimit,
+  layersOf,
   edgesWithTurnEdits,
   withTurnEdits,
   executeRound,

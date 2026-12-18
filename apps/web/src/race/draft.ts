@@ -34,7 +34,7 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   same_edge_twice: '同じ場所は1回だけ操作できます',
   not_own: '回収できるのは自分の線だけです',
   already_own: '自分の線にはもう塗ってあります',
-  no_trap: '回収するトラップがありません',
+  no_trap: '片づける検問がありません',
   no_stock: '手持ちの線がありません。後ろの自分の線を回収すると使えます',
   bad_route: '線のある所だけを通れます',
 };
@@ -136,8 +136,8 @@ export function raceBubbleActions(state: RaceState, player: PlayerId, build: Rac
 /** 構築中に選んだ点の吹き出しのボタン（トラップ） */
 export function trapBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): RaceBubbleAction[] {
   const current = draftTrap(state, player, build);
-  if (current && samePoint(current, at)) return [{ label: '⚠ トラップを回収', tone: 'undo', kind: 'trap' }];
-  return [{ label: current ? '⚠ トラップをここへ移す' : '⚠ トラップを仕掛ける', tone: 'cut', kind: 'trap' }];
+  if (current && samePoint(current, at)) return [{ label: '🛡 検問を片づける', tone: 'undo', kind: 'trap' }];
+  return [{ label: current ? '🛡 検問をここへ移す' : '🛡 検問を置く', tone: 'cut', kind: 'trap' }];
 }
 
 /** 吹き出しを出す向き：横の線なら上（上端なら下）、縦の線なら右（右端なら左） */

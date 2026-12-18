@@ -163,10 +163,10 @@ function PhasePanel(props: { ctl: RaceController; phase: string; color: string; 
         {ctl.sprung.map((x) => (
           <p key={x.player} className="trap-note">
             {x.player === me
-              ? `⚠ ${nameOf(x.owner)}のトラップにかかった！`
+              ? `🛡 ${nameOf(x.owner)}の検問で足止め！`
               : x.owner === me
-                ? `⚠ ${nameOf(x.player)}があなたのトラップにかかった！`
-                : `⚠ ${nameOf(x.player)}が${nameOf(x.owner)}のトラップにかかった`}
+                ? `🛡 ${nameOf(x.player)}があなたの検問で足止め！`
+                : `🛡 ${nameOf(x.player)}が${nameOf(x.owner)}の検問で足止め`}
           </p>
         ))}
       </div>
@@ -249,11 +249,11 @@ function TrapStatus({ ctl }: { ctl: RaceController }) {
   const at = draftTrap(ctl.race, ctl.me, ctl.build);
   const placed = trapOf(ctl.race, ctl.me);
   const found = !!placed && !!at && placed.revealed && placed.at.x === at.x && placed.at.y === at.y;
-  const text = !at ? '手持ち' : found ? '見つかった' : '仕掛け中';
+  const text = !at ? '手持ち' : found ? 'バレた' : '設置中';
   return (
     <span className={`trap-status ${!at ? 'hand' : found ? 'found' : 'set'}`} style={{ ['--trap' as string]: playerStyle(ctl.me).color }}>
       <span className="trap-icon" aria-hidden>!</span>
-      トラップ {text}
+      検問 {text}
     </span>
   );
 }

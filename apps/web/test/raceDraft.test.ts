@@ -83,12 +83,12 @@ describe('build draft', () => {
 
   it('places, moves and recycles the trap by tapping points', () => {
     const s = race();
-    expect(trapBubbleActions(s, 'A', EMPTY_BUILD, p(1, 1))[0]!.label).toContain('仕掛ける');
+    expect(trapBubbleActions(s, 'A', EMPTY_BUILD, p(1, 1))[0]!.label).toContain('置く');
     const placed = trapBuild(s, 'A', EMPTY_BUILD, p(1, 1));
     expect(placed.ok && placed.next.trap).toEqual(p(1, 1));
     const b = placed.ok ? placed.next : EMPTY_BUILD;
     expect(trapBubbleActions(s, 'A', b, p(2, 1))[0]!.label).toContain('移す');
-    expect(trapBubbleActions(s, 'A', b, p(1, 1))[0]!.label).toContain('回収');
+    expect(trapBubbleActions(s, 'A', b, p(1, 1))[0]!.label).toContain('片づける');
     // 下書きのトラップをもう一度押すと、取りやめ（盤面には何もないので下書きから外れる）
     const undone = trapBuild(s, 'A', b, p(1, 1));
     expect(undone.ok && 'trap' in undone.next).toBe(false);

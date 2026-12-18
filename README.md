@@ -9,7 +9,7 @@
 
 | パス | 内容 |
 |---|---|
-| `packages/core` | ゲームロジック（盤面・移動・ターン進行）。UI・通信に依存しない |
+| `packages/core` | ゲームロジック（一斉レースのルール・ボット）。UI・通信に依存しない |
 | `packages/protocol` | クライアント⇔サーバーのメッセージ型 |
 | `apps/web` | Web クライアント（React + Vite） |
 | `apps/server` | オンライン対戦サーバー（Node.js + WebSocket） |
@@ -45,8 +45,8 @@ npm run check      # ビルド・ESLint・型チェック・テストをまと�
 
 GitHub に push すると、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを自動で実行する。
 
-- `packages/core`：ゲームのルール（移動・手番・重ね塗り・パスでためる・ボット・手番の予定）
-  - `race.ts` / `raceBot.ts`：CPU対戦の一斉レース（全員同時に構築 → ルート → 実行。くわしくは spec.md の0章）
+- `packages/core`：一斉レースのルール（`race.ts`）とボット（`raceBot.ts`）。全員同時に構築 → ルート → 実行。くわしくは spec.md の0章
+  - CPU対戦とオンライン対戦で同じルールを使う。以前の順番制のルールと画面は削除した
 - `apps/server`：ルーム・接続・入力の検証
 - `apps/web`：画面の操作の決まり（下書きのつなぐ／切る、盤面の当たり判定、操作の案内の進み方、ボットの手番の予定）。画面の部品そのものはテストせず、決まりを純粋な関数に分けてテストする
 

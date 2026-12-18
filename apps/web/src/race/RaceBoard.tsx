@@ -94,9 +94,6 @@ const FOLLOW_MARGIN = 70;
 const TOUR_START_MS = 400;
 const TOUR_HOLD_MS = 1800;
 const TOUR_RETURN_MS = 700;
-/** 道を描いている指が見えている範囲の端にこれより近づいたら、盤面を送る（px） */
-const EDGE_SCROLL_ZONE = 48;
-const EDGE_SCROLL_STEP = 14;
 /** 道どうしが重ならないよう、プレイヤーごとに少しずらす */
 const ROUTE_SHIFT = [-7, -2, 3, 8];
 const SECTION_NAMES = ['1st', '2nd', '3rd', '4th', '5th'];
@@ -206,7 +203,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     return { x: p.x, y: p.y };
   };
 
-  // 盤面は指やマウスで引っぱっても動かさない（横送りは下のスクロールバーと左右のボタンで行う）
+  // 盤面は指やマウスで引っぱっても、道を描いても動かさない（横送りは下のスクロールバーと左右のボタンで行う）
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (!e.isPrimary) return;
     stopTour();
@@ -240,13 +237,6 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       if (next.length !== drawing.current.length || next.some((p, i) => nodeKey(p) !== nodeKey(drawing.current![i]!))) {
         drawing.current = next;
         onRoute(next);
-      }
-      // 見えている範囲の端まで描いたら、盤面を送る
-      const el = scrollRef.current;
-      if (el) {
-        const box = el.getBoundingClientRect();
-        if (e.clientX > box.right - EDGE_SCROLL_ZONE) el.scrollLeft += EDGE_SCROLL_STEP;
-        else if (e.clientX < box.left + EDGE_SCROLL_ZONE) el.scrollLeft -= EDGE_SCROLL_STEP;
       }
       return;
     }

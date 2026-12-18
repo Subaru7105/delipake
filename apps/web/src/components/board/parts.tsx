@@ -1,4 +1,4 @@
-import type { Dir, Point } from '@delipake/core';
+import type { Point } from '@delipake/core';
 import { CELL, NODE_R, toPx } from '../../geometry';
 import type { Drag } from './hitTest';
 
@@ -42,33 +42,6 @@ export function DraftMark({ pair, color, text }: { pair: readonly [Point, Point]
     <g className="draft-mark" pointerEvents="none">
       <circle cx={cx} cy={cy} r={15} fill="#0b0f1a" stroke={color} strokeWidth={3} />
       <text x={cx} y={cy} className="selection-symbol" fill={color}>{text}</text>
-    </g>
-  );
-}
-
-const ARROW_ROTATION: Record<Dir, number> = { N: 0, E: 90, S: 180, W: 270 };
-const ARROW_PATH = 'M 0 -66 L 20 -44 L 8 -44 L 8 -36 L -8 -36 L -8 -44 L -20 -44 Z';
-
-/**
- * パケットの外側に出す、進む方向の矢印（パケットの位置を原点に描く）。
- * その方向に線があれば塗りつぶして光らせ、なければ点線の輪郭だけにする。
- */
-export function AimArrow({ dir, color, open }: { dir: Dir; color: string; open: boolean }) {
-  return (
-    <g transform={`rotate(${ARROW_ROTATION[dir]})`} pointerEvents="none">
-      <g className={`aim-arrow ${open ? 'open' : 'blocked'}`}>
-        {/* 下書きの線や印と同じ色でも見分けられるよう、暗い縁取りを敷く */}
-        <path d={ARROW_PATH} fill="none" stroke="#0b0f1a" strokeWidth={9} strokeLinejoin="round" />
-        <path
-          d={ARROW_PATH}
-          fill={open ? color : '#0b0f1a'}
-          stroke={color}
-          strokeWidth={3}
-          strokeLinejoin="round"
-          strokeDasharray={open ? undefined : '4 3'}
-          filter={open ? 'url(#glow-box)' : undefined}
-        />
-      </g>
     </g>
   );
 }

@@ -1,5 +1,5 @@
-import { DIRS, type Dir, type EdgePair, type Point } from '@delipake/core';
-import { MAX_NAME_LENGTH, type ClientEditAction, type ClientMessage } from '@delipake/protocol';
+import type { EdgePair, Point } from '@delipake/core';
+import { MAX_NAME_LENGTH, type ClientMessage, type ClientRaceAction } from '@delipake/protocol';
 
 /** 受信した JSON 文字列をクライアントメッセージとして検証する。不正なら null。 */
 export function parseClientMessage(raw: string): ClientMessage | null {
@@ -26,8 +26,6 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return { t: 'start' };
     case 'leave':
       return { t: 'leave' };
-    case 'ready':
-      return { t: 'ready' };
     case 'action': {
       const action = parseAction(data.action);
       return action ? { t: 'action', action } : null;
@@ -37,18 +35,34 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
 }
 
-function parseAction(v: unknown): ClientEditAction | null {
+function parseAction(v: unknown): ClientRaceAction | null {
   if (!isObject(v)) return null;
-  if (v.type === 'pass') return { type: 'pass' };
-  if (v.type === 'aim') return DIRS.includes(v.dir as Dir) ? { type: 'aim', dir: v.dir as Dir } : null;
-  if (v.type !== 'edit') return null;
-  // つなぐ線・切る線は配列（本数の上限は core が検証する。ここでは極端に長いものだけ弾く）
+  if (v.type === 'done') return { type: 'done' };
+  if (v.type === 'route') {
+    // 道の長さの上限は core が検証する。ここでは極端に長いものだけ弾く
+    if (!Array.isArray(v.route) || v.route.length > MAX_ROUTE_POINTS) return null;
+    const route: Point[] = [];
+    for (const raw of v.route) {
+      const p = parsePoint(raw);
+      if (!p) return null;
+      route.push(p);
+    }
+    return { type: 'route', route };
+  }
+  if (v.type !== 'build') return null;
+  // つなぐ線・回収する線は配列（ストックの上限は core が検証する）
   const adds = parsePairs(v.adds);
   const removes = parsePairs(v.removes);
-  return adds && removes ? { type: 'edit', adds, removes } : null;
+  if (!adds || !removes) return null;
+  if (v.trap === undefined) return { type: 'build', adds, removes };
+  if (v.trap === null) return { type: 'build', adds, removes, trap: null };
+  const trap = parsePoint(v.trap);
+  return trap ? { type: 'build', adds, removes, trap } : null;
 }
 
-const MAX_PAIRS = 8;
+/** つなぐ・回収できる線の数の上限（全部回収しても盤面の線の数まで） */
+const MAX_PAIRS = 64;
+const MAX_ROUTE_POINTS = 64;
 
 function parsePairs(v: unknown): EdgePair[] | null {
   if (!Array.isArray(v) || v.length > MAX_PAIRS) return null;

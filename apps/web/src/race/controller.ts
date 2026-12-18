@@ -1,0 +1,86 @@
+import {
+  isFinished,
+  trapsAfterMoves,
+  type EdgePair,
+  type PlayerId,
+  type Point,
+  type RaceBuild,
+  type RaceFrame,
+  type RaceState,
+  type RaceTrap,
+} from '@delipake/core';
+import type { Slot } from '../geometry';
+import type { RacePacketView } from './RaceBoard';
+
+/** レース画面（RaceScreen）を動かすもの。CPU対戦とオンライン対戦で共通 */
+export interface RaceController {
+  readonly race: RaceState;
+  readonly me: PlayerId;
+  readonly names: ReadonlyMap<PlayerId, string>;
+  readonly build: RaceBuild;
+  readonly route: readonly Point[];
+  /** 構築の結果、持ち主が回収して消えた線 */
+  readonly lost: readonly EdgePair[];
+  /** 盤面のトラップ（実行中は、踏まれた時点で見えるようになる） */
+  readonly traps: readonly RaceTrap[];
+  /** 実行中にトラップを踏んだ人と、そのトラップの持ち主 */
+  readonly sprung: readonly { readonly player: PlayerId; readonly owner: PlayerId }[];
+  readonly packets: readonly RacePacketView[];
+  /** 実行中に見せる全員の道 */
+  readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
+  readonly execution: { readonly played: number; readonly total: number } | null;
+  /** 今のフェーズの残り時間（制限時間なしなら null） */
+  readonly remainingMs: number | null;
+  readonly phaseMs: number;
+  readonly notice: string | null;
+  readonly finishedMe: boolean;
+  /** 今のフェーズを終えて、ほかの人を待っている（オンライン対戦） */
+  readonly waiting: boolean;
+  draw(slot: Slot): void;
+  recycle(slot: Slot): void;
+  recycleAll(): void;
+  /** この構築でつなぐ予定の線をすべて取りやめる */
+  cancelAdds(): void;
+  trap(at: Point): void;
+  undo: (() => void) | null;
+  redo: (() => void) | null;
+  /** 構築を締め切る（準備OK） */
+  ready(): void;
+  setRoute(route: Point[]): void;
+  clearRoute(): void;
+  /** 道を決める */
+  decide(): void;
+  readonly pause: { readonly paused: boolean; toggle(): void } | null;
+  quit(): void;
+  /** 再戦（オンライン対戦ではホストだけ） */
+  readonly restart: (() => void) | null;
+  /** 再戦を待つ間の説明（オンライン対戦でホスト以外） */
+  readonly waitingRestartText?: string | undefined;
+}
+
+/** 実行の再生途中のパケット */
+export function packetsAt(base: RaceState, frames: readonly RaceFrame[], played: number): RacePacketView[] {
+  const views = new Map<PlayerId, RacePacketView>(
+    base.packets.map((p) => [p.player, { player: p.player, position: p.position, finished: isFinished(p, base) }]),
+  );
+  for (const frame of frames.slice(0, played)) {
+    for (const m of frame.moves) {
+      const prev = views.get(m.player);
+      if (prev) views.set(m.player, { ...prev, position: m.to, finished: prev.finished || m.finished, trapped: !!m.trapped });
+    }
+  }
+  return [...views.values()];
+}
+
+/** 実行の再生途中までに踏まれたトラップ（誰が誰のを踏んだか）と、その時点で見えるトラップ */
+export function trapsAt(
+  base: RaceState,
+  frames: readonly RaceFrame[],
+  played: number,
+): { sprung: { player: PlayerId; owner: PlayerId }[]; traps: RaceTrap[] } {
+  const moves = frames.slice(0, played).flatMap((f) => f.moves);
+  return {
+    sprung: moves.flatMap((m) => (m.trapped ? [{ player: m.player, owner: m.trapped }] : [])),
+    traps: trapsAfterMoves(base.traps, moves),
+  };
+}

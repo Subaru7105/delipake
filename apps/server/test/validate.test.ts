@@ -4,19 +4,27 @@ import { normalizeName, parseClientMessage } from '../src/validate.js';
 describe('parseClientMessage', () => {
   it('正しいメッセージを受け付ける', () => {
     expect(parseClientMessage('{"t":"create","name":"a"}')).toEqual({ t: 'create', name: 'a' });
-    expect(parseClientMessage('{"t":"ready"}')).toEqual({ t: 'ready' });
-    expect(parseClientMessage('{"t":"action","action":{"type":"aim","dir":"W"}}')).toEqual({
-      t: 'action',
-      action: { type: 'aim', dir: 'W' },
-    });
+    expect(parseClientMessage('{"t":"action","action":{"type":"done"}}')).toEqual({ t: 'action', action: { type: 'done' } });
     expect(
-      parseClientMessage('{"t":"action","action":{"type":"edit","adds":[[{"x":0,"y":1},{"x":1,"y":1}]],"removes":[],"player":"P2"}}'),
-    ).toEqual({ t: 'action', action: { type: 'edit', adds: [[{ x: 0, y: 1 }, { x: 1, y: 1 }]], removes: [] } });
+      parseClientMessage('{"t":"action","action":{"type":"build","adds":[[{"x":0,"y":1},{"x":1,"y":1}]],"removes":[],"player":"P2"}}'),
+    ).toEqual({ t: 'action', action: { type: 'build', adds: [[{ x: 0, y: 1 }, { x: 1, y: 1 }]], removes: [] } });
+    expect(parseClientMessage('{"t":"action","action":{"type":"build","adds":[],"removes":[],"trap":{"x":2,"y":3}}}')).toEqual({
+      t: 'action',
+      action: { type: 'build', adds: [], removes: [], trap: { x: 2, y: 3 } },
+    });
+    expect(parseClientMessage('{"t":"action","action":{"type":"build","adds":[],"removes":[],"trap":null}}')).toEqual({
+      t: 'action',
+      action: { type: 'build', adds: [], removes: [], trap: null },
+    });
+    expect(parseClientMessage('{"t":"action","action":{"type":"route","route":[{"x":0,"y":0},{"x":1,"y":0}]}}')).toEqual({
+      t: 'action',
+      action: { type: 'route', route: [{ x: 0, y: 0 }, { x: 1, y: 0 }] },
+    });
   });
 
   it('クライアントが送ったプレイヤーIDは無視する', () => {
-    const msg = parseClientMessage('{"t":"action","action":{"type":"pass","player":"P2"}}');
-    expect(msg).toEqual({ t: 'action', action: { type: 'pass' } });
+    const msg = parseClientMessage('{"t":"action","action":{"type":"done","player":"P2"}}');
+    expect(msg).toEqual({ t: 'action', action: { type: 'done' } });
   });
 
   it('不正な形式を拒否する', () => {
@@ -24,18 +32,19 @@ describe('parseClientMessage', () => {
       'not json',
       '[]',
       '{"t":"unknown"}',
+      '{"t":"ready"}',
       '{"t":"join","code":1,"name":"a"}',
-      '{"t":"action","action":{"type":"edit","adds":[[{"x":0.5,"y":0},{"x":1,"y":0}]],"removes":[]}}',
-      '{"t":"action","action":{"type":"edit","adds":[[{"x":"0","y":0},{"x":1,"y":0}]],"removes":[]}}',
-      '{"t":"action","action":{"type":"edit","adds":[[{"x":0,"y":0}]],"removes":[]}}',
-      '{"t":"action","action":{"type":"edit","add":null}}',
-      '{"t":"action","action":{"type":"edit","adds":[],"removes":null}}',
-      '{"t":"action","action":{"type":"edit","adds":[],"remove":null}}',
-      '{"t":"action","action":{"type":"edit","adds":null,"removes":[]}}',
-      '{"t":"action","action":{"type":"edit","adds":[[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}]],"removes":[]}}',
-      '{"t":"action","action":{"type":"add","a":{"x":0,"y":0},"b":{"x":1,"y":0}}}',
-      '{"t":"action","action":{"type":"teleport"}}',
-      '{"t":"action","action":{"type":"aim","dir":"NE"}}',
+      '{"t":"action","action":{"type":"build","adds":[[{"x":0.5,"y":0},{"x":1,"y":0}]],"removes":[]}}',
+      '{"t":"action","action":{"type":"build","adds":[[{"x":"0","y":0},{"x":1,"y":0}]],"removes":[]}}',
+      '{"t":"action","action":{"type":"build","adds":[[{"x":0,"y":0}]],"removes":[]}}',
+      '{"t":"action","action":{"type":"build","adds":[],"removes":null}}',
+      '{"t":"action","action":{"type":"build","adds":null,"removes":[]}}',
+      '{"t":"action","action":{"type":"build","adds":[],"removes":[],"trap":"here"}}',
+      '{"t":"action","action":{"type":"build","adds":[[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}],[{"x":0,"y":0},{"x":1,"y":0}]],"removes":[]}}',
+      '{"t":"action","action":{"type":"route","route":[{"x":0}]}}',
+      '{"t":"action","action":{"type":"route","route":null}}',
+      '{"t":"action","action":{"type":"pass"}}',
+      '{"t":"action","action":{"type":"aim","dir":"N"}}',
     ]) {
       expect(parseClientMessage(raw), raw).toBeNull();
     }

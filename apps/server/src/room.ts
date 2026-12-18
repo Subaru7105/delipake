@@ -1,18 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import {
-  applyAction,
-  createStandardGame,
-  currentPlayer,
-  executeRound,
-  type GameState,
+  closeRoutes,
+  createStandardRace,
+  executeRace,
+  isFinished,
+  lostEdges,
+  packetOf,
+  raceViewFor,
+  resolveBuilds,
+  setBuild,
+  setRoute,
+  type EdgePair,
   type PlayerId,
-  type StepFrame,
+  type RaceFrame,
+  type RaceState,
 } from '@delipake/core';
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   TIMING,
-  type ClientEditAction,
+  type ClientRaceAction,
   type ErrorCode,
   type RoomView,
   type ServerMessage,
@@ -21,13 +28,13 @@ import {
 export type Sender = (msg: ServerMessage) => void;
 
 export interface RoomOptions {
-  /** 1手番の制限時間。時間切れはパス。 */
-  readonly turnMs: number;
-  /** 手番が替わるたびに挟む待機（心の準備用）。0なら待機なし。 */
-  readonly handoverMs: number;
+  /** ルート構築フェーズの制限時間。時間切れで、その時点の下書きを反映する */
+  readonly buildMs: number;
+  /** ルート決定フェーズの制限時間。時間切れで、その時点の道で実行する */
+  readonly routeMs: number;
   /** 実行フェーズの1歩の演出時間 */
   readonly stepMs: number;
-  /** 最後の1歩の後、次ラウンドへ進むまでの余韻 */
+  /** 最後の1歩の後、次のターンへ進むまでの余韻 */
   readonly settleMs: number;
   /** 待機中に切断したメンバーを席から外すまでの猶予 */
   readonly lobbyGraceMs: number;
@@ -36,10 +43,10 @@ export interface RoomOptions {
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
-  turnMs: TIMING.turnMs,
-  handoverMs: TIMING.handoverMs,
+  buildMs: TIMING.buildMs,
+  routeMs: TIMING.routeMs,
   stepMs: TIMING.stepMs,
-  settleMs: 700,
+  settleMs: 600,
   lobbyGraceMs: 15_000,
   emptyRoomMs: 10 * 60_000,
 };
@@ -53,9 +60,8 @@ export interface Member {
 }
 
 interface Execution {
-  readonly base: GameState;
-  readonly next: GameState;
-  readonly frames: readonly StepFrame[];
+  readonly base: RaceState;
+  readonly frames: readonly RaceFrame[];
   readonly startedAt: number;
 }
 
@@ -63,24 +69,22 @@ export type RoomResult<T> = { ok: true; value: T } | { ok: false; error: ErrorCo
 
 const SEAT_IDS: readonly PlayerId[] = ['P1', 'P2', 'P3', 'P4'];
 
-/** 他のプレイヤーの矢印を隠す */
-function redactPlans(game: GameState, viewer: PlayerId | null): GameState {
-  const own = viewer === null ? undefined : game.plans[viewer];
-  return { ...game, plans: own ? { [viewer!]: own } : {} };
-}
-
 /**
- * 1つの対戦ルーム。ゲーム状態・手番タイマー・実行フェーズの進行について権威を持つ。
- * 通信には依存せず、メンバーごとの Sender を通じて状態を配信する。
+ * 1つの対戦ルーム（一斉レース）。ゲーム状態・フェーズの制限時間・実行の進行について権威を持つ。
+ * 構築 → ルート決定 → 実行 を全員同時に進める。各フェーズは、操作できる全員が終える（準備OK・決定）か、時間切れで次へ。
+ * 通信には依存せず、メンバーごとの Sender を通じて、その人に見せてよい状態だけを配信する。
  */
 export class Room {
   private members: Member[] = [];
   private hostToken: string | null = null;
-  private game: GameState | null = null;
+  private game: RaceState | null = null;
   private execution: Execution | null = null;
-  private turnDeadline: number | null = null;
-  private turnTimer: ReturnType<typeof setTimeout> | null = null;
-  private handoverDeadline: number | null = null;
+  /** 今のフェーズを終えた人 */
+  private done = new Set<PlayerId>();
+  /** ルート決定中に知らせる、回収で消えた線（人ごと） */
+  private lost: Partial<Record<PlayerId, EdgePair[]>> = {};
+  private phaseDeadline: number | null = null;
+  private phaseTimer: ReturnType<typeof setTimeout> | null = null;
   private executionTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -137,16 +141,18 @@ export class Room {
       member.graceTimer = setTimeout(() => this.remove(member.token), this.opts.lobbyGraceMs);
     }
     this.scheduleEmptyCheck();
+    if (this.closeIfEveryoneDone()) return;
     this.broadcast();
   }
 
-  /** 明示的な退出。試合中は切断と同じ扱い（盤面上のパケットは残り、手番は時間切れでパス）。 */
+  /** 明示的な退出。試合中は切断と同じ扱い（盤面上のパケットは残り、操作しないまま時間切れで進む）。 */
   leave(token: string): void {
     const member = this.find(token);
     if (!member) return;
     if (this.game) {
       member.send = null;
       this.scheduleEmptyCheck();
+      if (this.closeIfEveryoneDone()) return;
       this.broadcast();
     } else {
       this.remove(token);
@@ -176,134 +182,142 @@ export class Room {
     if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'cannot_start' };
     if (this.members.length < MIN_PLAYERS) return { ok: false, error: 'not_enough_players' };
 
-    this.game = createStandardGame(this.members.map((m) => m.playerId));
+    this.game = createStandardRace(this.members.map((m) => m.playerId));
     this.execution = null;
-    this.afterStateChange();
+    this.lost = {};
+    this.startPhase();
+    this.broadcast();
     return { ok: true, value: null };
   }
 
-  action(token: string, action: ClientEditAction): RoomResult<null> {
+  action(token: string, action: ClientRaceAction): RoomResult<null> {
     const member = this.find(token);
     if (!member) return { ok: false, error: 'not_in_room' };
-    if (!this.game) return { ok: false, error: 'action_rejected', detail: 'not_edit_phase' };
-    // 交代の待機中は矢印だけ選べる（線の編集は手番が始まってから）
-    if (this.handoverDeadline !== null && action.type !== 'aim') {
-      return { ok: false, error: 'action_rejected', detail: 'handover' };
+    const game = this.game;
+    if (!game || this.execution) return { ok: false, error: 'action_rejected', detail: 'wrong_phase' };
+    const player = member.playerId;
+
+    if (action.type === 'done') {
+      if (game.phase !== 'build' && game.phase !== 'route') return { ok: false, error: 'action_rejected', detail: 'wrong_phase' };
+      this.done.add(player);
+      if (this.everyoneDone()) this.closePhase();
+      else this.broadcast();
+      return { ok: true, value: null };
     }
-    const before = this.game;
-    const result = applyAction(before, { ...action, player: member.playerId });
+
+    // 終えた後も、締め切りまでは直せる
+    const result =
+      action.type === 'build'
+        ? setBuild(game, player, {
+            adds: action.adds,
+            removes: action.removes,
+            ...(action.trap !== undefined ? { trap: action.trap } : {}),
+          })
+        : setRoute(game, player, action.route);
     if (!result.ok) return { ok: false, error: 'action_rejected', detail: result.error };
     this.game = result.state;
-    const turnEnded =
-      result.state.phase !== before.phase || result.state.turnIndex !== before.turnIndex || result.state.round !== before.round;
-    if (turnEnded) {
-      this.afterStateChange();
-    } else {
-      // 矢印や、1本目の編集（もう1枠残っている）は手番を進めない。タイマーもそのまま
-      this.broadcast();
-    }
+    // 下書き・道は本人にしか見えないので、本人にだけ送り直す
+    member.send?.({ t: 'room', room: this.view(player) });
     return { ok: true, value: null };
   }
 
-  /** 交代の待機を、次の手番のプレイヤーが切り上げる */
-  ready(token: string): RoomResult<null> {
-    const member = this.find(token);
-    if (!member) return { ok: false, error: 'not_in_room' };
+  /** 抜けた人を待たずに済むなら、今のフェーズを締め切る（締め切ったら true） */
+  private closeIfEveryoneDone(): boolean {
+    const phase = this.game?.phase;
+    if (this.execution || (phase !== 'build' && phase !== 'route') || this.done.size === 0 || !this.everyoneDone()) return false;
+    this.closePhase();
+    return true;
+  }
+
+  /** まだ操作できる（ゴールしていない・接続している）全員が今のフェーズを終えたか */
+  private everyoneDone(): boolean {
     const game = this.game;
-    if (!game || this.handoverDeadline === null || this.execution) return { ok: true, value: null };
-    if (currentPlayer(game) !== member.playerId) return { ok: false, error: 'action_rejected', detail: 'not_your_turn' };
-    this.clearTurnTimer();
-    this.startTurnTimer(game);
-    this.broadcast();
-    return { ok: true, value: null };
+    if (!game) return false;
+    const active = this.members.filter((m) => {
+      const packet = packetOf(game, m.playerId);
+      return m.send !== null && !!packet && !isFinished(packet, game);
+    });
+    return active.length > 0 && active.every((m) => this.done.has(m.playerId));
   }
 
-  private afterStateChange(): void {
-    this.clearTurnTimer();
+  /** 構築・ルート決定の制限時間を始める */
+  private startPhase(): void {
+    this.clearPhaseTimer();
+    this.done = new Set();
+    const game = this.game;
+    if (!game || (game.phase !== 'build' && game.phase !== 'route')) return;
+    const ms = game.phase === 'build' ? this.opts.buildMs : this.opts.routeMs;
+    const key = `${game.turn}-${game.phase}`;
+    this.phaseDeadline = Date.now() + ms;
+    this.phaseTimer = setTimeout(() => {
+      const g = this.game;
+      if (!g || `${g.turn}-${g.phase}` !== key) return;
+      this.closePhase();
+    }, ms);
+  }
+
+  private clearPhaseTimer(): void {
+    if (this.phaseTimer) clearTimeout(this.phaseTimer);
+    this.phaseTimer = null;
+    this.phaseDeadline = null;
+  }
+
+  /** 今のフェーズを締め切る：構築なら全員の下書きを反映、ルート決定なら実行する */
+  private closePhase(): void {
     const game = this.game;
     if (!game) return;
-
-    if (game.phase === 'execute') {
-      this.runExecution(game);
-    } else if (game.phase === 'edit') {
-      this.startHandover(game);
-    }
-    this.broadcast();
-  }
-
-  /** 交代の待機。終わったら手番タイマーを始める。 */
-  private startHandover(game: GameState): void {
-    if (this.opts.handoverMs <= 0 || !currentPlayer(game)) {
-      this.startTurnTimer(game);
-      return;
-    }
-    const key = `${game.round}-${game.turnIndex}`;
-    this.handoverDeadline = Date.now() + this.opts.handoverMs;
-    this.turnTimer = setTimeout(() => {
-      const g = this.game;
-      if (!g || g.phase !== 'edit' || `${g.round}-${g.turnIndex}` !== key) return;
-      this.clearTurnTimer();
-      this.startTurnTimer(g);
+    if (game.phase === 'build') {
+      const next = resolveBuilds(game);
+      this.lost = Object.fromEntries(game.players.map((p) => [p, lostEdges(game, next, p)]));
+      this.game = next;
+      this.startPhase();
       this.broadcast();
-    }, this.opts.handoverMs);
+    } else if (game.phase === 'route') {
+      this.lost = {};
+      this.runExecution(closeRoutes(game));
+    }
   }
 
-  private startTurnTimer(game: GameState): void {
-    const player = currentPlayer(game);
-    if (!player) return;
-    const key = `${game.round}-${game.turnIndex}`;
-    this.turnDeadline = Date.now() + this.opts.turnMs;
-    this.turnTimer = setTimeout(() => {
-      const g = this.game;
-      if (!g || g.phase !== 'edit' || `${g.round}-${g.turnIndex}` !== key) return;
-      const result = applyAction(g, { type: 'pass', player });
-      if (!result.ok) return;
-      this.game = result.state;
-      this.afterStateChange();
-    }, this.opts.turnMs);
-  }
-
-  private clearTurnTimer(): void {
-    if (this.turnTimer) clearTimeout(this.turnTimer);
-    this.turnTimer = null;
-    this.turnDeadline = null;
-    this.handoverDeadline = null;
-  }
-
-  /** 実行結果はすぐに計算するが、演出が終わるまで次ラウンドへは進めない。 */
-  private runExecution(game: GameState): void {
-    const { state, frames } = executeRound(game);
-    this.execution = { base: game, next: state, frames, startedAt: Date.now() };
+  /** 実行結果はすぐに計算するが、演出が終わるまで次のターンへは進めない */
+  private runExecution(game: RaceState): void {
+    this.clearPhaseTimer();
+    const { state, frames } = executeRace(game);
+    this.execution = { base: game, frames, startedAt: Date.now() };
     const duration = frames.length * this.opts.stepMs + this.opts.settleMs;
     this.executionTimer = setTimeout(() => {
       this.executionTimer = null;
       this.execution = null;
       this.game = state;
-      this.afterStateChange();
+      this.startPhase();
+      this.broadcast();
     }, duration);
+    this.broadcast();
   }
 
   // ---------- 配信 ----------
 
-  /**
-   * 指定プレイヤー向けのルーム状態。
-   * 編集フェーズ中の矢印（plans）は本人の分だけを残す。実行フェーズでは全員分を公開する。
-   */
+  /** 指定プレイヤー向けのルーム状態。見せてはいけないもの（他人の下書き・道・見つかっていないトラップ）は除く */
   view(viewer: PlayerId | null = null): RoomView {
     const host = this.members.find((m) => m.token === this.hostToken);
     const now = Date.now();
+    const game = this.game;
+    const phaseMs = game?.phase === 'route' ? this.opts.routeMs : this.opts.buildMs;
     return {
       code: this.code,
       hostId: host?.playerId ?? '',
       members: this.members.map((m) => ({ playerId: m.playerId, name: m.name, connected: m.send !== null })),
-      game: this.execution ? this.execution.base : this.game && redactPlans(this.game, viewer),
+      game: this.execution ? raceViewFor(this.execution.base, viewer, true) : game && raceViewFor(game, viewer),
       execution: this.execution
-        ? { base: this.execution.base, frames: this.execution.frames, elapsedMs: now - this.execution.startedAt }
+        ? {
+            base: raceViewFor(this.execution.base, viewer, true),
+            frames: this.execution.frames,
+            elapsedMs: now - this.execution.startedAt,
+          }
         : null,
-      turnRemainingMs: this.turnDeadline === null ? null : Math.max(0, this.turnDeadline - now),
-      turnMs: this.opts.turnMs,
-      handoverRemainingMs: this.handoverDeadline === null ? null : Math.max(0, this.handoverDeadline - now),
-      handoverMs: this.opts.handoverMs,
+      phaseRemainingMs: this.phaseDeadline === null ? null : Math.max(0, this.phaseDeadline - now),
+      phaseMs,
+      done: [...this.done],
+      lost: (viewer !== null && game?.phase === 'route' && !this.execution && this.lost[viewer]) || [],
       stepMs: this.opts.stepMs,
     };
   }
@@ -331,7 +345,7 @@ export class Room {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.clearTurnTimer();
+    this.clearPhaseTimer();
     if (this.executionTimer) clearTimeout(this.executionTimer);
     this.cancelEmptyTimer();
     for (const m of this.members) if (m.graceTimer) clearTimeout(m.graceTimer);

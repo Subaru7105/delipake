@@ -1,7 +1,6 @@
-import { createStandardGame } from '@delipake/core';
+import { createStandardRace } from '@delipake/core';
 import { describe, expect, it } from 'vitest';
 import {
-  bubbleFor,
   dragTarget,
   fitBubble,
   nearestEdge,
@@ -10,8 +9,9 @@ import {
   SELECT_R,
 } from '../src/components/board/hitTest';
 import { allSlots, CELL, toPx } from '../src/geometry';
+import { bubbleSide } from '../src/race/draft';
 
-const game = createStandardGame(['P1', 'P2']);
+const game = createStandardRace(['P1', 'P2']);
 const pt = (x: number, y: number) => ({ x, y });
 /** 盤面上の点 (x, y) の SVG 座標 */
 const px = (x: number, y: number) => ({ x: toPx(x), y: toPx(y) });
@@ -63,7 +63,7 @@ describe('pressTarget（線のない格子）', () => {
   });
 });
 
-describe('bubbleFor（選んだ線の吹き出し）', () => {
+describe('吹き出しの向き', () => {
   const horizontal = normalizeSlot(pt(1, 3), pt(0, 3));
   const vertical = normalizeSlot(pt(4, 1), pt(4, 0));
 
@@ -72,25 +72,11 @@ describe('bubbleFor（選んだ線の吹き出し）', () => {
   });
 
   it('横線は上、縦線は右に出す。盤面の端では反対側', () => {
-    expect(bubbleFor(game, horizontal, [], []).side).toBe('up');
-    expect(bubbleFor(game, vertical, [], []).side).toBe('right');
-    expect(bubbleFor(game, { a: pt(0, 0), b: pt(1, 0) }, [], []).side).toBe('down');
-    expect(bubbleFor(game, { a: pt(8, 0), b: pt(8, 1) }, [], []).side).toBe('left');
-  });
-
-  it('場所の状態でボタンを変える', () => {
-    const labels = (...args: Parameters<typeof bubbleFor>) => bubbleFor(...args).actions.map((a) => `${a.label}:${a.kind}`);
-    const empty = { a: pt(0, 0), b: pt(1, 0) };
-    expect(labels(game, empty, [], [])).toEqual(['＋ つなぐ:draw']);
-    expect(labels(game, vertical, [], [])).toEqual(['✂ 切る:cut', '重ね塗り:draw']);
-    expect(labels(game, vertical, [], [[pt(4, 1), pt(4, 0)]])).toEqual(['切るのをやめる:cut']);
-    expect(labels(game, empty, [[pt(0, 0), pt(1, 0)]], [])).toEqual(['つなぐのをやめる:cut']);
-    expect(labels(game, vertical, [[pt(4, 0), pt(4, 1)]], [])).toEqual(['重ね塗りをやめる:cut']);
-  });
-
-  it('吹き出しの位置は線の中央', () => {
-    const b = bubbleFor(game, vertical, [], []);
-    expect([b.x, b.y]).toEqual([toPx(4), (toPx(0) + toPx(1)) / 2]);
+    const right = game.config.width - 1;
+    expect(bubbleSide(game, horizontal)).toBe('up');
+    expect(bubbleSide(game, vertical)).toBe('right');
+    expect(bubbleSide(game, { a: pt(0, 0), b: pt(1, 0) })).toBe('down');
+    expect(bubbleSide(game, { a: pt(right, 0), b: pt(right, 1) })).toBe('left');
   });
 });
 

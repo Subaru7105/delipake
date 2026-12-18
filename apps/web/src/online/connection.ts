@@ -2,7 +2,7 @@ import type { PlayerId } from '@delipake/core';
 import type { ClientMessage, ErrorCode, RoomView, ServerMessage } from '@delipake/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WS_URL_OVERRIDE } from '../config';
-import { ACTION_ERROR_TEXT } from '../game/messages';
+import { RACE_ERROR_TEXT } from '../race/draft';
 
 export interface OnlineSession {
   readonly code: string;
@@ -54,8 +54,8 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
 };
 
 function errorText(code: ErrorCode, detail?: string): string {
-  if (code === 'action_rejected' && detail && detail in ACTION_ERROR_TEXT) {
-    return ACTION_ERROR_TEXT[detail as keyof typeof ACTION_ERROR_TEXT];
+  if (code === 'action_rejected' && detail && detail in RACE_ERROR_TEXT) {
+    return RACE_ERROR_TEXT[detail as keyof typeof RACE_ERROR_TEXT];
   }
   return ERROR_TEXT[code];
 }

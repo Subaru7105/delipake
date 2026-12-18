@@ -61,15 +61,14 @@ describe('WebSocket サーバー', () => {
 
     a.send({ t: 'start' });
     const started = await b.waitFor(isGameRoom);
-    // 開始直後は交代の待機。手番の人が「すぐ始める」で切り上げてから操作する
-    expect(started.room.handoverRemainingMs).toBeGreaterThan(0);
-    a.send({ t: 'ready' });
-    a.send({ t: 'action', action: { type: 'edit', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]], removes: [] } });
-    a.send({ t: 'action', action: { type: 'pass' } });
+    expect(started.room.game?.phase).toBe('build');
+    a.send({ t: 'action', action: { type: 'build', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]], removes: [] } });
+    a.send({ t: 'action', action: { type: 'done' } });
+    b.send({ t: 'action', action: { type: 'done' } });
     const updated = await b.waitFor(
-      (m): m is Extract<ServerMessage, { t: 'room' }> => m.t === 'room' && (m.room.game?.turnIndex ?? 0) === 1,
+      (m): m is Extract<ServerMessage, { t: 'room' }> => m.t === 'room' && m.room.game?.phase === 'route',
     );
-    expect(updated.room.game?.edges.at(-1)?.owner).toBe('P1');
+    expect(updated.room.game?.edges.some((e) => e.layers.includes('P1'))).toBe(true);
 
     a.ws.close();
     b.ws.close();

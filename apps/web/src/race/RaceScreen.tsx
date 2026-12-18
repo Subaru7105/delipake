@@ -1,5 +1,5 @@
 import { checkpointsOf, stockAfter, trapOf, type PlayerId, type RaceState } from '@delipake/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
@@ -7,9 +7,10 @@ import { useBuzzOnce } from '../game/useBuzzOnce';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap } from './draft';
 import { RaceBoard, type RaceBoardMode } from './RaceBoard';
-import type { RaceController } from './useRaceGame';
+import type { RaceController } from './controller';
 
-export function RaceScreen({ ctl }: { ctl: RaceController }) {
+/** レース画面。badge はロゴの横に出す（オンライン対戦のルームコード） */
+export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactNode }) {
   const { race, me, names } = ctl;
   const nameOf = useCallback((id: PlayerId) => names.get(id) ?? playerStyle(id).name, [names]);
   const executing = ctl.execution !== null;
@@ -23,11 +24,6 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
   const fx = myPos?.x ?? null;
   const fy = myPos?.y ?? null;
   const follow = useMemo(() => (fx !== null && fy !== null ? { x: fx, y: fy } : null), [fx, fy]);
-  // ルートを描いている間は、道の先端を追いかける
-  const head = phase === 'route' ? ctl.route.at(-1) : undefined;
-  const hx = head?.x ?? null;
-  const hy = head?.y ?? null;
-  const followHead = useMemo(() => (hx !== null && hy !== null ? { x: hx, y: hy } : null), [hx, hy]);
 
   // 開始時の演出：ゴールまで流して見せてから戻る
   // （試合の最初の構築に入ったとき。再戦を含む）
@@ -67,6 +63,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
       <div className="head">
         <header className="topbar">
           <span className="logo">DELIPAKE</span>
+          {badge}
           <span className="round compact" aria-label={`ターン ${race.turn}/${race.config.maxTurns}`}>
             T{race.turn}/{race.config.maxTurns}
           </span>
@@ -106,7 +103,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             onCancelAdds={ctl.cancelAdds}
             onTrap={ctl.trap}
             onRoute={ctl.setRoute}
-            follow={phase === 'route' ? followHead : follow}
+            follow={phase === 'route' ? null : follow}
             tour={tour}
           />
         </div>
@@ -122,7 +119,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             nameOf={nameOf}
             me={me}
             onRestart={ctl.restart}
-            waitingText={undefined}
+            waitingText={ctl.waitingRestartText}
             onQuit={ctl.quit}
           />
         ) : (
@@ -178,8 +175,8 @@ function PhasePanel(props: { ctl: RaceController; phase: string; color: string; 
           <StockMeter race={race} me={me} ctl={ctl} />
           <TrapStatus ctl={ctl} />
         </div>
-        <button className="primary end-turn" onClick={ctl.ready}>
-          準備OK（締め切る）
+        <button className="primary end-turn" onClick={ctl.ready} disabled={ctl.waiting}>
+          {ctl.waiting ? 'ほかの人を待っています…' : '準備OK（締め切る）'}
         </button>
       </div>
     );
@@ -211,8 +208,8 @@ function PhasePanel(props: { ctl: RaceController; phase: string; color: string; 
         <button onClick={ctl.clearRoute} disabled={steps === 0}>
           けす
         </button>
-        <button className="primary" onClick={ctl.decide}>
-          {steps === 0 ? 'ここで待つ' : 'この道で決定'}
+        <button className="primary" onClick={ctl.decide} disabled={ctl.waiting}>
+          {ctl.waiting ? '待っています…' : steps === 0 ? 'ここで待つ' : 'この道で決定'}
         </button>
       </div>
     </div>

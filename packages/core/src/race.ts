@@ -476,3 +476,41 @@ export function edgesWithBuild(state: RaceState, player: PlayerId, build: RaceBu
   const draft: RaceState = { ...state, phase: 'build', builds: { [player]: build } };
   return resolveBuilds({ ...draft, players: [player] }).edges as RaceEdge[];
 }
+
+// ---------- 見せ方（オンライン対戦の配信・CPU対戦の表示で共通） ----------
+
+/**
+ * viewer に見せてよい部分だけにした状態：構築の下書きは本人の分だけ、トラップは本人のものと見つかったものだけ。
+ * 道は allRoutes なら全員分（実行中）、そうでなければ本人の分だけ。
+ */
+export function raceViewFor(state: RaceState, viewer: PlayerId | null, allRoutes = false): RaceState {
+  const own = <T>(rec: Readonly<Record<PlayerId, T>>): Record<PlayerId, T> =>
+    viewer !== null && rec[viewer] !== undefined ? { [viewer]: rec[viewer] } : {};
+  return {
+    ...state,
+    builds: own(state.builds),
+    routes: allRoutes ? state.routes : own(state.routes),
+    traps: knownTraps(state, viewer),
+  };
+}
+
+/** 構築の反映で、player が見込んでいた線（盤面＋自分の下書き）のうち、ほかの人の回収で消えたもの */
+export function lostEdges(before: RaceState, after: RaceState, player: PlayerId): EdgePair[] {
+  const expected = edgesWithBuild(before, player, before.builds[player] ?? EMPTY_BUILD);
+  return expected.filter((e) => !findRaceEdge(after.edges, e.a, e.b)).map((e): EdgePair => [e.a, e.b]);
+}
+
+/**
+ * 実行の途中までに踏まれたトラップを見えるようにしたトラップの一覧。
+ * 見えていなかった（traps にない）トラップも、踏まれた点に加える。
+ */
+export function trapsAfterMoves(traps: readonly RaceTrap[], moves: readonly RaceMove[]): RaceTrap[] {
+  const out = [...traps];
+  for (const m of moves) {
+    if (!m.trapped) continue;
+    const i = out.findIndex((t) => t.owner === m.trapped);
+    if (i >= 0) out[i] = { ...out[i]!, revealed: true };
+    else out.push({ owner: m.trapped, at: m.to, revealed: true });
+  }
+  return out;
+}

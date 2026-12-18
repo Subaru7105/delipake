@@ -2,35 +2,41 @@
  * DELIPAKE オンライン対戦の通信プロトコル（WebSocket, JSON）。
  * クライアントとサーバーで共有する型と上限値。
  */
-import type { Dir, EdgePair, GameState, PlayerId, StepFrame } from '@delipake/core';
+import type { EdgePair, PlayerId, Point, RaceFrame, RaceState } from '@delipake/core';
 
 export const MAX_PLAYERS = 4;
 export const MIN_PLAYERS = 2;
 export const MAX_NAME_LENGTH = 12;
 
 /**
- * 手番まわりの時間（ミリ秒）。CPU対戦（web）とオンライン対戦（server）で同じ値を使う。
+ * フェーズの時間（ミリ秒）。CPU対戦（web）とオンライン対戦（server）で同じ値を使う。
  * オンライン対戦では、サーバーがこの値で進め、残り時間を状態と一緒に配信する。
  */
 export const TIMING = {
-  /** 1手番の制限時間。時間切れはパス */
-  turnMs: 25_000,
-  /** 自分の番の前の待機（心の準備用）。この後に手番の時間が始まる */
-  handoverMs: 5_000,
+  /** ルート構築フェーズの制限時間 */
+  buildMs: 30_000,
+  /** ルート決定フェーズの制限時間 */
+  routeMs: 10_000,
   /** 実行フェーズの1歩の演出時間 */
-  stepMs: 450,
+  stepMs: 280,
 } as const;
 
 // ---------- クライアント → サーバー ----------
 
-/** 編集操作。プレイヤーIDは送らない（サーバーが接続から決める）。 */
-export type ClientEditAction =
-  /** 今の手番の下書き（つなぐ線・切る線。それぞれ 1 + ためた数 まで）を丸ごと置き換える。手番は進まない。 */
-  | { readonly type: 'edit'; readonly adds: readonly EdgePair[]; readonly removes: readonly EdgePair[] }
-  /** 手番終了（下書きを盤面に反映）。下書きがなければパス。 */
-  | { readonly type: 'pass' }
-  /** 進行方向の矢印。編集フェーズ中なら、自分の手番でなくてもいつでも選べる（配送を終えた人は除く）。 */
-  | { readonly type: 'aim'; readonly dir: Dir };
+/** 一斉レースの操作。プレイヤーIDは送らない（サーバーが接続から決める）。 */
+export type ClientRaceAction =
+  /** 構築の下書き（つなぐ・回収・トラップ）を丸ごと置き換える */
+  | {
+      readonly type: 'build';
+      readonly adds: readonly EdgePair[];
+      readonly removes: readonly EdgePair[];
+      /** 省略ならそのまま、null なら回収、点ならそこへ仕掛ける */
+      readonly trap?: Point | null;
+    }
+  /** 道（現在地から始まる点列）を丸ごと置き換える */
+  | { readonly type: 'route'; readonly route: readonly Point[] }
+  /** 今のフェーズを終える（構築なら「準備OK」、ルートなら「決定」）。全員がそろうか時間切れで次へ */
+  | { readonly type: 'done' };
 
 export type ClientMessage =
   | { readonly t: 'create'; readonly name: string }
@@ -39,9 +45,7 @@ export type ClientMessage =
   | { readonly t: 'resume'; readonly code: string; readonly token: string }
   /** ホストのみ。待機中に試合開始、終了後に再戦。 */
   | { readonly t: 'start' }
-  | { readonly t: 'action'; readonly action: ClientEditAction }
-  /** 交代の待機中に、次の手番のプレイヤーが「すぐ始める」 */
-  | { readonly t: 'ready' }
+  | { readonly t: 'action'; readonly action: ClientRaceAction }
   | { readonly t: 'leave' };
 
 // ---------- サーバー → クライアント ----------
@@ -53,9 +57,9 @@ export interface MemberView {
 }
 
 export interface ExecutionView {
-  /** 実行前の盤面 */
-  readonly base: GameState;
-  readonly frames: readonly StepFrame[];
+  /** 実行前の盤面（全員の道 routes を含む） */
+  readonly base: RaceState;
+  readonly frames: readonly RaceFrame[];
   /** 実行開始からの経過時間（送信時点）。途中参加・再接続でも再生位置を合わせられる。 */
   readonly elapsedMs: number;
 }
@@ -66,18 +70,20 @@ export interface RoomView {
   /** 座席順 */
   readonly members: readonly MemberView[];
   /**
-   * null なら待機中。
-   * 編集フェーズ中の game.plans（矢印）は、受け取るプレイヤー本人の分だけが入る。
+   * null なら待機中。受け取るプレイヤーに見えるものだけが入る：
+   * 構築の下書き（builds）と道（routes）は本人の分だけ、トラップは本人のものと踏まれて見つかったものだけ。
    */
-  readonly game: GameState | null;
+  readonly game: RaceState | null;
   /** 実行フェーズの演出中のみ。この間 game は実行前の状態のまま。 */
   readonly execution: ExecutionView | null;
-  /** 現在の手番の残り時間（送信時点）。手番中でなければ null。交代の待機中も null。 */
-  readonly turnRemainingMs: number | null;
-  readonly turnMs: number;
-  /** 交代の待機の残り時間（送信時点）。待機中でなければ null。この間は誰も編集できない。 */
-  readonly handoverRemainingMs: number | null;
-  readonly handoverMs: number;
+  /** 今のフェーズ（構築・ルート決定）の残り時間（送信時点）。それ以外は null */
+  readonly phaseRemainingMs: number | null;
+  /** 今のフェーズの制限時間 */
+  readonly phaseMs: number;
+  /** 今のフェーズを終えた（準備OK・決定を押した）人 */
+  readonly done: readonly PlayerId[];
+  /** ルート決定中：持ち主の回収で、受け取るプレイヤーの見込みから消えた線 */
+  readonly lost: readonly EdgePair[];
   readonly stepMs: number;
 }
 

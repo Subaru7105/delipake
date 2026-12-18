@@ -1,14 +1,14 @@
 import { MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, type RoomView } from '@delipake/protocol';
 import { useState } from 'react';
-import { GameScreen } from '../components/GameScreen';
 import { PacketSprite } from '../components/PacketSprite';
 import { playerStyle } from '../theme';
 import { loadName, saveName, useConnection } from './connection';
-import { useOnlineGame } from './useOnlineGame';
+import { RaceScreen } from '../race/RaceScreen';
+import { useOnlineRace } from './useOnlineRace';
 
 export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onBack: () => void }) {
   const conn = useConnection();
-  const ctl = useOnlineGame(conn);
+  const ctl = useOnlineRace(conn);
   const view = conn.room?.view ?? null;
 
   const statusBanner =
@@ -20,11 +20,7 @@ export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onB
     return (
       <>
         {statusBanner}
-        <GameScreen
-          ctl={ctl}
-          badge={<span className="room-badge">#{view.code}</span>}
-          waitingRestartText="ホストが再戦を始めるのを待っています"
-        />
+        <RaceScreen ctl={ctl} badge={<span className="room-badge">#{view.code}</span>} />
       </>
     );
   }

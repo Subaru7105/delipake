@@ -84,12 +84,6 @@ export class Session {
         if (!r.ok) this.error(r.error, r.detail);
         return;
       }
-      case 'ready': {
-        if (!this.room || !this.token) return this.error('not_in_room');
-        const r = this.room.ready(this.token);
-        if (!r.ok) this.error(r.error, r.detail);
-        return;
-      }
       case 'leave': {
         if (this.room && this.token) this.room.leave(this.token);
         this.room = null;

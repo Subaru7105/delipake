@@ -1,6 +1,6 @@
 :root {
   --bg: #0b0f1a;
-  --panel: #121a2e;
+  --panel: #121a2ee0;
   --line: #24304f;
   --text: #e2e8f0;
   --muted: #8b9bbd;
@@ -18,11 +18,54 @@ html, body, #root { margin: 0; min-height: 100dvh; }
 
 body {
   background:
-    radial-gradient(circle at 20% 0%, #12204066 0, transparent 50%),
-    radial-gradient(circle at 80% 100%, #2a103a55 0, transparent 50%),
-    var(--bg);
+    radial-gradient(ellipse at 15% -10%, #0e7490 0, transparent 45%),
+    radial-gradient(ellipse at 90% 15%, #a21caf88 0, transparent 40%),
+    radial-gradient(ellipse at 50% 110%, #7c3aed66 0, transparent 55%),
+    linear-gradient(180deg, #05060f 0%, #0a0820 55%, #120726 100%);
+  background-attachment: fixed;
   overscroll-behavior: none;
 }
+
+/*
+ * 背景：デジタル世界／サイバーパンク風。
+ * - html::before：縦に流れるデータの光（細い縦線の上を光が落ちていく）
+ * - body::before：画面の下の、奥へ流れるネオンのグリッドの床と、地平線の光
+ * - body::after：走査線とふちの暗がり
+ * どれも固定の飾りで、操作には関わらない（pointer-events: none）。中身は #root で上に重ねる。
+ */
+html::before, body::before, body::after {
+  content: ''; position: fixed; pointer-events: none; z-index: 0;
+}
+html::before {
+  inset: 0;
+  background:
+    linear-gradient(180deg, transparent 0%, #22d3ee22 45%, transparent 50%) 0 0 / 100% 240vh,
+    repeating-linear-gradient(90deg, transparent 0 63px, #22d3ee0d 63px 64px),
+    repeating-linear-gradient(90deg, transparent 0 151px, #e879f912 151px 152px);
+  animation: data-fall 9s linear infinite;
+  mask-image: linear-gradient(180deg, #000 0%, #0008 60%, transparent 100%);
+}
+@keyframes data-fall { from { background-position: 0 -120vh, 0 0, 0 0; } to { background-position: 0 120vh, 0 0, 0 0; } }
+body::before {
+  left: -50vw; right: -50vw; bottom: 0; height: 46vh;
+  background:
+    linear-gradient(180deg, #f0abfc66 0, transparent 3px),
+    repeating-linear-gradient(90deg, #22d3ee55 0 2px, transparent 2px 80px),
+    repeating-linear-gradient(180deg, #e879f955 0 2px, transparent 2px 80px);
+  transform: perspective(360px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  animation: grid-run 2.4s linear infinite;
+  mask-image: linear-gradient(0deg, #000 0%, #000a 45%, transparent 100%);
+  filter: drop-shadow(0 0 6px #e879f9aa);
+}
+@keyframes grid-run { from { background-position: 0 0, 0 0, 0 0; } to { background-position: 0 0, 0 0, 0 80px; } }
+body::after {
+  inset: 0;
+  background:
+    repeating-linear-gradient(180deg, #ffffff06 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 45%, transparent 55%, #000a 100%);
+}
+#root { position: relative; z-index: 1; }
 
 button {
   font: inherit;
@@ -164,7 +207,8 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .board {
   display: block;
   width: 100%;
-  background: #0d1426;
+  background: #0b1224e8;
+  box-shadow: 0 0 0 1px #22d3ee22, 0 0 24px -6px #22d3ee55, inset 0 0 40px #22d3ee10;
   border: 1px solid var(--line);
   border-radius: 14px;
   touch-action: manipulation;
@@ -561,6 +605,7 @@ legend { color: var(--muted); padding: 0 6px; }
 .route-hit { padding: 1px 8px; border-radius: 999px; background: #fde04722; color: #fde047; font-size: 0.8rem; font-weight: 800; }
 
 @media (prefers-reduced-motion: reduce) {
+  html::before, body::before { animation: none; }
   .packet, .timer-fill, .stick-knob { transition: none; }
   .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving, .timer.warn { animation: none; }

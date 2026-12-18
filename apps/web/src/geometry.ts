@@ -1,4 +1,4 @@
-import type { GameConfig, Point } from '@delipake/core';
+import type { BoardSize, Point } from '@delipake/core';
 
 /** 論理座標1マスあたりの SVG ユーザー単位 */
 export const CELL = 100;
@@ -7,7 +7,7 @@ export const NODE_R = 9;
 
 export const toPx = (n: number): number => MARGIN + n * CELL;
 
-export function boardSize(config: Pick<GameConfig, 'width' | 'height'>) {
+export function boardSize(config: BoardSize) {
   return {
     width: MARGIN * 2 + (config.width - 1) * CELL,
     height: MARGIN * 2 + (config.height - 1) * CELL,
@@ -20,7 +20,7 @@ export interface Slot {
   readonly b: Point;
 }
 
-export function allSlots(config: Pick<GameConfig, 'width' | 'height'>): Slot[] {
+export function allSlots(config: BoardSize): Slot[] {
   const slots: Slot[] = [];
   for (let y = 0; y < config.height; y++) {
     for (let x = 0; x < config.width; x++) {

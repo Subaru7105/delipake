@@ -52,11 +52,47 @@ button.big { font-size: 1.25rem; padding: 16px; }
   margin: 0 auto;
 }
 
-/* 上部バーはスクロールしても画面上端に残す（一時停止・元に戻すをいつでも押せるように） */
-.topbar {
-  grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  position: sticky; top: 0; z-index: 23; min-height: 44px;
+/* 上部バーと手番順はスクロールしても画面上端に残す（一時停止・元に戻す・誰の番かをいつでも見られるように） */
+.head {
+  grid-area: top; position: sticky; top: 0; z-index: 23;
+  display: grid; gap: 6px; padding-bottom: 2px;
+  /* 中身（手番順の名前）の長さで画面全体が横に広がらないようにする */
+  min-width: 0;
   background: var(--bg); box-shadow: 0 -8px 0 var(--bg);
+}
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+
+/* 手番順：左から右へ順番に並べる */
+.turn-order {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; gap: 10px; height: 40px; min-width: 0;
+}
+.turn-order li {
+  flex: 1 1 0; min-width: 0; position: relative;
+  display: flex; align-items: center; gap: 4px; padding: 2px 6px;
+  background: var(--panel); border: 2px solid var(--line); border-radius: 10px;
+  font-size: 0.75rem; color: var(--muted);
+  transition: opacity 0.2s, transform 0.2s;
+}
+/* 順番の矢印 */
+.turn-order li + li::before {
+  content: '›'; position: absolute; left: -7px; top: 50%; transform: translate(-50%, -50%);
+  color: var(--muted); font-size: 0.9rem;
+}
+.turn-order li.done { opacity: 0.45; }
+.turn-order li.now { font-weight: 800; box-shadow: 0 0 10px currentColor; background: #121a2e; }
+.turn-order li.now .turn-order-sprite { animation: hop 0.9s ease-in-out infinite; }
+.turn-order-sprite { flex: none; width: 28px; height: 28px; }
+.turn-order-symbol { flex: none; }
+.turn-order-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 狭い画面：今の番の人だけ広げて名前を出し、他の人はキャラと記号だけにする */
+@media (max-width: 480px) {
+  .turn-order li { justify-content: center; }
+  .turn-order li.now { flex-grow: 2.4; justify-content: flex-start; }
+  .turn-order li:not(.now) .turn-order-name { display: none; }
+}
+.turn-order-done {
+  position: absolute; right: 3px; top: 1px; font-size: 0.7rem; color: #4ade80;
 }
 .logo { font-weight: 800; letter-spacing: 0.15em; color: var(--accent); text-shadow: 0 0 10px #22d3ee88; }
 .round { color: var(--muted); font-size: 0.9rem; }
@@ -97,7 +133,7 @@ button.big { font-size: 1.25rem; padding: 16px; }
     max-width: none;
     grid-template-areas: 'top top' 'board side';
     /* 盤面の下にスティック（約140px）を置く分、盤面を小さくする */
-    grid-template-columns: min(calc(100dvh - 72px - 140px), 62vw) minmax(260px, 1fr);
+    grid-template-columns: min(calc(100dvh - 118px - 140px), 62vw) minmax(260px, 1fr);
     grid-template-rows: auto 1fr;
     align-items: start;
   }
@@ -196,8 +232,8 @@ button.big { font-size: 1.25rem; padding: 16px; }
 }
 .handover {
   position: fixed; z-index: 22; left: 50%; transform: translateX(-50%);
-  /* 上部バー（一時停止・やめる）を隠さないよう、その下に出す */
-  top: calc(max(8px, env(safe-area-inset-top)) + 46px); width: min(520px, calc(100% - 16px));
+  /* 上部バーと手番順を隠さないよう、その下に出す */
+  top: calc(max(8px, env(safe-area-inset-top)) + 92px); width: min(520px, calc(100% - 16px));
   animation: drop-in 0.25s ease-out;
 }
 @keyframes drop-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -353,7 +389,7 @@ legend { color: var(--muted); padding: 0 6px; }
 @media (prefers-reduced-motion: reduce) {
   .packet, .timer-fill, .stick-knob { transition: none; }
   .edge-draft { animation: none; }
-  .preview-path, .active-ring, .mascots svg { animation: none; }
+  .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }
 }
 

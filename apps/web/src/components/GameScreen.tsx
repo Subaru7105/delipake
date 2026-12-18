@@ -52,6 +52,8 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
 
   return (
     <div className="game">
+      {/* ヘッダーと手番順は、スクロールしても画面上端に残す */}
+      <div className="head">
       <header className="topbar">
         <span className="logo">DELIPAKE</span>
         {badge}
@@ -83,6 +85,8 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           <button className="ghost" onClick={ctl.quit}>やめる</button>
         )}
       </header>
+      {!finished && <TurnOrderBar ctl={ctl} nameOf={nameOf} />}
+      </div>
 
       <div className="board-col">
         <div className="board-wrap">
@@ -153,6 +157,40 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
         )}
       </aside>
     </div>
+  );
+}
+
+/**
+ * このラウンドの手番順。左から右へ順番に並べ、色とキャラで誰の番かを示す。
+ * 手番を終えた人は薄く ✓、今の人（交代の待機中は次の人）は大きく光らせる。配送完了者は手番に入らない。
+ */
+function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
+  const { game } = ctl;
+  const executing = ctl.execution !== null;
+  return (
+    <ol className="turn-order" aria-label={`ラウンド${game.round}の手番順`}>
+      {game.turnOrder.map((id, i) => {
+        const st = playerStyle(id);
+        const done = executing || game.phase !== 'edit' || i < game.turnIndex;
+        const now = !executing && id === ctl.active;
+        const label = id === ctl.me ? 'あなた' : nameOf(id);
+        return (
+          <li
+            key={id}
+            className={`${done ? 'done' : ''} ${now ? 'now' : ''}`}
+            style={{ borderColor: now ? st.color : undefined, color: now ? st.color : undefined }}
+            aria-current={now ? 'step' : undefined}
+          >
+            <svg viewBox="-24 -24 48 48" className="turn-order-sprite" aria-hidden="true">
+              <PacketSprite tapeColor={st.color} pixel={3.5} />
+            </svg>
+            <span className="turn-order-symbol" style={{ color: st.color }}>{st.symbol}</span>
+            <span className="turn-order-name">{label}</span>
+            {done && <span className="turn-order-done" aria-label="手番終了">✓</span>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

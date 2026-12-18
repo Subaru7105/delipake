@@ -365,7 +365,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
             aria-label={side === 'left' ? '盤面の左を見る' : '盤面の右を見る'}
             onClick={() => {
               const el = scrollRef.current;
-              if (el) el.scrollBy({ left: (side === 'left' ? -0.8 : 0.8) * el.clientWidth, behavior: 'smooth' });
+              if (el) el.scrollBy({ left: (side === 'left' ? -0.5 : 0.5) * el.clientWidth, behavior: 'smooth' });
             }}
           >
             {side === 'left' ? '‹' : '›'}
@@ -409,13 +409,13 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               sections.map((s, i) => (
                 <g key={i} pointerEvents="none">
                   <rect
-                    className={`section-band ${i % 2 ? 'odd' : 'even'}`}
+                    className={`section-band stage-${i % 3}`}
                     x={i === 0 ? 0 : toPx(s.x1)}
                     y={0}
                     width={(i === sections.length - 1 ? width : toPx(s.x2)) - (i === 0 ? 0 : toPx(s.x1))}
                     height={height}
                   />
-                  <text className="section-name" x={(toPx(s.x1) + toPx(s.x2)) / 2} y={22}>
+                  <text className={`section-name stage-${i % 3}`} x={(toPx(s.x1) + toPx(s.x2)) / 2} y={22}>
                     {SECTION_NAMES[i] ?? `${i + 1}th`} STAGE
                   </text>
                 </g>

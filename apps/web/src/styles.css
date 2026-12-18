@@ -571,9 +571,13 @@ legend { color: var(--muted); padding: 0 6px; }
 .race-board.mode-build, .race-board.mode-route { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
 .race-board.mode-build { cursor: crosshair; }
 .race-board.mode-route { cursor: pointer; }
-.section-band.even { fill: #ffffff04; }
-.section-band.odd { fill: #22d3ee0a; }
+.section-band.stage-0 { fill: #3b82f612; }
+.section-band.stage-1 { fill: #a855f714; }
+.section-band.stage-2 { fill: #f9731610; }
 .board text.section-name { font-size: 18px; font-weight: 800; letter-spacing: 0.25em; fill: #475569; }
+.board text.section-name.stage-0 { fill: #60a5fa; }
+.board text.section-name.stage-1 { fill: #c084fc; }
+.board text.section-name.stage-2 { fill: #fb923c; }
 .checkpoint-box { fill: #0f172a; stroke: var(--cp); stroke-width: 4; }
 .board text.checkpoint-text { font-size: 28px; font-weight: 800; fill: var(--cp); }
 .checkpoint.mine .checkpoint-box { filter: drop-shadow(0 0 6px var(--cp)); }

@@ -74,7 +74,9 @@ export function useOnlineRace(conn: Connection): RaceController | null {
   const played = usePlayback(execKey, exec?.frames ?? [], stepMs, startAt);
 
   const deadline = view?.phaseRemainingMs != null ? receivedAt + view.phaseRemainingMs : null;
-  const remainingMs = useCountdown(deadline);
+  // 最初の構築は開始の演出の分だけ長い。演出の間は制限時間のまま止めて見せる
+  const countdown = useCountdown(deadline);
+  const remainingMs = countdown === null || !view ? countdown : Math.min(view.phaseMs, countdown);
 
   const packets = useMemo(
     () => (!race ? [] : exec ? packetsAt(exec.base, exec.frames, played) : packetsAt(race, [], 0)),

@@ -35,6 +35,8 @@ export interface RoomOptions {
   readonly routeMs: number;
   /** 実行フェーズの1歩の演出時間 */
   readonly stepMs: number;
+  /** 試合開始の演出の時間。最初の構築の制限時間にこの分を足す */
+  readonly introMs: number;
   /** 最後の1歩の後、次のターンへ進むまでの余韻 */
   readonly settleMs: number;
   /** 待機中に切断したメンバーを席から外すまでの猶予 */
@@ -47,6 +49,7 @@ export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   buildMs: TIMING.buildMs,
   routeMs: TIMING.routeMs,
   stepMs: TIMING.stepMs,
+  introMs: TIMING.introMs,
   settleMs: 600,
   lobbyGraceMs: 15_000,
   emptyRoomMs: 10 * 60_000,
@@ -259,7 +262,8 @@ export class Room {
     this.done = new Set();
     const game = this.game;
     if (!game || (game.phase !== 'build' && game.phase !== 'route')) return;
-    const ms = game.phase === 'build' ? this.opts.buildMs : this.opts.routeMs;
+    const intro = game.phase === 'build' && game.turn === 1 ? this.opts.introMs : 0;
+    const ms = (game.phase === 'build' ? this.opts.buildMs : this.opts.routeMs) + intro;
     const key = `${game.turn}-${game.phase}`;
     this.phaseDeadline = Date.now() + ms;
     this.phaseTimer = setTimeout(() => {

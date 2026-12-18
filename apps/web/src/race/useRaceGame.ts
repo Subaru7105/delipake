@@ -30,6 +30,8 @@ export const BUILD_MS = TIMING.buildMs;
 export const ROUTE_MS = TIMING.routeMs;
 /** 実行フェーズの1歩の演出時間 */
 export const STEP_MS = TIMING.stepMs;
+/** 試合開始の演出の時間 */
+export const INTRO_MS = TIMING.introMs;
 /** 実行が終わってから次の構築に入るまでの間 */
 const SETTLE_MS = 600;
 /** ゴールした後、自分の番を飛ばして進めるまでの間 */
@@ -182,8 +184,10 @@ export function useRaceGame() {
   const phaseMs = race?.phase === 'route' ? ROUTE_MS : BUILD_MS;
   const timed = timerEnabled && (phase === 'build' || phase === 'route') && !finishedMe;
   useEffect(() => {
-    setDeadline(timed ? { key: phaseKey, at: now() + phaseMs } : null);
-  }, [phaseKey, timed, phaseMs, now]);
+    // 最初の構築は開始の演出（INTRO_MS）が終わってから減り始める（表示は phaseMs で頭打ち）
+    const intro = race?.turn === 1 && race.phase === 'build' ? INTRO_MS : 0;
+    setDeadline(timed ? { key: phaseKey, at: now() + phaseMs + intro } : null);
+  }, [phaseKey, timed, phaseMs, now]); // eslint-disable-line react-hooks/exhaustive-deps
   useTicker(timed && !paused);
   const remainingMs = !timed
     ? null

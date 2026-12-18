@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
 import { DEFAULT_ROOM_OPTIONS } from '../src/room.js';
 
-const OPTS = { ...DEFAULT_ROOM_OPTIONS, buildMs: 10_000, routeMs: 5_000, stepMs: 100, settleMs: 100, lobbyGraceMs: 5_000, emptyRoomMs: 60_000 };
+const OPTS = { ...DEFAULT_ROOM_OPTIONS, buildMs: 10_000, routeMs: 5_000, stepMs: 100, introMs: 0, settleMs: 100, lobbyGraceMs: 5_000, emptyRoomMs: 60_000 };
 
 /** テスト用のクライアント。受信メッセージを記録する。 */
 class Client {
@@ -166,6 +166,21 @@ describe('試合進行', () => {
     const late = new Client(manager);
     late.session.handle({ t: 'join', code, name: 'late' });
     expect(late.lastError).toBe('game_in_progress');
+  });
+
+  it('最初の構築だけ、開始の演出の分だけ締め切りが延びる', () => {
+    const intro = new RoomManager({ ...OPTS, introMs: 3_000 });
+    const host = new Client(intro);
+    host.session.handle({ t: 'create', name: 'ホスト' });
+    const guest = new Client(intro);
+    guest.session.handle({ t: 'join', code: host.welcome.code, name: 'ゲスト' });
+    host.session.handle({ t: 'start' });
+    expect(host.room.phaseRemainingMs).toBe(OPTS.buildMs + 3_000);
+    vi.advanceTimersByTime(OPTS.buildMs);
+    expect(host.room.game?.phase).toBe('build');
+    vi.advanceTimersByTime(3_000);
+    expect(host.room.game?.phase).toBe('route');
+    expect(host.room.phaseRemainingMs).toBe(OPTS.routeMs);
   });
 
   it('構築の下書きは本人にだけ見え、プレイヤーIDは接続から決まる', () => {

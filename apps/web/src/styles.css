@@ -510,13 +510,7 @@ legend { color: var(--muted); padding: 0 6px; }
 .guide-finish { min-width: 110px; }
 .guide-nav > button:disabled { opacity: 0.35; }
 
-.rules { text-align: left; background: var(--panel); border-radius: 12px; padding: 10px 14px; }
-.rules summary { cursor: pointer; color: var(--muted); }
-.rules ul { padding-left: 1.2em; line-height: 1.6; font-size: 0.9rem; }
-
 /* ---------- 遊び方（図解）：本物の盤面を小さく動かす ---------- */
-.rules[open] > summary { margin-bottom: 10px; }
-.rules-text { margin-top: 0; }
 .guide { display: grid; gap: 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .guide-head { display: flex; align-items: baseline; gap: 10px; }
 .guide-head strong { font-size: 1.1rem; }

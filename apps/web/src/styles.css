@@ -79,6 +79,18 @@ button.big { font-size: 1.25rem; padding: 16px; }
   content: '›'; position: absolute; left: -7px; top: 50%; transform: translate(-50%, -50%);
   color: var(--muted); font-size: 0.9rem;
 }
+/* ラウンドの区切り：ここまでの人の手番が終わると全員が1マス進む */
+.turn-order li.round-sep {
+  flex: none; padding: 0 1px; background: none; border: none;
+  flex-direction: column; justify-content: center; gap: 0; line-height: 1;
+  color: var(--accent);
+}
+.turn-order li.round-sep::before,
+.turn-order li.round-sep + li::before { content: none; }
+.round-sep-slash { font-size: 1.35rem; font-weight: 800; }
+.round-sep-label { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.05em; }
+.turn-order li.round-sep.moving { animation: sep-pulse 0.6s ease-in-out infinite alternate; }
+@keyframes sep-pulse { from { opacity: 0.45; } to { opacity: 1; text-shadow: 0 0 8px currentColor; } }
 .turn-order li.done { opacity: 0.45; }
 .turn-order li.now { font-weight: 800; box-shadow: 0 0 10px currentColor; background: #121a2e; }
 .turn-order li.now .turn-order-sprite { animation: hop 0.9s ease-in-out infinite; }
@@ -389,7 +401,7 @@ legend { color: var(--muted); padding: 0 6px; }
 @media (prefers-reduced-motion: reduce) {
   .packet, .timer-fill, .stick-knob { transition: none; }
   .edge-draft { animation: none; }
-  .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite { animation: none; }
+  .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }
 }
 

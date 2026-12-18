@@ -164,8 +164,11 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
 /**
  * 手番の待ち行列。今の人（交代の待機中は次の人）が一番左で、右へ次に番が来る順に並ぶ。
  * 手番を終えた人は右端へ回り（薄く ✓）、次のラウンドの手番順で並ぶ。配送完了者は手番に入らない。
- * 並びが変わったときは、各札が元の位置から滑って移動する。
+ * このラウンドの残りと次のラウンドの間に「/ 移動」の区切りを置き、誰の手番が終わると全員が進むかを示す。
+ * 並びが変わったときは、各札（と区切り）が元の位置から滑って移動する。
  */
+const ROUND_SEP = 'round-sep';
+
 function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
   const { game } = ctl;
   const executing = ctl.execution !== null;
@@ -173,20 +176,21 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
   const allDone = game.phase !== 'edit';
   const doneCount = allDone ? game.turnOrder.length : game.turnIndex;
   const nextRound = turnOrderFor(game.players, new Set(), game.round + 1);
+  const remaining = game.turnOrder.slice(doneCount);
   const finished = [...game.turnOrder.slice(0, doneCount)].sort(
     (a, b) => nextRound.indexOf(a) - nextRound.indexOf(b),
   );
-  const queue = [...game.turnOrder.slice(doneCount), ...finished];
-  const itemRefs = useRef(new Map<PlayerId, HTMLLIElement>());
-  const lastLeft = useRef(new Map<PlayerId, number>());
-  const queueKey = queue.join(',');
+  const entries: string[] = [...remaining, ROUND_SEP, ...finished];
+  const itemRefs = useRef(new Map<string, HTMLLIElement>());
+  const lastLeft = useRef(new Map<string, number>());
+  const entriesKey = entries.join(',');
   useLayoutEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const next = new Map<PlayerId, number>();
-    for (const [id, el] of itemRefs.current) {
+    const next = new Map<string, number>();
+    for (const [key, el] of itemRefs.current) {
       const left = el.getBoundingClientRect().left;
-      next.set(id, left);
-      const before = lastLeft.current.get(id);
+      next.set(key, left);
+      const before = lastLeft.current.get(key);
       if (!reduce && before !== undefined && Math.abs(before - left) > 1) {
         el.animate([{ transform: `translateX(${before - left}px)` }, { transform: 'translateX(0)' }], {
           duration: 380,
@@ -195,21 +199,40 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
       }
     }
     lastLeft.current = next;
-  }, [queueKey]);
+  }, [entriesKey]);
+  const refFor = (key: string) => (el: HTMLLIElement | null) => {
+    if (el) itemRefs.current.set(key, el);
+    else itemRefs.current.delete(key);
+  };
+  const nameLabel = (id: PlayerId) => (id === ctl.me ? 'あなた' : nameOf(id));
+  const lastId = remaining[remaining.length - 1];
+  const lastName = lastId ? nameLabel(lastId) : null;
   return (
     <ol className="turn-order" aria-label={`ラウンド${game.round}の手番待ち（左から順に番が来ます）`}>
-      {queue.map((id) => {
+      {entries.map((key) => {
+        if (key === ROUND_SEP) {
+          return (
+            <li
+              key={key}
+              ref={refFor(key)}
+              className={`round-sep ${executing ? 'moving' : ''}`}
+              aria-label={
+                executing ? '全員が1マス移動中' : lastName ? `${lastName}の手番が終わると全員が1マス移動` : '全員が1マス移動'
+              }
+            >
+              <span className="round-sep-slash" aria-hidden="true">/</span>
+              <span className="round-sep-label" aria-hidden="true">移動</span>
+            </li>
+          );
+        }
+        const id = key as PlayerId;
         const st = playerStyle(id);
         const done = finished.includes(id);
         const now = !executing && id === ctl.active;
-        const label = id === ctl.me ? 'あなた' : nameOf(id);
         return (
           <li
-            key={id}
-            ref={(el) => {
-              if (el) itemRefs.current.set(id, el);
-              else itemRefs.current.delete(id);
-            }}
+            key={key}
+            ref={refFor(key)}
             className={`${done ? 'done' : ''} ${now ? 'now' : ''}`}
             style={{ borderColor: now ? st.color : undefined, color: now ? st.color : undefined }}
             aria-current={now ? 'step' : undefined}
@@ -218,7 +241,7 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
               <PacketSprite tapeColor={st.color} pixel={3.5} />
             </svg>
             <span className="turn-order-symbol" style={{ color: st.color }}>{st.symbol}</span>
-            <span className="turn-order-name">{label}</span>
+            <span className="turn-order-name">{nameLabel(id)}</span>
             {done && <span className="turn-order-done" aria-label="手番終了">✓</span>}
           </li>
         );

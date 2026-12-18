@@ -5,8 +5,10 @@ import {
   findRaceEdge,
   hasOwnLayer,
   isFinished,
+  knownTraps,
   packetOf,
   raceStock,
+  trapOf,
   type RaceBuild,
   type RaceEdge,
   type RaceState,
@@ -17,13 +19,14 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  * 一斉レースのボット。
  * - 構築：経由地点を順にたどる「安い道」（線のある所は安く、ない所は高い）を探し、
  *   現在地に近い順に足りない線をつなぐ。ストックが足りなければ、道に使わない自分の線を回収する。
- *   余ったら、道の線のうち重なりが1つしかないものを重ね塗りして守る。
- *   aggression の確率で、先を行く相手の道の線を1本切る（ストックをずっと失うので、失った数が少ないときだけ）。
+ *   余ったら、道に使うほかの人の線（持ち主が回収するかもしれない）を重ね塗りして守る。
+ *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（踏まれて見つかったら移す）。
  * - 決定：今ある線だけで通れる範囲で、次の経由地点（さらにその先）へいちばん近づく道を選ぶ。
+ *   見えているほかの人のトラップは、遠回りが短ければ避ける（見えていないトラップは知らない）。
  */
 
 export interface RaceBotOptions {
-  /** 0〜1。妨害する確率 */
+  /** 0〜1。トラップで妨害する確率 */
   readonly aggression?: number;
   /** 0〜1 の乱数。テストで固定するために差し替えられる */
   readonly random?: () => number;
@@ -33,8 +36,8 @@ export interface RaceBotOptions {
 const MISSING_COST = 3;
 /** 道を選ぶときの揺らぎの大きさ（1マス分の重みに対して） */
 const PATH_NOISE = 0.9;
-/** 妨害で失ってよいストックの上限 */
-const MAX_SPENT = 2;
+/** 見えているトラップの点を通る重み（避けられるなら避ける） */
+const TRAP_COST = 6;
 
 const DIRS: readonly Point[] = [
   { x: 1, y: 0 },
@@ -58,6 +61,8 @@ function cheapestPath(
   goal: Point,
   missingCost: number,
   noise?: (key: string) => number,
+  /** 通るのを避ける点（そこへ入る重み。Infinity なら通れない。行き先そのものは除く） */
+  avoid?: ReadonlyMap<string, number>,
 ): Point[] | null {
   const dist = new Map<string, number>([[nodeKey(start), 0]]);
   const prev = new Map<string, Point>();
@@ -69,7 +74,8 @@ function cheapestPath(
     if (samePoint(p, goal)) break;
     for (const q of neighbors(state, p)) {
       const key = edgeKey(p, q);
-      const cost = (keys.has(key) ? 1 : missingCost) + (noise?.(key) ?? 0);
+      const extra = samePoint(q, goal) ? 0 : (avoid?.get(nodeKey(q)) ?? 0);
+      const cost = (keys.has(key) ? 1 : missingCost) + (noise?.(key) ?? 0) + extra;
       if (!Number.isFinite(cost)) continue;
       const nd = d + cost;
       if (nd < (dist.get(nodeKey(q)) ?? Infinity)) {
@@ -109,13 +115,19 @@ export function plannedPath(
         return weights.get(key)!;
       }
     : undefined;
+  const avoid = trapCosts(state, player, TRAP_COST);
   let path: Point[] = [packet.position];
   for (const cp of checkpointsOf(state, player).slice(packet.next)) {
-    const leg = cheapestPath(state, keys, path.at(-1)!, cp, MISSING_COST, noise);
+    const leg = cheapestPath(state, keys, path.at(-1)!, cp, MISSING_COST, noise, avoid);
     if (!leg) break;
     path = [...path, ...leg.slice(1)];
   }
   return path;
+}
+
+/** その人に見えている、ほかの人のトラップの点 */
+function trapCosts(state: RaceState, player: PlayerId, cost: number): Map<string, number> {
+  return new Map(knownTraps(state, player).filter((t) => t.owner !== player).map((t) => [nodeKey(t.at), cost]));
 }
 
 const pairsOf = (path: readonly Point[]): EdgePair[] => path.slice(1).map((p, i) => [path[i]!, p] as const);
@@ -143,16 +155,6 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
     stock += 1;
     return true;
   };
-
-  // 妨害：先を行く相手の、これから通る線を1本切る（先に1本取っておく）
-  const spent = state.spent[player] ?? 0;
-  if (spent < MAX_SPENT && random() < (options.aggression ?? 0)) {
-    const target = sabotageTarget(state, player, onPath);
-    if (target && (stock > 0 || recycle())) {
-      removes.push(target);
-      stock -= 1;
-    }
-  }
 
   // 足りない線を現在地に近い順に。回収できる線がなければ、道のずっと先に置いた自分の線を回収して手前に回す
   const taken = new Set<string>();
@@ -184,13 +186,14 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
     stock -= 1;
   }
 
-  // 守り：道の手前の線から、重なりが1つのものを重ね塗り（残りは次のターンへ取っておくため2本まで）
+  // 守り：道の手前の、ほかの人の線だけの線を重ね塗り（残りは次のターンへ取っておくため2本まで）
   const used = new Set([...adds, ...removes].map(([a, b]) => edgeKey(a, b)));
   let guards = 0;
   for (const [a, b] of pathPairs) {
     if (stock <= 0 || guards >= 2) break;
     const e = findRaceEdge(state.edges, a, b);
-    if (!e || e.layers.length > 1 || used.has(edgeKey(a, b))) {
+    const removable = !!e && e.layers.every((l) => l !== null && l !== player);
+    if (!e || !removable || used.has(edgeKey(a, b))) {
       if (taken.has(edgeKey(a, b))) break;
       continue;
     }
@@ -199,11 +202,18 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
     stock -= 1;
     guards += 1;
   }
+
+  // 妨害：トラップがなければ仕掛け、踏まれて見つかったトラップは移す
+  const own = trapOf(state, player);
+  if ((!own || own.revealed) && random() < (options.aggression ?? 0)) {
+    const at = trapTarget(state, player, new Set(path.map(nodeKey)));
+    if (at) return { adds, removes, trap: at };
+  }
   return { adds, removes };
 }
 
-/** いちばん先を行く相手の計画上の道で、まだ通っていない線（自分の道と自分の線は避ける） */
-function sabotageTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<string>): EdgePair | null {
+/** いちばん先を行く相手の計画上の道の、2〜5歩先の点（自分の道と、誰かの今いる点・経由地点は避ける） */
+function trapTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<string>): Point | null {
   const me = packetOf(state, player)!;
   const progress = (id: PlayerId) => {
     const p = packetOf(state, id)!;
@@ -212,12 +222,14 @@ function sabotageTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<st
   const rivals = state.packets
     .filter((p) => p.player !== player && !isFinished(p, state) && progress(p.player) >= progress(me.player))
     .sort((a, b) => progress(b.player) - progress(a.player));
+  const busy = new Set([
+    ...state.packets.map((p) => nodeKey(p.position)),
+    ...state.players.flatMap((id) => checkpointsOf(state, id).map(nodeKey)),
+  ]);
   for (const rival of rivals) {
-    const pairs = pairsOf(plannedPath(state, rival.player)).slice(0, 6);
-    for (const [a, b] of pairs) {
-      const e = findRaceEdge(state.edges, a, b);
-      if (!e || hasOwnLayer(e, player) || mine.has(edgeKey(a, b))) continue;
-      return [a, b];
+    for (const p of plannedPath(state, rival.player).slice(2, 6)) {
+      if (mine.has(nodeKey(p)) || busy.has(nodeKey(p))) continue;
+      return p;
     }
   }
   return null;
@@ -231,12 +243,13 @@ export function decideRaceRoute(state: RaceState, player: PlayerId): Point[] {
   const packet = packetOf(state, player);
   if (!packet || state.phase !== 'route' || isFinished(packet, state)) return packet ? [packet.position] : [];
   const keys = new Set(state.edges.map((e) => edgeKey(e.a, e.b)));
+  const avoid = trapCosts(state, player, TRAP_COST);
   let route: Point[] = [packet.position];
   const course = checkpointsOf(state, player);
   for (let next = packet.next; next < course.length; next++) {
     const from = route.at(-1)!;
     const cp = course[next]!;
-    const direct = cheapestPath(state, keys, from, cp, Infinity);
+    const direct = cheapestPath(state, keys, from, cp, Infinity, undefined, avoid);
     if (direct && route.length - 1 + direct.length - 1 <= state.config.maxRouteSteps) {
       route = [...route, ...direct.slice(1)];
       continue;
@@ -253,7 +266,7 @@ export function decideRaceRoute(state: RaceState, player: PlayerId): Point[] {
       if (!best || cost < best.cost || (cost === best.cost && steps < best.steps)) best = { p, cost, steps };
     }
     if (best && !samePoint(best.p, from)) {
-      const go = cheapestPath(state, keys, from, best.p, Infinity)!;
+      const go = cheapestPath(state, keys, from, best.p, Infinity, undefined, avoid)!;
       route = [...route, ...go.slice(1)].slice(0, state.config.maxRouteSteps + 1);
     }
     break;

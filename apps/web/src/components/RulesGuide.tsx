@@ -38,6 +38,8 @@ interface Scene {
   readonly finger?: { readonly x: number; readonly y: number; readonly down: boolean } | null;
   readonly drag?: Drag | null;
   readonly selected?: Slot | null;
+  /** 選んだ点（トラップの吹き出し） */
+  readonly selectedNode?: Point | null;
   /** 盤面の下に出す短い説明 */
   readonly note?: string;
   /** ここから盤面を作り直す（パケットが逆戻りするアニメーションを出さない） */
@@ -111,7 +113,7 @@ const DEMOS: readonly Demo[] = [
       const routes = new Map<PlayerId, readonly Point[]>([['P1', mine], ['P2', theirs]]);
       const packets = (i: number) => [at('P1', mine[Math.min(i, 3)]!), at('P2', theirs[Math.min(i, 2)]!)];
       return [
-        { ms: 1700, race: r, packets: packets(0), mode: 'build', build: b, reset: true, note: '① 構築：線をつなぐ・切る' },
+        { ms: 1700, race: r, packets: packets(0), mode: 'build', build: b, reset: true, note: '① 構築：線をつなぐ・回収する' },
         { ms: 2000, race: built, packets: packets(0), mode: 'route', route: mine, note: '② ルート：みんなの線が見える。道を描く' },
         { ms: 500, race: built, packets: packets(1), route: mine.slice(1), routes, note: '③ 実行：全員が同時に進む' },
         { ms: 500, race: built, packets: packets(2), route: mine.slice(2), routes, note: '③ 実行：全員が同時に進む' },
@@ -146,7 +148,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: '回収して使い回す',
-    text: '自分の線をタップして「♻ 回収 +1」を押すと、ストックが1本戻ります。通り過ぎた後ろの線を回収して、前に使い回そう。',
+    text: '構築中は自分の線が光ります。自分の線をタップして「♻ 回収 +1」を押すと、ストックが1本戻ります。「♻ 全部回収」でまとめて戻すこともできます。通り過ぎた後ろの線を、前に使い回そう。',
     scenes: () => {
       const r = moved(course([[P(0, 1), P(1, 1), 'P1'], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P1']], 1), [
         ['P1', P(2, 0), 1],
@@ -166,37 +168,47 @@ const DEMOS: readonly Demo[] = [
     },
   },
   {
-    title: '切って邪魔する',
-    text: 'ほかの人の線や初期の線は「✂ 切る」で切れます。ただし、ストックを1本ずっと失います（切られた人には1本戻ります）。',
+    title: 'トラップ',
+    text: '構築中に点をタップすると、トラップを1つ仕掛けられます（線のストックは使いません）。自分にしか見えず、ほかの人が踏むとそのターンはそこで止まります。踏まれると全員に見えるようになり、その場に残ります。もう一度タップで回収、別の点で移せます。',
     scenes: () => {
       const r = course([[P(0, 2), P(1, 2), 'P2'], [P(1, 2), P(2, 2), 'P2'], [P(0, 1), P(1, 1)]]);
-      const pk = [at('P1', P(0, 1)), at('P2', P(0, 2))];
-      const target = slot(P(1, 2), P(2, 2));
-      const after = course([[P(0, 2), P(1, 2), 'P2'], [P(0, 1), P(1, 1)]]);
+      const trapAt = P(1, 2);
+      const set = { ...r, traps: [{ owner: 'P1', at: trapAt, revealed: false }] };
+      const sprung = { ...r, traps: [{ owner: 'P1', at: trapAt, revealed: true }] };
+      const theirs = [P(0, 2), P(1, 2), P(2, 2)];
+      const routes = new Map<PlayerId, readonly Point[]>([['P2', theirs]]);
+      const pk = (p2: Point, trapped = false): RacePacketView[] => [
+        at('P1', P(0, 1)),
+        { ...at('P2', p2), ...(trapped ? { trapped } : {}) },
+      ];
       return [
-        { ms: 900, race: r, packets: pk, mode: 'build', reset: true },
-        { ms: 500, race: r, packets: pk, mode: 'build', finger: { x: 1.5, y: 2, down: true }, selected: target },
-        { ms: 1200, race: r, packets: pk, mode: 'build', finger: { x: 1.6, y: 1.6, down: false }, selected: target },
-        { ms: 1200, race: r, packets: pk, mode: 'build', build: build([], [[target.a, target.b]]), note: '✂ 切る：ストック −1' },
-        { ms: 1800, race: after, packets: pk, note: '締め切ると、▲ の線が消える' },
+        { ms: 900, race: r, packets: pk(P(0, 2)), mode: 'build', reset: true, note: '▲ が通りそうな点を狙う' },
+        { ms: 500, race: r, packets: pk(P(0, 2)), mode: 'build', finger: { x: 1, y: 2, down: true }, selectedNode: trapAt },
+        { ms: 1200, race: r, packets: pk(P(0, 2)), mode: 'build', finger: { x: 1.3, y: 1.6, down: false }, selectedNode: trapAt },
+        {
+          ms: 1300, race: r, packets: pk(P(0, 2)), mode: 'build', build: { adds: [], removes: [], trap: trapAt },
+          note: '仕掛けた（自分にしか見えない）',
+        },
+        { ms: 700, race: set, packets: pk(P(0, 2)), routes, note: '実行：▲ が進む' },
+        { ms: 2200, race: sprung, packets: pk(P(1, 2), true), routes, note: '踏んだら、このターンはそこで止まる' },
       ];
     },
   },
   {
     title: '重ね塗り',
-    text: '既にある線に「重ね塗り」すると、切られても1回分残ります（ストックを1本使います）。絶対に通りたい線の守りに。',
+    text: 'ほかの人の線は、持ち主が回収すると消えてしまいます。その線に「重ね塗り」しておくと、回収されても線が残ります（ストックを1本使います）。通りたい線の守りに。',
     scenes: () => {
       const line = slot(P(1, 1), P(2, 1));
-      const r = course([[P(0, 1), P(1, 1)], [line.a, line.b]]);
+      const r = course([[P(0, 1), P(1, 1)], [line.a, line.b, 'P2']]);
       const pk = [at('P1', P(0, 1)), at('P2', P(0, 2))];
-      const layered = course([[P(0, 1), P(1, 1)], [line.a, line.b, null, 'P1']]);
+      const layered = course([[P(0, 1), P(1, 1)], [line.a, line.b, 'P2', 'P1']]);
       const saved = course([[P(0, 1), P(1, 1)], [line.a, line.b, 'P1']]);
       return [
         { ms: 800, race: r, packets: pk, mode: 'build', finger: { x: 1.5, y: 1.1, down: true }, selected: line, reset: true },
         { ms: 1200, race: r, packets: pk, mode: 'build', finger: { x: 1.7, y: 0.6, down: false }, selected: line },
         { ms: 1200, race: r, packets: pk, mode: 'build', build: build([[line.a, line.b]]), note: '重ね塗り' },
         { ms: 1400, race: layered, packets: pk, note: '×2：2重になった' },
-        { ms: 1900, race: saved, packets: pk, note: '同時に切られても、1回分残る' },
+        { ms: 1900, race: saved, packets: pk, note: '▲ が回収しても、線は残る' },
       ];
     },
   },
@@ -295,9 +307,12 @@ function DemoPlayer({ demo }: { demo: Demo }) {
           route={scene.route ?? null}
           routes={scene.routes ?? null}
           onDraw={noop}
-          onCut={noop}
+          onRecycle={noop}
+          onRecycleAll={noop}
+          onCancelAdds={noop}
+          onTrap={noop}
           onRoute={noop}
-          demo={{ drag: scene.drag ?? null, selected: scene.selected ?? null }}
+          demo={{ drag: scene.drag ?? null, selected: scene.selected ?? null, selectedNode: scene.selectedNode ?? null }}
         />
         {finger && (
           <span

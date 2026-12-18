@@ -1,7 +1,18 @@
 import { createRace, EMPTY_BUILD, resolveBuilds, setBuild, type Point, type RaceState } from '@delipake/core';
 import { describe, expect, it } from 'vitest';
 import { toPx } from '../src/geometry';
-import { cutBuild, drawBuild, followPointer, raceBubbleActions, stepRoute, truncateRoute } from '../src/race/draft';
+import {
+  cancelAddsBuild,
+  drawBuild,
+  followPointer,
+  raceBubbleActions,
+  recycleAllBuild,
+  recycleBuild,
+  stepRoute,
+  trapBubbleActions,
+  trapBuild,
+  truncateRoute,
+} from '../src/race/draft';
 
 const p = (x: number, y: number): Point => ({ x, y });
 
@@ -30,6 +41,19 @@ describe('build draft', () => {
     expect(again.ok && again.next.adds).toHaveLength(0);
   });
 
+  it('offers cancelling every planned line once two or more are planned', () => {
+    const s = race();
+    const one = drawBuild(s, 'A', EMPTY_BUILD, { a: p(0, 1), b: p(1, 1) });
+    const b1 = one.ok ? one.next : EMPTY_BUILD;
+    expect(raceBubbleActions(s, 'A', b1, { a: p(0, 1), b: p(1, 1) }).map((a) => a.label)).toEqual(['つなぐのをやめる']);
+    const two = drawBuild(s, 'A', b1, { a: p(1, 1), b: p(2, 1) });
+    const b2 = two.ok ? two.next : EMPTY_BUILD;
+    const labels = raceBubbleActions(s, 'A', b2, { a: p(0, 1), b: p(1, 1) }).map((a) => a.label);
+    expect(labels).toEqual(['つなぐのをやめる', '↺ 全部やめる +2']);
+    const none = cancelAddsBuild(b2);
+    expect(none.ok && none.next.adds).toHaveLength(0);
+  });
+
   it('refuses beyond the stock', () => {
     const s = race();
     let b = EMPTY_BUILD;
@@ -41,14 +65,38 @@ describe('build draft', () => {
     expect(r.ok).toBe(false);
   });
 
-  it('offers recycling for your own line and cutting for others', () => {
-    let s = resolveBuilds((setBuild(race(), 'A', { adds: [[p(2, 0), p(3, 0)]], removes: [] }) as { state: RaceState }).state);
+  it('offers recycling for your own line and overpainting for others', () => {
+    let s = resolveBuilds(
+      (setBuild(race(), 'A', { adds: [[p(2, 0), p(3, 0)], [p(0, 1), p(1, 1)]], removes: [] }) as { state: RaceState }).state,
+    );
     s = { ...s, phase: 'build' };
-    expect(raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) })[0]!.label).toContain('回収');
-    expect(raceBubbleActions(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) })[0]!.label).toContain('切る');
-    expect(raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(0, 1), b: p(1, 1) })[0]!.label).toContain('つなぐ');
-    const cut = cutBuild(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) });
-    expect(cut.ok && cut.next.removes).toHaveLength(1);
+    const own = raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).map((a) => a.label);
+    expect(own).toEqual(['♻ 回収 +1', '♻ 全部回収 +2']);
+    expect(raceBubbleActions(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).map((a) => a.label)).toEqual(['重ね塗り']);
+    expect(raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(1, 1), b: p(2, 1) })[0]!.label).toContain('つなぐ');
+    const one = recycleBuild(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) });
+    expect(one.ok && one.next.removes).toHaveLength(1);
+    expect(recycleBuild(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).ok).toBe(false);
+    const all = recycleAllBuild(s, 'A', one.ok ? one.next : EMPTY_BUILD);
+    expect(all.ok && all.next.removes).toHaveLength(2);
+  });
+
+  it('places, moves and recycles the trap by tapping points', () => {
+    const s = race();
+    expect(trapBubbleActions(s, 'A', EMPTY_BUILD, p(1, 1))[0]!.label).toContain('仕掛ける');
+    const placed = trapBuild(s, 'A', EMPTY_BUILD, p(1, 1));
+    expect(placed.ok && placed.next.trap).toEqual(p(1, 1));
+    const b = placed.ok ? placed.next : EMPTY_BUILD;
+    expect(trapBubbleActions(s, 'A', b, p(2, 1))[0]!.label).toContain('移す');
+    expect(trapBubbleActions(s, 'A', b, p(1, 1))[0]!.label).toContain('回収');
+    // 下書きのトラップをもう一度押すと、取りやめ（盤面には何もないので下書きから外れる）
+    const undone = trapBuild(s, 'A', b, p(1, 1));
+    expect(undone.ok && 'trap' in undone.next).toBe(false);
+
+    // 盤面に仕掛けたトラップを押すと回収
+    const after = { ...resolveBuilds((setBuild(s, 'A', b) as { state: RaceState }).state), phase: 'build' as const };
+    const recycled = trapBuild(after, 'A', EMPTY_BUILD, p(1, 1));
+    expect(recycled.ok && recycled.next.trap).toBeNull();
   });
 });
 

@@ -3,13 +3,16 @@ import {
   edgeKey,
   findRaceEdge,
   hasOwnLayer,
+  knownTraps,
   nodeKey,
   raceOwner,
+  samePoint,
   type EdgePair,
   type PlayerId,
   type Point,
   type RaceBuild,
   type RaceState,
+  type RaceTrap,
 } from '@delipake/core';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
@@ -27,7 +30,15 @@ import {
   type Gesture,
 } from '../components/board/hitTest';
 import { Badge, DraftMark, DragLine, LayerCount } from '../components/board/parts';
-import { bubbleSide, followPointer, raceBubbleActions, truncateRoute } from './draft';
+import {
+  bubbleSide,
+  draftTrap,
+  followPointer,
+  raceBubbleActions,
+  trapBubbleActions,
+  truncateRoute,
+  type RaceBubbleAction,
+} from './draft';
 
 export type RaceBoardMode = 'build' | 'route' | 'view';
 
@@ -35,6 +46,8 @@ export interface RacePacketView {
   readonly player: PlayerId;
   readonly position: Point;
   readonly finished: boolean;
+  /** 実行中、トラップを踏んで止まった */
+  readonly trapped?: boolean;
 }
 
 interface Props {
@@ -42,7 +55,7 @@ interface Props {
   packets: readonly RacePacketView[];
   /** この端末のプレイヤー（下書き・道・経由地点の✓はこの人の分を出す） */
   me: PlayerId | null;
-  /** build：線をつなぐ・切る／route：道を描く／view：見るだけ */
+  /** build：線をつなぐ・回収する・トラップを仕掛ける／route：道を描く／view：見るだけ */
   mode: RaceBoardMode;
   /** 自分の構築の下書き */
   build: RaceBuild | null;
@@ -50,17 +63,22 @@ interface Props {
   route: readonly Point[] | null;
   /** 実行中に見せる全員の道 */
   routes?: ReadonlyMap<PlayerId, readonly Point[]> | null;
-  /** 構築の結果、他の人に切られて消えた線（ルート決定中に知らせる） */
+  /** 構築の結果、持ち主が回収して消えた線（ルート決定中に知らせる） */
   lost?: readonly EdgePair[] | null;
+  /** 盤面のトラップ（省略なら race.traps）。me に見えるものだけを表示する */
+  traps?: readonly RaceTrap[];
   onDraw: (slot: Slot) => void;
-  onCut: (slot: Slot) => void;
+  onRecycle: (slot: Slot) => void;
+  onRecycleAll: () => void;
+  onCancelAdds: () => void;
+  onTrap: (at: Point) => void;
   onRoute: (route: Point[]) => void;
   /** 見える範囲に入れておく点（自分のパケット）。外に出そうになったら自動でスクロールする */
   follow?: Point | null;
   /** 開始時の演出：ゴールまで流して見せてから、自分のパケット（home）へ戻る。id が変わるたびに1回 */
   tour?: { readonly id: number; readonly goal: Point; readonly home: Point } | null;
-  /** 図解用：操作しなくても、なぞり中の線・選んだ線と吹き出しを表示する */
-  demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null };
+  /** 図解用：操作しなくても、なぞり中の線・選んだ線（点）と吹き出しを表示する */
+  demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null; readonly selectedNode?: Point | null };
   className?: string;
 }
 
@@ -82,9 +100,13 @@ const EDGE_SCROLL_STEP = 14;
 /** 道どうしが重ならないよう、プレイヤーごとに少しずらす */
 const ROUTE_SHIFT = [-7, -2, 3, 8];
 const SECTION_NAMES = ['1st', '2nd', '3rd', '4th', '5th'];
+/** 点をタップしたとみなす、点の中心からの距離（これより外なら線を選ぶ） */
+const NODE_TAP_R = 26;
+
+type Selection = { readonly kind: 'slot'; readonly slot: Slot } | { readonly kind: 'node'; readonly at: Point };
 
 export const RaceBoard = memo(function RaceBoard(props: Props) {
-  const { race, packets, me, mode, onDraw, onCut, onRoute } = props;
+  const { race, packets, me, mode, onDraw, onRecycle, onRecycleAll, onCancelAdds, onTrap, onRoute } = props;
   const build = mode === 'build' ? props.build : null;
   const { width, height } = boardSize(race.config);
   const slots = allSlots(race.config);
@@ -96,15 +118,24 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const pan = useRef<{ x: number; left: number } | null>(null);
   /** 道を描いている最中の道（親の再描画を待たずに続けられるよう、ここに持つ） */
   const drawing = useRef<Point[] | null>(null);
-  const [more, setMore] = useState({ left: false, right: false });
+  /** 横スクロールの状態：左右にまだ続くか、見えている範囲（全体に対する割合） */
+  const [more, setMore] = useState({ left: false, right: false, start: 0, size: 1 });
   const updateMore = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const next = { left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 };
-    setMore((cur) => (cur.left === next.left && cur.right === next.right ? cur : next));
+    const next = {
+      left: el.scrollLeft > 2,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+      start: el.scrollWidth > 0 ? el.scrollLeft / el.scrollWidth : 0,
+      size: el.scrollWidth > 0 ? Math.min(1, el.clientWidth / el.scrollWidth) : 1,
+    };
+    setMore((cur) =>
+      cur.left === next.left && cur.right === next.right && Math.abs(cur.start - next.start) < 1e-4 && cur.size === next.size
+        ? cur
+        : next,
+    );
   };
   useEffect(() => {
     const el = scrollRef.current;
@@ -153,7 +184,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   }, [follow?.x, follow?.y, width]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [selected, setSelected] = useState<Slot | null>(null);
+  const [selected, setSelected] = useState<Selection | null>(null);
   const reset = () => {
     gesture.current = null;
     drawing.current = null;
@@ -163,7 +194,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     reset();
     setSelected(null);
   }, [mode]);
-  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${[...removeKeys].join(',')}`;
+  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${[...removeKeys].join(',')}/${build?.trap === undefined ? '-' : build.trap ? nodeKey(build.trap) : 'x'}`;
   const edgesKey = race.edges.map((e) => `${edgeKey(e.a, e.b)}:${e.layers.join('.')}`).join(';');
   useEffect(() => setSelected(null), [draftKey, edgesKey]);
   useEffect(() => () => reset(), []);
@@ -175,22 +206,11 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     return { x: p.x, y: p.y };
   };
 
-  const startPan = (e: PointerEvent<SVGSVGElement>) => {
-    if (scrollRef.current) pan.current = { x: e.clientX, left: scrollRef.current.scrollLeft };
-  };
-
+  // 盤面は指やマウスで引っぱっても動かさない（横送りは下のスクロールバーと左右のボタンで行う）
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (!e.isPrimary) return;
     stopTour();
-    pan.current = null;
-    if (mode === 'view') {
-      // 見るだけのときは盤面を動かすだけ（指なら、ブラウザの横スクロールにまかせる）
-      if (e.pointerType !== 'touch') {
-        startPan(e);
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }
-      return;
-    }
+    if (mode === 'view') return;
     const at = toSvg(e);
     if (!at) return;
     const { node, slot } = pressTarget(race.config, slots, at);
@@ -205,14 +225,11 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       if (from) {
         drawing.current = from;
         if (from.length !== route.length) onRoute(from);
-      } else {
-        startPan(e);
       }
       return;
     }
 
     gesture.current = { start: at, node, slot };
-    if (!node) startPan(e);
   };
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
@@ -233,15 +250,6 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       }
       return;
     }
-    const p = pan.current;
-    if (p && scrollRef.current && (!gesture.current || Math.abs(e.clientX - p.x) >= MOVE_TOL || mode !== 'build')) {
-      if (Math.abs(e.clientX - p.x) >= MOVE_TOL) {
-        gesture.current = null;
-        setSelected(null);
-      }
-      scrollRef.current.scrollLeft = p.left - (e.clientX - p.x);
-      return;
-    }
     const g = gesture.current;
     if (!g) return;
     const at = toSvg(e);
@@ -256,7 +264,6 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   };
 
   const onPointerUp = () => {
-    pan.current = null;
     if (drawing.current) {
       reset();
       return;
@@ -266,22 +273,60 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     const tapped = g && !drag;
     reset();
     if (done) onDraw(done);
-    else if (tapped) setSelected((cur) => (g.slot && !(cur && sameSlot(cur, g.slot)) ? g.slot : null));
+    else if (tapped) {
+      // 点の近くなら点（トラップ）、そうでなければ線を選ぶ。同じものをもう一度押したら閉じる
+      const nearNode =
+        g.node && Math.hypot(g.start.x - toPx(g.node.x), g.start.y - toPx(g.node.y)) <= NODE_TAP_R ? g.node : null;
+      const next: Selection | null = nearNode
+        ? { kind: 'node', at: nearNode }
+        : g.slot
+          ? { kind: 'slot', slot: g.slot }
+          : null;
+      setSelected((cur) => (next && cur && sameSelection(cur, next) ? null : next));
+    }
   };
 
   const interactive = mode === 'build';
   // 図解（demo）では操作の代わりに demo の内容を表示する
-  const shownSelected = props.demo ? (props.demo.selected ?? null) : interactive ? selected : null;
-  const shownDrag = drag ?? props.demo?.drag ?? null;
-  const bubble =
-    shownSelected && me
-      ? {
-          actions: raceBubbleActions(race, me, props.build ?? { adds: [], removes: [] }, shownSelected),
-          side: bubbleSide(race, shownSelected),
-          x: (toPx(shownSelected.a.x) + toPx(shownSelected.b.x)) / 2,
-          y: (toPx(shownSelected.a.y) + toPx(shownSelected.b.y)) / 2,
-        }
+  const demoSelected: Selection | null = props.demo?.selected
+    ? { kind: 'slot', slot: props.demo.selected }
+    : props.demo?.selectedNode
+      ? { kind: 'node', at: props.demo.selectedNode }
       : null;
+  const shownSelected = props.demo ? demoSelected : interactive ? selected : null;
+  const shownSlot = shownSelected?.kind === 'slot' ? shownSelected.slot : null;
+  const shownDrag = drag ?? props.demo?.drag ?? null;
+  const draft = props.build ?? { adds: [], removes: [] };
+  const bubble: { actions: RaceBubbleAction[]; side: BubbleSide; x: number; y: number } | null =
+    !shownSelected || !me
+      ? null
+      : shownSelected.kind === 'slot'
+        ? {
+            actions: raceBubbleActions(race, me, draft, shownSelected.slot),
+            side: bubbleSide(race, shownSelected.slot),
+            x: (toPx(shownSelected.slot.a.x) + toPx(shownSelected.slot.b.x)) / 2,
+            y: (toPx(shownSelected.slot.a.y) + toPx(shownSelected.slot.b.y)) / 2,
+          }
+        : {
+            actions: trapBubbleActions(race, me, draft, shownSelected.at),
+            side: shownSelected.at.y === 0 ? 'down' : 'up',
+            x: toPx(shownSelected.at.x),
+            y: toPx(shownSelected.at.y),
+          };
+
+  // 見えるトラップ：自分のもの（下書きを反映）と、踏まれて見つかったもの
+  const myTrap = me ? draftTrap(race, me, build) : null;
+  const shownTraps = [
+    ...knownTraps({ traps: props.traps ?? race.traps }, me).filter((t) => t.owner !== me),
+    ...(me && myTrap
+      ? [{
+          owner: me,
+          at: myTrap,
+          revealed: (props.traps ?? race.traps).some((t) => t.owner === me && t.revealed && samePoint(t.at, myTrap)),
+          draft: build?.trap !== undefined,
+        }]
+      : []),
+  ];
 
   const bubbleRef = useRef<HTMLDivElement>(null);
   const bubbleKey = bubble ? `${bubble.x},${bubble.y},${bubble.side},${bubble.actions.map((a) => a.label).join('/')}` : null;
@@ -320,7 +365,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const others = props.routes ?? null;
 
   return (
-    <div className={`board-view ${more.left ? 'more-left' : ''} ${more.right ? 'more-right' : ''}`}>
+    <div className={`board-view race-view ${more.left ? 'more-left' : ''} ${more.right ? 'more-right' : ''}`}>
       {(['left', 'right'] as const).map((side) =>
         more[side] ? (
           <button
@@ -402,17 +447,21 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 const layers = e.layers.length;
                 const removing = removeKeys.has(key) && layers === 1;
                 const xy = { x1: toPx(e.a.x), y1: toPx(e.a.y), x2: toPx(e.b.x), y2: toPx(e.b.y) };
+                // 構築中は自分の線（重なりの下にあっても）を光らせ、それ以外は少し暗くする
+                const mine = !!build && !!me && hasOwnLayer(e, me) && !removeKeys.has(key);
+                const dim = !!build && !mine;
                 return (
                   <g key={key}>
+                    {mine && <line {...xy} className="edge-mine" stroke={myColor} strokeWidth={26} />}
                     {layers > 1 && (
-                      <line {...xy} stroke={color} strokeWidth={9 + 8 * (layers - 1)} opacity={0.3} />
+                      <line {...xy} stroke={color} strokeWidth={9 + 8 * (layers - 1)} opacity={dim ? 0.15 : 0.3} />
                     )}
                     <line
                       {...xy}
                       className={removing ? 'edge-removing' : undefined}
                       stroke={color}
                       strokeWidth={owner ? 9 : 7}
-                      opacity={removing ? 0.25 : 1}
+                      opacity={removing ? 0.25 : dim ? 0.5 : 1}
                       strokeDasharray={removing ? '10 8' : undefined}
                       filter={owner && !removing ? 'url(#glow)' : undefined}
                     />
@@ -429,7 +478,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                   filter="url(#glow)"
                 />
               ))}
-              {/* 他の人に切られて消えた自分の線 */}
+              {/* 持ち主が回収して消えた線 */}
               {(props.lost ?? []).map(([a, b]) => (
                 <line
                   key={`lost-${edgeKey(a, b)}`}
@@ -451,8 +500,9 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                   const cy = (toPx(e.a.y) + toPx(e.b.y)) / 2;
                   const owner = raceOwner(e);
                   const color = owner ? playerStyle(owner).color : INITIAL_EDGE_COLOR;
+                  const dim = !!build && !(me && hasOwnLayer(e, me));
                   return (
-                    <g key={edgeKey(e.a, e.b)} transform={`translate(${cx} ${cy})`}>
+                    <g key={edgeKey(e.a, e.b)} transform={`translate(${cx} ${cy})`} opacity={dim ? 0.55 : 1}>
                       <circle r={11} fill="#0b0f1a" stroke={color} strokeWidth={2} />
                       <text className="edge-symbol" fill={color}>{owner ? playerStyle(owner).symbol : ''}</text>
                       {e.layers.length > 1 && <LayerCount count={e.layers.length} color={color} />}
@@ -461,16 +511,16 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 })}
             </g>
 
-            {shownSelected && (
+            {shownSlot && (
               <line
                 className="edge-selected"
-                x1={toPx(shownSelected.a.x)} y1={toPx(shownSelected.a.y)}
-                x2={toPx(shownSelected.b.x)} y2={toPx(shownSelected.b.y)}
+                x1={toPx(shownSlot.a.x)} y1={toPx(shownSlot.a.y)}
+                x2={toPx(shownSlot.b.x)} y2={toPx(shownSlot.b.y)}
                 pointerEvents="none"
               />
             )}
 
-            {/* 下書きの印：つなぐ ＋、重ね塗り 重、回収 ♻、切る × */}
+            {/* 下書きの印：つなぐ ＋、重ね塗り 重、回収 ♻ */}
             {draftAdds.map((p) => (
               <DraftMark
                 key={edgeKey(p[0], p[1])}
@@ -479,13 +529,11 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 text={findRaceEdge(race.edges, p[0], p[1]) ? '重' : '+'}
               />
             ))}
-            {draftRemoves.map((p) => {
-              const e = findRaceEdge(race.edges, p[0], p[1]);
-              const own = !!e && !!me && hasOwnLayer(e, me);
-              return <DraftMark key={edgeKey(p[0], p[1])} pair={p} color={own ? '#94a3b8' : '#f87171'} text={own ? '♻' : '×'} />;
-            })}
+            {draftRemoves.map((p) => (
+              <DraftMark key={edgeKey(p[0], p[1])} pair={p} color="#94a3b8" text="♻" />
+            ))}
             {(props.lost ?? []).map((p) => (
-              <DraftMark key={`lost-${edgeKey(p[0], p[1])}`} pair={p} color="#f87171" text="✂" />
+              <DraftMark key={`lost-${edgeKey(p[0], p[1])}`} pair={p} color="#f87171" text="♻" />
             ))}
 
             {/* ノード */}
@@ -495,6 +543,21 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                   <circle key={`${x},${y}`} cx={toPx(x)} cy={toPx(y)} r={NODE_R} />
                 )),
               )}
+            </g>
+
+            {shownSelected?.kind === 'node' && (
+              <circle
+                className="node-selected"
+                cx={toPx(shownSelected.at.x)} cy={toPx(shownSelected.at.y)} r={24}
+                pointerEvents="none"
+              />
+            )}
+
+            {/* トラップ */}
+            <g pointerEvents="none">
+              {shownTraps.map((t) => (
+                <TrapMark key={t.owner} at={t.at} color={playerStyle(t.owner).color} draft={'draft' in t && t.draft} revealed={t.revealed} />
+              ))}
             </g>
 
             {/* 経由地点とゴール：自分の分は大きく、ほかの人の分はその人の色で小さく薄く */}
@@ -578,6 +641,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     )}
                     <PacketSprite tapeColor={st.color} pixel={3.5} />
                     {p.finished && <Badge text="✓" color="#4ade80" />}
+                    {p.trapped && !p.finished && <Badge text="!" color="#f87171" />}
                   </g>
                 );
               })}
@@ -606,8 +670,11 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     if (!interactive) return;
                     setSelected(null);
                     navigator.vibrate?.(15);
-                    if (a.kind === 'draw') onDraw(shownSelected);
-                    else onCut(shownSelected);
+                    if (shownSelected.kind === 'node') onTrap(shownSelected.at);
+                    else if (a.kind === 'draw') onDraw(shownSelected.slot);
+                    else if (a.kind === 'recycleAll') onRecycleAll();
+                    else if (a.kind === 'cancelAdds') onCancelAdds();
+                    else onRecycle(shownSelected.slot);
                   }}
                 >
                   {a.label}
@@ -617,9 +684,90 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
           )}
         </div>
       </div>
+      {more.size < 1 && <BoardScrollbar view={scrollRef} start={more.start} size={more.size} onUse={stopTour} />}
     </div>
   );
 });
+
+const sameSelection = (x: Selection, y: Selection): boolean =>
+  x.kind === 'slot' ? y.kind === 'slot' && sameSlot(x.slot, y.slot) : y.kind === 'node' && samePoint(x.at, y.at);
+
+/**
+ * 盤面の下のスクロールバー。盤面そのものは引っぱっても動かないので、横送りはここで行う。
+ * つまみを引くか、溝を押す（押した所へ飛んで、そのまま引ける）。ホイールでも動く。
+ */
+function BoardScrollbar(props: {
+  view: { readonly current: HTMLDivElement | null };
+  start: number;
+  size: number;
+  onUse: () => void;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const grab = useRef<number | null>(null);
+  /** 溝の上の位置（0〜1）につまみの grab の位置が来るように送る */
+  const moveTo = (clientX: number) => {
+    const el = props.view.current;
+    const box = track.current?.getBoundingClientRect();
+    if (!el || !box || grab.current === null || box.width === 0) return;
+    const ratio = (clientX - box.left) / box.width - grab.current;
+    el.scrollLeft = ratio * el.scrollWidth;
+  };
+  return (
+    <div
+      ref={track}
+      className="board-scrollbar"
+      role="scrollbar"
+      aria-orientation="horizontal"
+      aria-label="盤面の横スクロール"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round((props.start / Math.max(1e-6, 1 - props.size)) * 100)}
+      onPointerDown={(e) => {
+        if (!e.isPrimary) return;
+        props.onUse();
+        const box = e.currentTarget.getBoundingClientRect();
+        const at = (e.clientX - box.left) / box.width;
+        // つまみの上ならつかんだ位置を保ち、溝ならつまみの真ん中を合わせる
+        grab.current = at >= props.start && at <= props.start + props.size ? at - props.start : props.size / 2;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        moveTo(e.clientX);
+      }}
+      onPointerMove={(e) => moveTo(e.clientX)}
+      onPointerUp={() => (grab.current = null)}
+      onPointerCancel={() => (grab.current = null)}
+      onWheel={(e) => {
+        const el = props.view.current;
+        if (el) el.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      }}
+    >
+      <div className="board-scrollbar-thumb" style={{ left: `${props.start * 100}%`, width: `${props.size * 100}%` }} />
+    </div>
+  );
+}
+
+/** トラップの印：持ち主の色のとげのある円。下書きは点線、ほかの人に見つかったものは光らせる */
+function TrapMark({ at, color, draft, revealed }: { at: Point; color: string; draft: boolean; revealed: boolean }) {
+  const spikes = Array.from({ length: 16 }, (_, i) => {
+    const r = i % 2 === 0 ? 24 : 15;
+    const a = (i / 16) * Math.PI * 2;
+    return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`;
+  }).join(' ');
+  return (
+    <g transform={`translate(${toPx(at.x)} ${toPx(at.y)})`} className={`trap ${draft ? 'draft' : ''} ${revealed ? 'revealed' : ''}`}>
+      <polygon
+        points={spikes}
+        fill="#0b0f1a"
+        stroke={color}
+        strokeWidth={3}
+        strokeLinejoin="round"
+        strokeDasharray={draft ? '5 4' : undefined}
+        filter={revealed ? 'url(#glow-box)' : undefined}
+      />
+      <text className="trap-text" fill={color}>!</text>
+    </g>
+  );
+}
 
 /**
  * 自分の道。先端に矢印を出し、描いている間（editing）は矢印を光らせて「ここから続けて描ける」と知らせる。

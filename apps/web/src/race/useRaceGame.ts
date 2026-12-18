@@ -18,12 +18,13 @@ import {
   type RaceBuild,
   type RaceFrame,
   type RaceState,
+  type RaceTrap,
 } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Slot } from '../geometry';
 import { PLAYER_STYLES } from '../theme';
 import { usePausableClock, useTicker } from '../cpu/clock';
-import { cutBuild, drawBuild } from './draft';
+import { cancelAddsBuild, drawBuild, recycleAllBuild, recycleBuild, trapBuild, type DraftResult } from './draft';
 import type { RacePacketView } from './RaceBoard';
 
 /** ルート構築フェーズの制限時間 */
@@ -40,7 +41,7 @@ const AUTO_MS = 700;
 /** この端末のプレイヤー。残りの席はボットが操作する */
 export const ME: PlayerId = 'P1';
 
-/** ボットの名前と性格（妨害する確率。妨害はストックをずっと失うので控えめ） */
+/** ボットの名前と性格（トラップで妨害する確率） */
 export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number }[] = [
   { name: 'ハコスケ', aggression: 0.3 },
   { name: 'ガムテ', aggression: 0.45 },
@@ -61,8 +62,12 @@ export interface RaceController {
   readonly names: ReadonlyMap<PlayerId, string>;
   readonly build: RaceBuild;
   readonly route: readonly Point[];
-  /** 構築の結果、他の人に切られて消えた線 */
+  /** 構築の結果、持ち主が回収して消えた線 */
   readonly lost: readonly EdgePair[];
+  /** 盤面のトラップ（実行中は、踏まれた時点で見えるようになる） */
+  readonly traps: readonly RaceTrap[];
+  /** 実行中にトラップを踏んだ人と、そのトラップの持ち主 */
+  readonly sprung: readonly { readonly player: PlayerId; readonly owner: PlayerId }[];
   readonly packets: readonly RacePacketView[];
   /** 実行中に見せる全員の道 */
   readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
@@ -73,7 +78,11 @@ export interface RaceController {
   readonly notice: string | null;
   readonly finishedMe: boolean;
   draw(slot: Slot): void;
-  cut(slot: Slot): void;
+  recycle(slot: Slot): void;
+  recycleAll(): void;
+  /** この構築でつなぐ予定の線をすべて取りやめる */
+  cancelAdds(): void;
+  trap(at: Point): void;
   undo: (() => void) | null;
   redo: (() => void) | null;
   /** 構築を締め切る（準備OK） */
@@ -95,7 +104,7 @@ function packetsAt(base: RaceState, frames: readonly RaceFrame[], played: number
   for (const frame of frames.slice(0, played)) {
     for (const m of frame.moves) {
       const prev = views.get(m.player);
-      if (prev) views.set(m.player, { ...prev, position: m.to, finished: prev.finished || m.finished });
+      if (prev) views.set(m.player, { ...prev, position: m.to, finished: prev.finished || m.finished, trapped: !!m.trapped });
     }
   }
   return [...views.values()];
@@ -164,24 +173,20 @@ export function useRaceGame() {
     [build],
   );
   const canBuild = race?.phase === 'build' && !execution && !paused && !finishedMe;
-  const draw = useCallback(
-    (slot: Slot) => {
+  const apply = useCallback(
+    (edit: (race: RaceState, build: RaceBuild) => DraftResult) => {
       if (!race || !canBuild) return;
-      const r = drawBuild(race, ME, build, slot);
+      const r = edit(race, build);
       if (r.ok) changeBuild(r.next);
       else setNotice(r.notice);
     },
     [race, canBuild, build, changeBuild],
   );
-  const cut = useCallback(
-    (slot: Slot) => {
-      if (!race || !canBuild) return;
-      const r = cutBuild(race, ME, build, slot);
-      if (r.ok) changeBuild(r.next);
-      else setNotice(r.notice);
-    },
-    [race, canBuild, build, changeBuild],
-  );
+  const draw = useCallback((slot: Slot) => apply((r, b) => drawBuild(r, ME, b, slot)), [apply]);
+  const recycle = useCallback((slot: Slot) => apply((r, b) => recycleBuild(r, ME, b, slot)), [apply]);
+  const recycleAll = useCallback(() => apply((r, b) => recycleAllBuild(r, ME, b)), [apply]);
+  const cancelAdds = useCallback(() => apply((_, b) => cancelAddsBuild(b)), [apply]);
+  const trap = useCallback((at: Point) => apply((r, b) => trapBuild(r, ME, b, at)), [apply]);
   const undo =
     canBuild && history.past.length > 0
       ? () => {
@@ -310,6 +315,23 @@ export function useRaceGame() {
     [race, execution, played],
   );
 
+  // 実行中は、踏まれたトラップをその歩から見せる
+  const sprung = useMemo(
+    () =>
+      execution
+        ? execution.frames
+            .slice(0, played)
+            .flatMap((f) => f.moves)
+            .flatMap((m) => (m.trapped ? [{ player: m.player, owner: m.trapped }] : []))
+        : [],
+    [execution, played],
+  );
+  const traps = useMemo(() => {
+    if (!execution) return race?.traps ?? [];
+    const owners = new Set(sprung.map((x) => x.owner));
+    return execution.base.traps.map((t) => (owners.has(t.owner) ? { ...t, revealed: true } : t));
+  }, [race, execution, sprung]);
+
   const finished = race?.phase === 'finished' && !execution;
   const controller: RaceController | null = race
     ? {
@@ -319,6 +341,8 @@ export function useRaceGame() {
         build,
         route,
         lost,
+        traps,
+        sprung,
         packets,
         routes: execution?.routes ?? null,
         execution: execution ? { played, total: execution.frames.length } : null,
@@ -327,7 +351,10 @@ export function useRaceGame() {
         notice,
         finishedMe,
         draw,
-        cut,
+        recycle,
+        recycleAll,
+        cancelAdds,
+        trap,
         undo,
         redo,
         ready: () => {

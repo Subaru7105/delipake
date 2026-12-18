@@ -11,14 +11,17 @@ import {
   executeRace,
   findRaceEdge,
   isFinished,
+  knownTraps,
   packetOf,
   raceStock,
   resolveBuilds,
   setBuild,
   setRoute,
   stockAfter,
+  trapOf,
   type EdgePair,
   type Point,
+  type RaceBuild,
   type RaceState,
 } from '../src/index.js';
 
@@ -43,6 +46,12 @@ function build(s: RaceState, player: string, adds: EdgePair[], removes: EdgePair
   return r.state;
 }
 
+function setBuildOk(s: RaceState, player: string, b: RaceBuild): RaceState {
+  const r = setBuild(s, player, b);
+  if (!r.ok) throw new Error(r.error);
+  return r.state;
+}
+
 function route(s: RaceState, player: string, points: Point[]): RaceState {
   const r = setRoute(s, player, points);
   if (!r.ok) throw new Error(r.error);
@@ -50,7 +59,7 @@ function route(s: RaceState, player: string, points: Point[]): RaceState {
 }
 
 describe('stock', () => {
-  it('adding uses stock, cutting your own line gives it back, cutting others loses it for good', () => {
+  it('adding uses stock and recycling your own line gives it back', () => {
     let s = small([e(1, 0, 2, 0)]);
     expect(raceStock(s, 'A')).toBe(3);
     s = build(s, 'A', [e(0, 0, 1, 0)]);
@@ -58,12 +67,10 @@ describe('stock', () => {
     expect(raceStock(s, 'A')).toBe(2);
 
     s = { ...s, phase: 'build' };
-    // 自分の線を回収（+1）して、初期線を切る（-1）
-    expect(stockAfter(s, 'A', { adds: [], removes: [e(0, 0, 1, 0), e(1, 0, 2, 0)] })).toBe(2);
-    s = resolveBuilds(build(s, 'A', [], [e(0, 0, 1, 0), e(1, 0, 2, 0)]));
-    expect(s.edges).toHaveLength(0);
-    expect(s.spent.A).toBe(1);
-    expect(raceStock(s, 'A')).toBe(2);
+    expect(stockAfter(s, 'A', { adds: [], removes: [e(0, 0, 1, 0)] })).toBe(3);
+    s = resolveBuilds(build(s, 'A', [], [e(0, 0, 1, 0)]));
+    expect(s.edges).toHaveLength(1);
+    expect(raceStock(s, 'A')).toBe(3);
   });
 
   it('rejects a build beyond the stock, but recycling makes room in the same turn', () => {
@@ -74,32 +81,35 @@ describe('stock', () => {
     expect(checkBuild(s, 'A', { adds: [e(0, 0, 0, 1)], removes: [e(2, 0, 3, 0)] })).toBeNull();
   });
 
-  it('rejects the same edge twice and cutting where there is no line', () => {
-    const s = small();
+  it('rejects the same edge twice, removing lines that are not yours, and overpainting your own line', () => {
+    let s = small([e(1, 1, 2, 1)]);
     expect(checkBuild(s, 'A', { adds: [e(0, 0, 1, 0), e(1, 0, 0, 0)], removes: [] })).toBe('same_edge_twice');
     expect(checkBuild(s, 'A', { adds: [], removes: [e(0, 0, 1, 0)] })).toBe('edge_not_found');
+    expect(checkBuild(s, 'A', { adds: [], removes: [e(1, 1, 2, 1)] })).toBe('not_own');
     expect(checkBuild(s, 'A', { adds: [e(0, 0, 2, 0)], removes: [] })).toBe('not_adjacent');
+    s = { ...resolveBuilds(build(s, 'B', [e(0, 2, 1, 2)])), phase: 'build' };
+    expect(checkBuild(s, 'B', { adds: [e(0, 2, 1, 2)], removes: [] })).toBe('already_own');
+    expect(checkBuild(s, 'A', { adds: [], removes: [e(0, 2, 1, 2)] })).toBe('not_own');
   });
 });
 
 describe('simultaneous build', () => {
-  it('applies every add before any cut, so overpainting saves a line cut in the same turn', () => {
-    let s = small([e(1, 1, 2, 1)]);
+  it('keeps a line you overpainted when its owner recycles it in the same turn', () => {
+    let s = small();
+    s = { ...resolveBuilds(build(s, 'B', [e(1, 1, 2, 1)])), phase: 'build' };
     s = build(s, 'A', [e(1, 1, 2, 1)]); // 重ね塗り
-    s = build(s, 'B', [], [e(1, 1, 2, 1)]); // 同時に切る
+    s = build(s, 'B', [], [e(1, 1, 2, 1)]); // 同時に持ち主が回収
     s = resolveBuilds(s);
-    const edge = findRaceEdge(s.edges, p(1, 1), p(2, 1));
-    expect(edge?.layers).toEqual(['A']);
-    expect(s.spent.B).toBe(1);
+    expect(findRaceEdge(s.edges, p(1, 1), p(2, 1))?.layers).toEqual(['A']);
+    expect(raceStock(s, 'B')).toBe(3);
+    expect(raceStock(s, 'A')).toBe(2);
   });
 
-  it('returns the line to its owner when someone else cuts it', () => {
+  it('removes a line when its only owner recycles it', () => {
     let s = small();
-    s = resolveBuilds(build(s, 'A', [e(0, 0, 1, 0)]));
-    expect(raceStock(s, 'A')).toBe(2);
-    s = resolveBuilds(build({ ...s, phase: 'build' }, 'B', [], [e(0, 0, 1, 0)]));
-    expect(raceStock(s, 'A')).toBe(3);
-    expect(raceStock(s, 'B')).toBe(2);
+    s = { ...resolveBuilds(build(s, 'B', [e(1, 1, 2, 1)])), phase: 'build' };
+    s = resolveBuilds(build(s, 'B', [], [e(1, 1, 2, 1)]));
+    expect(s.edges).toHaveLength(0);
   });
 
   it('shows your own draft only', () => {
@@ -107,6 +117,47 @@ describe('simultaneous build', () => {
     s = build(s, 'B', [e(0, 2, 1, 2)]);
     const mine = edgesWithBuild(s, 'A', { adds: [e(0, 0, 1, 0)], removes: [] });
     expect(mine.map((x) => x.layers)).toEqual([['A']]);
+  });
+});
+
+describe('traps', () => {
+  const lines = [e(0, 0, 1, 0), e(1, 0, 2, 0), e(0, 2, 1, 2), e(1, 2, 2, 2), e(2, 0, 2, 1), e(2, 2, 2, 1)];
+
+  it('places, moves and recycles one trap per player', () => {
+    let s = small();
+    expect(checkBuild(s, 'A', { adds: [], removes: [], trap: null })).toBe('no_trap');
+    s = resolveBuilds(setBuildOk(s, 'A', { adds: [], removes: [], trap: p(1, 0) }));
+    expect(trapOf(s, 'A')).toEqual({ owner: 'A', at: p(1, 0), revealed: false });
+    s = resolveBuilds(setBuildOk({ ...s, phase: 'build' }, 'A', { adds: [], removes: [], trap: p(3, 0) }));
+    expect(s.traps).toEqual([{ owner: 'A', at: p(3, 0), revealed: false }]);
+    s = resolveBuilds(setBuildOk({ ...s, phase: 'build' }, 'A', { adds: [], removes: [], trap: null }));
+    expect(s.traps).toEqual([]);
+  });
+
+  it("stops someone else's packet on the trap, reveals it and leaves it there; the owner passes freely", () => {
+    let s = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 2) }));
+    expect(knownTraps(s, 'B')).toEqual([]);
+    expect(knownTraps(s, 'A')).toHaveLength(1);
+    s = route(s, 'B', [p(0, 2), p(1, 2), p(2, 2), p(2, 1)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    expect(frames).toHaveLength(1);
+    expect(frames[0]!.moves[0]!.trapped).toBe('A');
+    expect(packetOf(state, 'B')!.position).toEqual(p(1, 2));
+    expect(state.traps).toEqual([{ owner: 'A', at: p(1, 2), revealed: true }]);
+    expect(knownTraps(state, 'B')).toHaveLength(1);
+
+    // 仕掛けた本人は踏んでも止まらない
+    let t = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 0) }));
+    t = route(t, 'A', [p(0, 0), p(1, 0), p(2, 0), p(2, 1)]);
+    expect(executeRace(closeRoutes(t)).frames).toHaveLength(3);
+  });
+
+  it('hides a trap again when it is moved', () => {
+    let s = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 2) }));
+    s = executeRace(closeRoutes(route(s, 'B', [p(0, 2), p(1, 2)]))).state;
+    expect(s.traps[0]!.revealed).toBe(true);
+    s = resolveBuilds(setBuildOk(s, 'A', { adds: [], removes: [], trap: p(1, 0) }));
+    expect(s.traps).toEqual([{ owner: 'A', at: p(1, 0), revealed: false }]);
   });
 });
 
@@ -180,7 +231,7 @@ describe('standard race', () => {
     expect(packetOf(state, 'A')!.next).toBe(0);
   });
 
-  it('bots finish within the turn limit, with or without sabotage', () => {
+  it('bots finish within the turn limit, with or without traps', () => {
     for (const aggression of [0, 0.5]) {
       let seed = 7;
       const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -188,8 +239,7 @@ describe('standard race', () => {
       while (s.phase !== 'finished') {
         for (const id of s.players) {
           if (isFinished(packetOf(s, id)!, s)) continue;
-          const b = decideRaceBuild(s, id, { aggression, random });
-          s = build(s, id, [...b.adds], [...b.removes]);
+          s = setBuildOk(s, id, decideRaceBuild(s, id, { aggression, random }));
         }
         s = resolveBuilds(s);
         for (const id of s.players) {
@@ -211,7 +261,7 @@ describe('standard race', () => {
         if (isFinished(packetOf(s, id)!, s)) continue;
         const b = decideRaceBuild(s, id, { aggression: 0.8, random });
         expect(checkBuild(s, id, b)).toBeNull();
-        s = build(s, id, [...b.adds], [...b.removes]);
+        s = setBuildOk(s, id, b);
       }
       s = resolveBuilds(s);
       for (const id of s.players) {

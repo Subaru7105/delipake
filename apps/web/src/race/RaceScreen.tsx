@@ -1,29 +1,13 @@
-import {
-  checkpointsOf,
-  findRaceEdge,
-  hasOwnLayer,
-  isFinished,
-  placedCount,
-  raceStock,
-  stockAfter,
-  type PlayerId,
-  type RaceState,
-} from '@delipake/core';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { checkpointsOf, stockAfter, trapOf, type PlayerId, type RaceState } from '@delipake/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
 import { useBuzzOnce } from '../game/useBuzzOnce';
 import { playerStyle } from '../theme';
-import { checkpointsOnRoute } from './draft';
+import { checkpointsOnRoute, draftTrap } from './draft';
 import { RaceBoard, type RaceBoardMode } from './RaceBoard';
 import type { RaceController } from './useRaceGame';
-
-const PHASES = [
-  { id: 'build', label: '構築' },
-  { id: 'route', label: 'ルート' },
-  { id: 'execute', label: '実行' },
-] as const;
 
 export function RaceScreen({ ctl }: { ctl: RaceController }) {
   const { race, me, names } = ctl;
@@ -102,15 +86,6 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             </button>
           )}
         </header>
-        {!finished && (
-          <ol className="phase-steps" aria-label="ターンの流れ">
-            {PHASES.map((p) => (
-              <li key={p.id} className={p.id === phase ? 'now' : ''} aria-current={p.id === phase ? 'step' : undefined}>
-                {p.label}
-              </li>
-            ))}
-          </ol>
-        )}
       </div>
 
       <div className="board-col">
@@ -124,14 +99,18 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             route={phase === 'build' ? null : executing ? (ctl.routes?.get(me) ?? null) : ctl.route}
             routes={ctl.routes}
             lost={phase === 'route' ? ctl.lost : null}
+            traps={ctl.traps}
             onDraw={ctl.draw}
-            onCut={ctl.cut}
+            onRecycle={ctl.recycle}
+            onRecycleAll={ctl.recycleAll}
+            onCancelAdds={ctl.cancelAdds}
+            onTrap={ctl.trap}
             onRoute={ctl.setRoute}
             follow={phase === 'route' ? followHead : follow}
             tour={tour}
           />
         </div>
-        {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} />}
+        {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} />}
       </div>
 
       {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} />}
@@ -147,10 +126,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             onQuit={ctl.quit}
           />
         ) : (
-          <>
-            {ctl.notice && <div className="message">{ctl.notice}</div>}
-            <RacePlayerList race={race} nameOf={nameOf} me={me} />
-          </>
+          ctl.notice && <div className="message">{ctl.notice}</div>
         )}
       </aside>
     </div>
@@ -158,7 +134,8 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
 }
 
 /** 盤面の下：今のフェーズでできること・残り時間・ストック・ボタン */
-function PhasePanel({ ctl, phase, color }: { ctl: RaceController; phase: string; color: string }) {
+function PhasePanel(props: { ctl: RaceController; phase: string; color: string; nameOf: (id: PlayerId) => string }) {
+  const { ctl, phase, color, nameOf } = props;
   const { race, me } = ctl;
   const timer = ctl.remainingMs !== null && <TurnTimer remainingMs={ctl.remainingMs} turnMs={ctl.phaseMs} color={color} />;
 
@@ -166,7 +143,6 @@ function PhasePanel({ ctl, phase, color }: { ctl: RaceController; phase: string;
     return (
       <div className="phase-panel">
         <p className="phase-title">ゴールしました！</p>
-        <p className="hint">ほかの人のゴールを待っています。</p>
       </div>
     );
   }
@@ -179,8 +155,15 @@ function PhasePanel({ ctl, phase, color }: { ctl: RaceController; phase: string;
             {ctl.execution?.played ?? 0}/{ctl.execution?.total ?? 0} 歩
           </span>
         </div>
-        <p className="route-info">全員が自分の道を同時に進んでいます</p>
-        <p className="hint">点線はほかの人が選んだ道です。</p>
+        {ctl.sprung.map((x) => (
+          <p key={x.player} className="trap-note">
+            {x.player === me
+              ? `⚠ ${nameOf(x.owner)}のトラップにかかった！`
+              : x.owner === me
+                ? `⚠ ${nameOf(x.player)}があなたのトラップにかかった！`
+                : `⚠ ${nameOf(x.player)}が${nameOf(x.owner)}のトラップにかかった`}
+          </p>
+        ))}
       </div>
     );
   }
@@ -191,10 +174,10 @@ function PhasePanel({ ctl, phase, color }: { ctl: RaceController; phase: string;
           <p className="phase-title">ルート構築</p>
           {timer}
         </div>
-        <StockMeter race={race} me={me} ctl={ctl} />
-        <p className="hint">
-          点から隣の点へなぞるか、点と点の間をタップしてつなぐ。線をタップすると切れます（自分の線なら回収して再利用）。ほかの人の操作は締め切りまで見えません。
-        </p>
+        <div className="build-status">
+          <StockMeter race={race} me={me} ctl={ctl} />
+          <TrapStatus ctl={ctl} />
+        </div>
         <button className="primary end-turn" onClick={ctl.ready}>
           準備OK（締め切る）
         </button>
@@ -211,7 +194,7 @@ function PhasePanel({ ctl, phase, color }: { ctl: RaceController; phase: string;
         <p className="phase-title">ルート決定</p>
         {timer}
       </div>
-      {ctl.lost.length > 0 && <p className="lost-note">✂ ほかの人に {ctl.lost.length} 本切られました（赤い点線）</p>}
+      {ctl.lost.length > 0 && <p className="lost-note">♻ {ctl.lost.length} 本の線が持ち主に回収されました（赤い点線）</p>}
       <p className="route-info">
         {steps === 0 ? (
           '自分のパケットから、線の上をなぞって道を描こう'
@@ -224,7 +207,6 @@ function PhasePanel({ ctl, phase, color }: { ctl: RaceController; phase: string;
           </>
         )}
       </p>
-      <p className="hint">離しても、矢印の先から続けて描けます。道の途中の点を押すと、そこまで戻せます。</p>
       <div className="phase-buttons">
         <button onClick={ctl.clearRoute} disabled={steps === 0}>
           けす
@@ -237,73 +219,36 @@ function PhasePanel({ ctl, phase, color }: { ctl: RaceController; phase: string;
   );
 }
 
-/** 線のストック：手持ち（明るい）・盤面に置いている（暗い）・失った（×）。下書きを反映して数える */
+/** 線のストック：手持ち（明るい）・盤面に置いている（暗い）。下書きを反映して数える */
 function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
   const total = race.config.stock;
-  const hand = Math.max(0, stockAfter(race, me, ctl.build));
-  const cutsOthers = ctl.build.removes.filter(([a, b]) => {
-    const e = findRaceEdge(race.edges, a, b);
-    return !e || !hasOwnLayer(e, me);
-  }).length;
-  const spent = (race.spent[me] ?? 0) + cutsOthers;
-  const placed = Math.max(0, total - hand - spent);
+  const hand = Math.max(0, Math.min(total, stockAfter(race, me, ctl.build)));
+  const placed = total - hand;
   const color = playerStyle(me).color;
-  const pips = [
-    ...Array.from({ length: hand }, () => 'hand'),
-    ...Array.from({ length: placed }, () => 'placed'),
-    ...Array.from({ length: spent }, () => 'spent'),
-  ].slice(0, total);
   return (
-    <div className="stock" aria-label={`線の手持ち ${hand}本、盤面 ${placed}本、失った ${spent}本`}>
+    <div className="stock" aria-label={`線の手持ち ${hand}本、盤面 ${placed}本`}>
       <span className="stock-pips" style={{ ['--pip' as string]: color }}>
-        {pips.map((k, i) => (
-          <span key={i} className={`pip ${k}`}>{k === 'spent' ? '×' : ''}</span>
+        {Array.from({ length: total }, (_, i) => (
+          <span key={i} className={`pip ${i < hand ? 'hand' : 'placed'}`} />
         ))}
       </span>
       <span className="stock-text">
         手持ち <strong>{hand}</strong>
-        <small>盤面 {placed}{spent > 0 ? `・失った ${spent}` : ''}</small>
       </span>
     </div>
   );
 }
 
-/** 参加者：進み具合（通った地点）と線の手持ち */
-const RacePlayerList = memo(function RacePlayerList(props: {
-  race: RaceState;
-  nameOf: (id: PlayerId) => string;
-  me: PlayerId;
-}) {
-  const { race, nameOf, me } = props;
+/** トラップ：手持ち・仕掛け中（見えていない）・見つかった */
+function TrapStatus({ ctl }: { ctl: RaceController }) {
+  const at = draftTrap(ctl.race, ctl.me, ctl.build);
+  const placed = trapOf(ctl.race, ctl.me);
+  const found = !!placed && !!at && placed.revealed && placed.at.x === at.x && placed.at.y === at.y;
+  const text = !at ? '手持ち' : found ? '見つかった' : '仕掛け中';
   return (
-    <ul className="players race-players">
-      {race.players.map((id) => {
-        const st = playerStyle(id);
-        const packet = race.packets.find((p) => p.player === id)!;
-        const done = isFinished(packet, race);
-        const order = race.finishes.findIndex((f) => f.player === id);
-        const course = checkpointsOf(race, id);
-        return (
-          <li key={id} className={done ? 'delivered' : ''}>
-            <span className="chip" style={{ background: st.color }}>{st.symbol}</span>
-            <span className="pname">
-              {nameOf(id)}
-              {id === me && <span className="you">あなた</span>}
-            </span>
-            <span className="progress" aria-label={`通った地点 ${packet.next}`}>
-              {course.map((_, i) => (
-                <span key={i} className={`cp ${packet.next > i ? 'done' : ''}`}>
-                  {i === course.length - 1 ? 'G' : i + 1}
-                </span>
-              ))}
-            </span>
-            <span className="porder">
-              {done ? `${order + 1}着` : `線 ${raceStock(race, id)}`}
-              {!done && placedCount(race.edges, id) > 0 && <small>/{placedCount(race.edges, id)}</small>}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <span className={`trap-status ${!at ? 'hand' : found ? 'found' : 'set'}`} style={{ ['--trap' as string]: playerStyle(ctl.me).color }}>
+      <span className="trap-icon" aria-hidden>!</span>
+      トラップ {text}
+    </span>
   );
-});
+}

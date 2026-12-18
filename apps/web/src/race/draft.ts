@@ -5,7 +5,9 @@ import {
   findRaceEdge,
   hasOwnLayer,
   isAdjacent,
+  ownEdges,
   samePoint,
+  trapOf,
   type EdgePair,
   type PlayerId,
   type Point,
@@ -14,11 +16,11 @@ import {
   type RaceState,
 } from '@delipake/core';
 import { CELL, toPx, type Slot } from '../geometry';
-import type { BubbleAction, BubbleSide } from '../components/board/hitTest';
+import type { BubbleSide } from '../components/board/hitTest';
 
 /**
  * 一斉レースの操作の決まり（画面に依存しない部分）。
- * - 構築：つなぐ・切る（回収）の下書き。ストックの範囲で何本でも。
+ * - 構築：つなぐ（重ね塗り）・自分の線の回収・トラップの下書き。ストックの範囲で何本でも。
  * - 決定：一筆書きの道。離しても、道の先端（矢印）から続けて描ける。
  */
 
@@ -30,7 +32,10 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   not_adjacent: '隣り合う点どうしだけつなげます',
   edge_not_found: 'そこには線がありません',
   same_edge_twice: '同じ場所は1回だけ操作できます',
-  no_stock: '線のストックがありません。後ろの自分の線を切ると回収できます',
+  not_own: '回収できるのは自分の線だけです',
+  already_own: '自分の線にはもう塗ってあります',
+  no_trap: '回収するトラップがありません',
+  no_stock: '線のストックがありません。後ろの自分の線を回収すると使えます',
   bad_route: '線のある所だけを通れます',
 };
 
@@ -49,12 +54,12 @@ export function drawBuild(state: RaceState, player: PlayerId, build: RaceBuild, 
   if (build.adds.some((p) => sameKey(p, slot))) {
     return { ok: true, next: { ...build, adds: build.adds.filter((p) => !sameKey(p, slot)) } };
   }
-  if (build.removes.some((p) => sameKey(p, slot))) return { ok: false, notice: '切る予定の線です。先に取りやめてください' };
+  if (build.removes.some((p) => sameKey(p, slot))) return { ok: false, notice: '回収する予定の線です。先に取りやめてください' };
   return checked(state, player, { ...build, adds: [...build.adds, pairOf(slot)] });
 }
 
-/** 選んだ線を切る（自分の線なら回収）。下書き済みの場所なら取りやめる */
-export function cutBuild(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): DraftResult {
+/** 選んだ自分の線を回収する。下書き済みの場所なら取りやめる */
+export function recycleBuild(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): DraftResult {
   if (build.removes.some((p) => sameKey(p, slot))) {
     return { ok: true, next: { ...build, removes: build.removes.filter((p) => !sameKey(p, slot)) } };
   }
@@ -64,21 +69,75 @@ export function cutBuild(state: RaceState, player: PlayerId, build: RaceBuild, s
   return checked(state, player, { ...build, removes: [...build.removes, pairOf(slot)] });
 }
 
-/** 構築中に選んだ場所の吹き出しのボタン */
-export function raceBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): BubbleAction[] {
+/** 盤面にある自分の線をすべて回収する（まだ回収していない分を足す） */
+export function recycleAllBuild(state: RaceState, player: PlayerId, build: RaceBuild): DraftResult {
+  const keys = new Set(build.removes.map(([a, b]) => edgeKey(a, b)));
+  const more = ownEdges(state.edges, player).filter((e) => !keys.has(edgeKey(e.a, e.b)));
+  return checked(state, player, { ...build, removes: [...build.removes, ...more.map((e): EdgePair => [e.a, e.b])] });
+}
+
+/** この構築でつなぐ（重ね塗りする）予定の線をすべて取りやめる */
+export function cancelAddsBuild(build: RaceBuild): DraftResult {
+  return { ok: true, next: { ...build, adds: [] } };
+}
+
+/** 盤面に残っている（まだ回収していない）自分の線の数 */
+export function ownLeft(state: RaceState, player: PlayerId, build: RaceBuild): number {
+  const keys = new Set(build.removes.map(([a, b]) => edgeKey(a, b)));
+  return ownEdges(state.edges, player).filter((e) => !keys.has(edgeKey(e.a, e.b))).length;
+}
+
+/** 下書きを反映した後の、自分のトラップの位置（なければ null） */
+export function draftTrap(state: RaceState, player: PlayerId, build: RaceBuild | null): Point | null {
+  if (build && build.trap !== undefined) return build.trap;
+  return trapOf(state, player)?.at ?? null;
+}
+
+/** 点を押して、トラップを仕掛ける・移す・回収する（そこにあれば回収、なければここへ） */
+export function trapBuild(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): DraftResult {
+  const placed = trapOf(state, player)?.at ?? null;
+  const current = draftTrap(state, player, build);
+  const rest: RaceBuild = { adds: build.adds, removes: build.removes };
+  const want: Point | null = current && samePoint(current, at) ? null : at;
+  // 盤面のトラップと同じになるなら、下書きから外す
+  const same = want === null ? placed === null : !!placed && samePoint(placed, want);
+  return checked(state, player, same ? rest : { ...rest, trap: want });
+}
+
+/** 吹き出しのボタン1つ */
+export interface RaceBubbleAction {
+  readonly label: string;
+  readonly tone: 'cut' | 'add' | 'undo';
+  readonly kind: 'draw' | 'recycle' | 'recycleAll' | 'cancelAdds' | 'trap';
+}
+
+/** 構築中に選んだ場所（線か、線のない格子）の吹き出しのボタン */
+export function raceBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): RaceBubbleAction[] {
   const edge = findRaceEdge(state.edges, slot.a, slot.b);
   const own = !!edge && hasOwnLayer(edge, player);
   if (build.removes.some((p) => sameKey(p, slot))) {
-    return [{ label: own ? '回収をやめる' : '切るのをやめる', tone: 'undo', kind: 'cut' }];
+    return [{ label: '回収をやめる', tone: 'undo', kind: 'recycle' }];
   }
   if (build.adds.some((p) => sameKey(p, slot))) {
-    return [{ label: edge ? '重ね塗りをやめる' : 'つなぐのをやめる', tone: 'undo', kind: 'cut' }];
+    return [
+      { label: edge ? '重ね塗りをやめる' : 'つなぐのをやめる', tone: 'undo', kind: 'recycle' },
+      ...(build.adds.length > 1 ? [{ label: `↺ 全部やめる +${build.adds.length}`, tone: 'cut', kind: 'cancelAdds' } as const] : []),
+    ];
   }
   if (!edge) return [{ label: '＋ つなぐ', tone: 'add', kind: 'draw' }];
+  if (!own) return [{ label: '重ね塗り', tone: 'add', kind: 'draw' }];
+  const left = ownLeft(state, player, build);
   return [
-    own ? { label: '♻ 回収 +1', tone: 'undo', kind: 'cut' } : { label: '✂ 切る −1', tone: 'cut', kind: 'cut' },
-    { label: '重ね塗り', tone: 'add', kind: 'draw' },
+    { label: '♻ 回収 +1', tone: 'undo', kind: 'recycle' },
+    ...(left > 1 ? [{ label: `♻ 全部回収 +${left}`, tone: 'cut', kind: 'recycleAll' } as const] : []),
   ];
+}
+
+/** 構築中に選んだ点の吹き出しのボタン（トラップ） */
+export function trapBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): RaceBubbleAction[] {
+  const current = draftTrap(state, player, build);
+  if (current && samePoint(current, at)) return [{ label: '⚠ トラップを回収', tone: 'undo', kind: 'trap' }];
+  return [{ label: current ? '⚠ トラップをここへ移す' : '⚠ トラップを仕掛ける', tone: 'cut', kind: 'trap' }];
 }
 
 /** 吹き出しを出す向き：横の線なら上（上端なら下）、縦の線なら右（右端なら左） */

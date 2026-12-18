@@ -5,8 +5,11 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  * 一斉レース：全員が同時に「ルート構築 → ルート決定 → 実行」を繰り返し、
  * 横に長い1本のコースを3区間（経由地点2つ → ゴール）進む。経由地点とゴールは人ごとに違う。
  *
- * - 構築：持ち線（ストック）を使って線をつなぐ・切る。他の人の操作は、構築が終わるまで見えない。
- *   ストックは回復しない。自分の線を切ると1本戻る（回収）。他人の線や初期線を切ると1本をずっと失う。
+ * - 構築：持ち線（ストック）を使って線をつなぐ。他の人の操作は、構築が終わるまで見えない。
+ *   ストックは回復しない。自分の線を回収すると1本戻る。他人の線は消せないが、持ち主が回収することはある。
+ *   既にある他人の線・初期線に重ね塗りしておけば、持ち主が回収しても線は残る。
+ *   点にトラップを1つ仕掛けられる（回収・移動できる）。仕掛けた本人にしか見えず、
+ *   ほかの人が踏むとそのターンはそこで止まる。踏まれたトラップは全員に見えるようになり、その場に残る。
  * - 決定：構築の結果を見て、自分のパケットが通る道を一筆書きで決める。
  * - 実行：全員が決めた道を最後まで同時に進む。自分の経由地点を順に通り、ゴールに着いた順に順位が決まる。
  */
@@ -45,10 +48,20 @@ export interface RacePacket {
   readonly next: number;
 }
 
-/** 構築フェーズの下書き。adds は空きならつなぐ、線があれば重ね塗り。removes は切る */
+/** 構築フェーズの下書き。adds は空きならつなぐ、線があれば重ね塗り。removes は自分の線の回収 */
 export interface RaceBuild {
   readonly adds: readonly EdgePair[];
   readonly removes: readonly EdgePair[];
+  /** トラップ：省略ならそのまま、null なら回収、点ならそこへ仕掛ける（既にあれば移す） */
+  readonly trap?: Point | null;
+}
+
+/** 点に仕掛けたトラップ（1人1つまで） */
+export interface RaceTrap {
+  readonly owner: PlayerId;
+  readonly at: Point;
+  /** 踏まれて全員に見えている */
+  readonly revealed: boolean;
 }
 
 export interface RaceFinish {
@@ -67,8 +80,8 @@ export interface RaceState {
   /** 人ごとの、通る順の経由地点。最後がゴール。全員の分を全員に見せる */
   readonly checkpoints: Readonly<Record<PlayerId, readonly Point[]>>;
   readonly packets: readonly RacePacket[];
-  /** 他人の線・初期線を切って失ったストック */
-  readonly spent: Readonly<Record<PlayerId, number>>;
+  /** 仕掛けられたトラップ（踏まれるまでは本人にしか見せない） */
+  readonly traps: readonly RaceTrap[];
   /** 1始まり */
   readonly turn: number;
   readonly phase: RacePhase;
@@ -90,6 +103,12 @@ export type RaceError =
   | 'not_adjacent'
   | 'edge_not_found'
   | 'same_edge_twice'
+  /** 回収できるのは自分の線だけ */
+  | 'not_own'
+  /** 自分の線に重ね塗りはできない */
+  | 'already_own'
+  /** 回収するトラップがない */
+  | 'no_trap'
   /** ストックが足りない */
   | 'no_stock'
   /** 道が現在地から始まっていない・線のない所を通る・長すぎる */
@@ -107,6 +126,8 @@ export interface RaceMove {
   readonly checkpoint: number | null;
   /** この1歩でゴールした */
   readonly finished: boolean;
+  /** この1歩で踏んだトラップの持ち主（踏んだらそこで止まる） */
+  readonly trapped: PlayerId | null;
 }
 
 export interface RaceFrame {
@@ -142,7 +163,7 @@ export function createRace(setup: RaceSetup): RaceState {
     edges,
     checkpoints: Object.fromEntries(setup.players.map((p) => [p.id, p.checkpoints])),
     packets: setup.players.map((p) => ({ player: p.id, position: p.start, next: 0 })),
-    spent: Object.fromEntries(ids.map((id) => [id, 0])),
+    traps: [],
     turn: 1,
     phase: 'build',
     builds: {},
@@ -239,24 +260,30 @@ export function placedCount(edges: readonly RaceEdge[], player: PlayerId): numbe
 
 /** 手元に残っているストック（下書きは含まない） */
 export function raceStock(state: RaceState, player: PlayerId): number {
-  return state.config.stock - (state.spent[player] ?? 0) - placedCount(state.edges, player);
+  return state.config.stock - placedCount(state.edges, player);
 }
 
-/** 自分の線が1重でもある線か（切ると回収になる） */
+/** 自分の線が重なっている線か（回収できる） */
 export const hasOwnLayer = (e: RaceEdge, player: PlayerId): boolean => e.layers.includes(player);
 
-/**
- * 下書きを反映した後の手元のストック。
- * つなぐ（重ね塗り）・他人の線を切る は1本ずつ使い、自分の線を切ると1本戻る。
- */
+/** 盤面にある自分の線（重なりの下にあるものも含む） */
+export function ownEdges(edges: readonly RaceEdge[], player: PlayerId): RaceEdge[] {
+  return edges.filter((e) => hasOwnLayer(e, player));
+}
+
+/** 下書きを反映した後の手元のストック。つなぐ（重ね塗り）は1本ずつ使い、回収すると1本戻る */
 export function stockAfter(state: RaceState, player: PlayerId, build: RaceBuild): number {
-  let n = raceStock(state, player) - build.adds.length;
-  for (const [a, b] of build.removes) {
-    const e = findRaceEdge(state.edges, a, b);
-    if (e && hasOwnLayer(e, player)) n += 1;
-    else n -= 1;
-  }
-  return n;
+  return raceStock(state, player) - build.adds.length + build.removes.length;
+}
+
+/** その人が仕掛けているトラップ */
+export function trapOf(state: Pick<RaceState, 'traps'>, player: PlayerId): RaceTrap | undefined {
+  return state.traps.find((t) => t.owner === player);
+}
+
+/** その人に見えているトラップ：自分のものと、踏まれて明らかになったもの */
+export function knownTraps(state: Pick<RaceState, 'traps'>, viewer: PlayerId | null): RaceTrap[] {
+  return state.traps.filter((t) => t.owner === viewer || t.revealed);
 }
 
 // ---------- 構築フェーズ ----------
@@ -274,7 +301,17 @@ export function checkBuild(state: RaceState, player: PlayerId, build: RaceBuild)
     if (seen.has(key)) return 'same_edge_twice';
     seen.add(key);
   }
-  for (const [a, b] of build.removes) if (!findRaceEdge(state.edges, a, b)) return 'edge_not_found';
+  for (const [a, b] of build.removes) {
+    const e = findRaceEdge(state.edges, a, b);
+    if (!e) return 'edge_not_found';
+    if (!hasOwnLayer(e, player)) return 'not_own';
+  }
+  for (const [a, b] of build.adds) {
+    const e = findRaceEdge(state.edges, a, b);
+    if (e && hasOwnLayer(e, player)) return 'already_own';
+  }
+  if (build.trap === null && !trapOf(state, player)) return 'no_trap';
+  if (build.trap && !inBounds(state.config, build.trap)) return 'out_of_bounds';
   // 途中でストックが0未満にならない順（回収してから使う）で数えれば、合計だけ見ればよい
   if (stockAfter(state, player, build) < 0) return 'no_stock';
   return null;
@@ -290,9 +327,8 @@ export function setBuild(state: RaceState, player: PlayerId, build: RaceBuild): 
 /**
  * 全員の構築を同時に盤面へ反映し、ルート決定フェーズへ進む。
  * 1. つなぐ（重ね塗り）をすべて反映する。
- * 2. 切るを席順に反映する。自分の線がある線なら自分の1重を外す（回収）。
- *    そうでなければいちばん古い1重を外し、ストックを1本失う（外された人のストックは戻る）。
- *    すでに線がなくなっていれば何も起きない（それでもストックは失う）。
+ * 2. 回収を反映する（自分の1重を外す。ほかの人の重ね塗りが残っていれば線は残る）。
+ * 3. トラップを仕掛ける・移す・回収する。仕掛け直したトラップは、また本人にしか見えなくなる。
  */
 export function resolveBuilds(state: RaceState): RaceState {
   if (state.phase !== 'build') return state;
@@ -308,20 +344,21 @@ export function resolveBuilds(state: RaceState): RaceState {
       else layers.set(key, { a, b, layers: [player] });
     }
   }
-  const spent = { ...state.spent };
   for (const [player, build] of builds) {
     for (const [a, b] of build.removes) {
-      const own = findRaceEdge(state.edges, a, b);
-      const recycle = !!own && hasOwnLayer(own, player);
-      if (!recycle) spent[player] = (spent[player] ?? 0) + 1;
       const cur = layers.get(edgeKey(a, b));
-      if (!cur) continue;
-      const i = recycle ? cur.layers.lastIndexOf(player) : 0;
-      if (i >= 0) cur.layers.splice(i, 1);
+      const i = cur ? cur.layers.lastIndexOf(player) : -1;
+      if (i >= 0) cur!.layers.splice(i, 1);
     }
   }
   const edges = [...layers.values()].filter((e) => e.layers.length > 0);
-  return { ...state, edges, spent, builds: {}, routes: {}, phase: 'route' };
+  let traps = state.traps;
+  for (const [player, build] of builds) {
+    if (build.trap === undefined) continue;
+    traps = traps.filter((t) => t.owner !== player);
+    if (build.trap) traps = [...traps, { owner: player, at: build.trap, revealed: false }];
+  }
+  return { ...state, edges, traps, builds: {}, routes: {}, phase: 'route' };
 }
 
 // ---------- ルート決定フェーズ ----------
@@ -359,10 +396,12 @@ export function closeRoutes(state: RaceState): RaceState {
 /**
  * 全員が決めた道を最後まで同時に進む（パケット同士はぶつからない）。
  * 自分の次の経由地点に着いたら番号が進み（ほかの人の地点は素通り）、ゴールに着いたらそこで止まる。
+ * ほかの人のトラップを踏んだら、そのターンはそこで止まり、トラップは全員に見えるようになる（その場に残る）。
  * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ次のターンの構築へ。
  */
 export function executeRace(state: RaceState): { state: RaceState; frames: RaceFrame[] } {
   if (state.phase !== 'execute') return { state, frames: [] };
+  const sprung = new Set<PlayerId>();
   const runs = state.packets.map((packet) => {
     const moves: RaceMove[] = [];
     const course = checkpointsOf(state, packet.player);
@@ -376,8 +415,13 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
         checkpoint = next;
         next += 1;
       }
-      moves.push({ player: packet.player, from: position, to, checkpoint, finished: next >= goal });
+      const trap = state.traps.find((t) => t.owner !== packet.player && samePoint(t.at, to));
+      moves.push({ player: packet.player, from: position, to, checkpoint, finished: next >= goal, trapped: trap?.owner ?? null });
       position = to;
+      if (trap) {
+        sprung.add(trap.owner);
+        break;
+      }
     }
     return { moves, packet: { ...packet, position, next } };
   });
@@ -394,7 +438,8 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
     if (idx >= 0) finishes.push({ player: r.packet.player, turn: state.turn, step: idx + 1 });
   }
   const packets = runs.map((r) => r.packet);
-  const after: RaceState = { ...state, packets, finishes, routes: {} };
+  const traps = state.traps.map((t) => (sprung.has(t.owner) && !t.revealed ? { ...t, revealed: true } : t));
+  const after: RaceState = { ...state, packets, finishes, traps, routes: {} };
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }

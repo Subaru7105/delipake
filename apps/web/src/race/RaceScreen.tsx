@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
-import { useBuzzOnce } from '../game/useBuzzOnce';
+import { feelWarn } from '../feel/feel';
+import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap } from './draft';
 import { RaceBoard, type RaceBoardMode } from './RaceBoard';
@@ -41,7 +42,13 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
   );
 
   const lowTime = mode !== 'view' && ctl.remainingMs !== null && ctl.remainingMs > 0 && ctl.remainingMs <= WARN_MS;
-  useBuzzOnce(lowTime, `low-${race.turn}-${phase}`, [120]);
+  useOnce(lowTime, `low-${race.turn}-${phase}`, feelWarn);
+
+  // 手ざわり（効果音・触感）
+  const stepKey = `${race.turn}-${phase}`;
+  useBuildFeel(ctl.build, stepKey);
+  useRouteFeel(race, me, ctl.route, stepKey);
+  useExecutionFeel(race, me, ctl.packets, ctl.sprung, executing ? `exec-${race.turn}` : null);
 
   // キーボード：Ctrl+Z で元に戻す、Ctrl+Y（Ctrl+Shift+Z）でやり直す
   const { undo, redo } = ctl;
@@ -249,4 +256,14 @@ function TrapStatus({ ctl }: { ctl: RaceController }) {
       トラップ {text}
     </span>
   );
+}
+
+/** when が true になったとき、key ごとに1回だけ fn を呼ぶ */
+function useOnce(when: boolean, key: string, fn: () => void) {
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!when || done.current === key) return;
+    done.current = key;
+    fn();
+  }, [when, key, fn]);
 }

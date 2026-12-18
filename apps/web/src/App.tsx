@@ -1,6 +1,7 @@
 import type { RaceCourseId } from '@delipake/core';
 import { lazy, Suspense, useState } from 'react';
 import { CourseSelect } from './components/CourseSelect';
+import { FeelToggles } from './feel/FeelToggles';
 import { PacketSprite } from './components/PacketSprite';
 import { ONLINE_ENABLED } from './config';
 import { markTutorialSeen, tutorialSeen } from './game/tutorial';
@@ -130,6 +131,8 @@ function TitleScreen(props: {
           CPUと対戦
         </button>
       </fieldset>
+
+      <FeelToggles />
     </div>
   );
 }

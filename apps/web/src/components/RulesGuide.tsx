@@ -14,6 +14,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { boardSize, toPx, type Slot } from '../geometry';
 import { RaceBoard, type RaceBoardMode, type RacePacketView } from '../race/RaceBoard';
+import { feelReachGoal } from '../feel/feel';
+import { useBuildFeel, useRouteFeel } from '../feel/useFeel';
 import { checkpointsOnRoute } from '../race/draft';
 import { useBuildDraft } from '../race/useBuildDraft';
 import { BUILD_MS, ROUTE_MS } from '../race/useRaceGame';
@@ -411,6 +413,14 @@ function PracticeBoard({ practice }: { practice: Practice }) {
   const start = race.packets.find((x) => x.player === 'P1')!.position;
   const [route, setRoute] = useState<readonly Point[]>([start]);
   const cleared = practice.done(race, draft.build, route);
+  useBuildFeel(draft.build, String(round));
+  useRouteFeel(race, 'P1', route, String(round));
+  // 課題ができたら、ごほうびの音（道はゴールに届いた音が鳴るので、構築の課題だけ）
+  const wasCleared = useRef(cleared);
+  useEffect(() => {
+    if (cleared && !wasCleared.current && practice.mode === 'build') feelReachGoal();
+    wasCleared.current = cleared;
+  }, [cleared, practice.mode]);
   const hand = stockAfter(race, 'P1', draft.build);
   const retry = () => {
     setRound((n) => n + 1);

@@ -18,6 +18,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent }
 import { NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
 import { PacketSprite } from '../components/PacketSprite';
+import { feelSnap } from '../feel/feel';
 import {
   dragTarget,
   fitBubble,
@@ -250,7 +251,10 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       gesture.current = null;
       return;
     }
-    setDrag({ from: g.node, at, to: dragTarget(race, g.node, at) });
+    const to = dragTarget(race, g.node, at);
+    // なぞっている線が隣の点に吸い付いたら、カチッ
+    if (to && !(drag?.to && samePoint(drag.to, to))) feelSnap();
+    setDrag({ from: g.node, at, to });
   };
 
   const onPointerUp = () => {
@@ -659,7 +663,6 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                   onClick={() => {
                     if (!interactive) return;
                     setSelected(null);
-                    navigator.vibrate?.(15);
                     if (shownSelected.kind === 'node') onTrap(shownSelected.at);
                     else if (a.kind === 'draw') onDraw(shownSelected.slot);
                     else if (a.kind === 'recycleAll') onRecycleAll();

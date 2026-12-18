@@ -1,3 +1,5 @@
+import { FeelToggles } from '../../feel/FeelToggles';
+
 /** 一時停止中：画面全体を覆い、再開するまで操作できないようにする */
 export function PauseOverlay({ onResume, onQuit }: { onResume: () => void; onQuit: () => void }) {
   return (
@@ -8,6 +10,7 @@ export function PauseOverlay({ onResume, onQuit }: { onResume: () => void; onQui
         <button className="primary big" onClick={onResume} autoFocus>
           ▶ 再開
         </button>
+        <FeelToggles />
         <button onClick={onQuit}>タイトルへ</button>
       </div>
     </div>

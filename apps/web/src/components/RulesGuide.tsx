@@ -97,7 +97,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: '線をつなぐ',
-    text: '自分の手番に、点から隣の点へなぞると線を1本つなげます。「手番終了」か時間切れで確定。',
+    text: '自分の手番に、点から隣の点へなぞると線を1本つなげます（点と点の間をタップして「＋ つなぐ」でも可）。「手番終了」か時間切れで確定。',
     scenes: () => {
       const g = board([ME], [[P(0, 1), P(1, 1)]]);
       const pk = [packet('P1', P(0, 1), 'E')];
@@ -200,7 +200,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: '進む方向を選ぶ',
-    text: '盤面の下のスティックで、パケットが進む方向を選びます。自分の手番でなくても選び直せます。点線が次に進む先（他の人には見えません）。',
+    text: '盤面の下のスティックで、パケットが進む方向を選びます。選んだ方向はキャラの横の光る矢印で分かります（線がなければ点線）。自分の手番でなくても選び直せます。他の人には見えません。',
     scenes: () => {
       const g = board([ME], [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1)], [P(1, 0), P(1, 1)]]);
       const at = P(1, 1);
@@ -286,6 +286,7 @@ function DemoPlayer({ demo }: { demo: Demo }) {
           onDraw={noop}
           onCut={noop}
           demo={{ drag: scene.drag ?? null, selected: scene.selected ?? null }}
+          aim={scene.stick ? { player: 'P1', dir: scene.stick } : null}
         />
         {finger && (
           <span

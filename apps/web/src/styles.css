@@ -183,21 +183,30 @@ button.big { font-size: 1.25rem; padding: 16px; }
 /* 選んだ線の横に出す吹き出しボタン（線の中央を基準に、指と線を隠さない側へ出す） */
 .edge-bubble {
   position: absolute; z-index: 5;
-  min-height: 44px; padding: 8px 14px; border-radius: 12px;
-  font-size: 1rem; font-weight: 800; white-space: nowrap;
+  display: flex; gap: 6px; padding: 4px; border-radius: 12px;
+  background: #1e293b; border: 2px solid #94a3b8;
   box-shadow: 0 6px 18px #000b;
   animation: bubble-in 0.15s ease-out;
 }
-.edge-bubble.cut { background: #f87171; border-color: #f87171; color: #1a0606; }
-.edge-bubble.undo { background: #1e293b; border-color: #94a3b8; color: var(--text); }
+.edge-bubble > button {
+  min-height: 40px; padding: 6px 12px; border-radius: 9px;
+  font-size: 1rem; font-weight: 800; white-space: nowrap;
+}
+.edge-bubble > button.cut { background: #f87171; border-color: #f87171; color: #1a0606; }
+.edge-bubble > button.add { background: var(--accent); border-color: var(--accent); color: #04121a; }
+.edge-bubble > button.undo { background: #1e293b; border-color: #94a3b8; color: var(--text); }
+/* 進む方向の矢印：外側へ少し押し出すように動かして目を引く */
+.aim-arrow { animation: aim-nudge 1.1s ease-in-out infinite; }
+.aim-arrow.blocked { opacity: 0.7; }
+@keyframes aim-nudge { 50% { transform: translateY(-5px); } }
 .edge-bubble::after {
   content: ''; position: absolute; width: 12px; height: 12px;
   background: inherit; border: inherit; border-width: 0;
 }
-.edge-bubble.up { transform: translate(-50%, calc(-100% - 16px)); }
-.edge-bubble.up::after { left: calc(50% - 6px); bottom: -6px; transform: rotate(45deg); }
-.edge-bubble.down { transform: translate(-50%, 16px); }
-.edge-bubble.down::after { left: calc(50% - 6px); top: -6px; transform: rotate(45deg); }
+.edge-bubble.up { transform: translate(calc(-50% + var(--shift, 0px)), calc(-100% - 16px)); }
+.edge-bubble.up::after { left: calc(50% - 6px - var(--shift, 0px)); bottom: -6px; transform: rotate(45deg); }
+.edge-bubble.down { transform: translate(calc(-50% + var(--shift, 0px)), 16px); }
+.edge-bubble.down::after { left: calc(50% - 6px - var(--shift, 0px)); top: -6px; transform: rotate(45deg); }
 .edge-bubble.right { transform: translate(16px, -50%); }
 .edge-bubble.right::after { top: calc(50% - 6px); left: -6px; transform: rotate(45deg); }
 .edge-bubble.left { transform: translate(calc(-100% - 16px), -50%); }
@@ -443,7 +452,7 @@ legend { color: var(--muted); padding: 0 6px; }
   .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving, .timer.warn { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }
-  .tutorial-btn { animation: none; }
+  .tutorial-btn, .aim-arrow { animation: none; }
 }
 
 /* ---------- オンライン ---------- */

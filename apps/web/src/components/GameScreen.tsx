@@ -36,6 +36,9 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   const showHandover = !!ctl.handover && !executing && !finished;
   const aimPlayer = aim?.player ?? null;
   const available = useMemo(() => availability(game, aimPlayer), [game, aimPlayer]);
+  // 盤面の矢印用（Board は memo なので、中身が同じなら同じオブジェクトを渡す）
+  const aimDir = aim?.dir ?? null;
+  const boardAim = useMemo(() => (aimPlayer && aimDir ? { player: aimPlayer, dir: aimDir } : null), [aimPlayer, aimDir]);
 
   // 振動（対応端末のみ）：自分の番が来たとき、自分の手番の残りが少なくなったとき。それぞれ手番ごとに1回
   const turnKey = `${game.round}-${game.turnIndex}-${game.phase}`;
@@ -109,6 +112,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             interactive={ctl.canEdit}
             onDraw={ctl.draw}
             onCut={ctl.cut}
+            aim={boardAim}
           />
           {executing && (
             <div className="banner">

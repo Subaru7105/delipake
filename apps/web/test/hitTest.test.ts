@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   bubbleFor,
   dragTarget,
+  fitBubble,
   nearestEdge,
   normalizeSlot,
   pressTarget,
   SELECT_R,
 } from '../src/components/board/hitTest';
-import { CELL, toPx } from '../src/geometry';
+import { allSlots, CELL, toPx } from '../src/geometry';
 
 const game = createStandardGame(['P1', 'P2']);
 const pt = (x: number, y: number) => ({ x, y });
@@ -55,6 +56,13 @@ describe('dragTarget（なぞる先）', () => {
   });
 });
 
+describe('pressTarget（線のない格子）', () => {
+  it('すべての格子を候補にすれば、線のない場所もタップで選べる', () => {
+    const r = pressTarget(game.config, allSlots(game.config), { x: (toPx(0) + toPx(1)) / 2, y: toPx(0) + 3 });
+    expect(r.slot).toEqual({ a: pt(0, 0), b: pt(1, 0) });
+  });
+});
+
 describe('bubbleFor（選んだ線の吹き出し）', () => {
   const horizontal = normalizeSlot(pt(1, 3), pt(0, 3));
   const vertical = normalizeSlot(pt(3, 1), pt(3, 0));
@@ -70,16 +78,38 @@ describe('bubbleFor（選んだ線の吹き出し）', () => {
     expect(bubbleFor(game, { a: pt(6, 0), b: pt(6, 1) }, [], []).side).toBe('left');
   });
 
-  it('線の状態で文言を変える', () => {
-    expect(bubbleFor(game, vertical, [], [])).toMatchObject({ label: '✂ 切る', tone: 'cut' });
-    expect(bubbleFor(game, vertical, [], [[pt(3, 1), pt(3, 0)]])).toMatchObject({ label: '切るのをやめる', tone: 'undo' });
+  it('場所の状態でボタンを変える', () => {
+    const labels = (...args: Parameters<typeof bubbleFor>) => bubbleFor(...args).actions.map((a) => `${a.label}:${a.kind}`);
     const empty = { a: pt(0, 0), b: pt(1, 0) };
-    expect(bubbleFor(game, empty, [[pt(0, 0), pt(1, 0)]], [])).toMatchObject({ label: 'つなぐのをやめる' });
-    expect(bubbleFor(game, vertical, [[pt(3, 0), pt(3, 1)]], [])).toMatchObject({ label: '重ね塗りをやめる' });
+    expect(labels(game, empty, [], [])).toEqual(['＋ つなぐ:draw']);
+    expect(labels(game, vertical, [], [])).toEqual(['✂ 切る:cut', '重ね塗り:draw']);
+    expect(labels(game, vertical, [], [[pt(3, 1), pt(3, 0)]])).toEqual(['切るのをやめる:cut']);
+    expect(labels(game, empty, [[pt(0, 0), pt(1, 0)]], [])).toEqual(['つなぐのをやめる:cut']);
+    expect(labels(game, vertical, [[pt(3, 0), pt(3, 1)]], [])).toEqual(['重ね塗りをやめる:cut']);
   });
 
   it('吹き出しの位置は線の中央', () => {
     const b = bubbleFor(game, vertical, [], []);
     expect([b.x, b.y]).toEqual([toPx(3), (toPx(0) + toPx(1)) / 2]);
+  });
+});
+
+describe('fitBubble（盤面からはみ出さない置き方）', () => {
+  const size = { w: 160, h: 48 };
+  it('入るならそのまま', () => {
+    expect(fitBubble('right', { x: 50, y: 200 }, size, 375)).toEqual({ side: 'right', shift: 0 });
+    expect(fitBubble('up', { x: 187, y: 200 }, size, 375)).toEqual({ side: 'up', shift: 0 });
+  });
+
+  it('右に入らなければ左へ、どちらにも入らなければ上へ', () => {
+    expect(fitBubble('right', { x: 300, y: 200 }, size, 375)).toEqual({ side: 'left', shift: 0 });
+    const wide = { w: 180, h: 48 };
+    expect(fitBubble('right', { x: 187, y: 200 }, wide, 375)).toEqual({ side: 'up', shift: 0 });
+    expect(fitBubble('left', { x: 187, y: 30 }, wide, 375)).toEqual({ side: 'down', shift: 0 });
+  });
+
+  it('上下に出すときは、はみ出す分だけ横にずらす', () => {
+    expect(fitBubble('up', { x: 30, y: 200 }, size, 375)).toEqual({ side: 'up', shift: 54 });
+    expect(fitBubble('down', { x: 360, y: 200 }, size, 375)).toEqual({ side: 'down', shift: -69 });
   });
 });

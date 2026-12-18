@@ -1,5 +1,16 @@
-import { edgeKey, layersOf, nodeKey, type GameState, type PlayerId, type Point } from '@delipake/core';
-import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
+import {
+  EdgeIndex,
+  edgeKey,
+  edgesWithTurnEdits,
+  layersOf,
+  nodeKey,
+  step,
+  type Dir,
+  type GameState,
+  type PlayerId,
+  type Point,
+} from '@delipake/core';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
 import type { PacketView } from '../game/view';
@@ -7,14 +18,16 @@ import { PacketSprite } from './PacketSprite';
 import {
   bubbleFor,
   dragTarget,
+  fitBubble,
   MOVE_TOL,
   normalizeSlot,
   pressTarget,
   sameSlot,
+  type BubbleSide,
   type Drag,
   type Gesture,
 } from './board/hitTest';
-import { Badge, DraftMark, DragLine, LayerCount } from './board/parts';
+import { AimArrow, Badge, DraftMark, DragLine, LayerCount } from './board/parts';
 
 export type { Drag } from './board/hitTest';
 
@@ -28,6 +41,11 @@ interface Props {
   onDraw: (slot: Slot) => void;
   /** 線を選んで吹き出しの「切る」を押したとき（切る予定にする／取りやめる） */
   onCut: (slot: Slot) => void;
+  /**
+   * この端末の自分が選んでいる進む方向。パケットの外側に光る矢印で示す（本人にしか見えない）。
+   * 選べないとき（実行中など）は null
+   */
+  aim?: { readonly player: PlayerId; readonly dir: Dir } | null;
   /** 遊び方の図解用：操作しなくても、なぞり中の線・選んだ線と吹き出しを表示する */
   demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null };
   /** 追加のクラス（図解用の小さな盤面など） */
@@ -92,8 +110,8 @@ export const Board = memo(function Board(props: Props) {
     if (!interactive || !e.isPrimary) return;
     const at = toSvg(e);
     if (!at) return;
-    const selectable = [...game.edges, ...draftAdds.map(([a, b]) => ({ a, b }))];
-    const { node, slot } = pressTarget(game.config, selectable, at);
+    // 線のある場所も、線のない格子もタップで選べる（吹き出しで「切る」「つなぐ」）
+    const { node, slot } = pressTarget(game.config, slots, at);
 
     e.currentTarget.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -130,6 +148,33 @@ export const Board = memo(function Board(props: Props) {
   const shownSelected = interactive ? selected : (props.demo?.selected ?? null);
   const shownDrag = drag ?? props.demo?.drag ?? null;
   const bubble = shownSelected ? bubbleFor(game, shownSelected, draftAdds, draftRemoves) : null;
+
+  // 吹き出しは実際の大きさを測り、盤面からはみ出さないよう反対側に出すか横にずらす（描画前に直すのでちらつかない）
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const bubbleKey = bubble ? `${bubble.x},${bubble.y},${bubble.side},${bubble.actions.map((a) => a.label).join('/')}` : null;
+  const [fit, setFit] = useState<{ key: string; side: BubbleSide; shift: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = bubbleRef.current;
+    const box = el?.offsetParent as HTMLElement | null | undefined;
+    if (!bubble || !bubbleKey || !el || !box) return;
+    const anchor = { x: (bubble.x / width) * box.clientWidth, y: (bubble.y / height) * box.clientHeight };
+    const next = fitBubble(bubble.side, anchor, { w: el.offsetWidth, h: el.offsetHeight }, box.clientWidth);
+    setFit((cur) =>
+      cur?.key === bubbleKey && cur.side === next.side && cur.shift === next.shift ? cur : { key: bubbleKey, ...next },
+    );
+  }, [bubbleKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const placed = bubble && fit?.key === bubbleKey ? fit : null;
+
+  // 進む方向の矢印：その方向に（下書きを反映して）線があれば光らせ、なければ点線にする
+  const aim = props.aim ?? null;
+  const aimPacket = aim ? packets.find((p) => p.player === aim.player && p.status !== 'delivered') : undefined;
+  const aimOpen =
+    aim && aimPacket
+      ? new EdgeIndex(game.phase === 'edit' ? edgesWithTurnEdits(game) : game.edges).has(
+          aimPacket.position,
+          step(aimPacket.position, aim.dir),
+        )
+      : false;
 
   const stacks = new Map<string, PacketView[]>();
   for (const p of packets) {
@@ -321,6 +366,7 @@ export const Board = memo(function Board(props: Props) {
               style={{ transform: `translate(${toPx(p.position.x) + dx}px, ${toPx(p.position.y) + dy}px)` }}
             >
               {activePlayer === p.player && <circle className="active-ring" r={30} fill="none" stroke={st.color} strokeWidth={3} />}
+              {aim && p === aimPacket && <AimArrow dir={aim.dir} color={st.color} open={aimOpen} />}
               <PacketSprite tapeColor={st.color} pixel={3.5} />
               {p.status === 'delivered' && <Badge text="✓" color="#4ade80" />}
               {p.status === 'misdelivered' && <Badge text="?" color="#f87171" />}
@@ -332,21 +378,34 @@ export const Board = memo(function Board(props: Props) {
       {shownDrag && <DragLine drag={shownDrag} color={draftColor} />}
     </svg>
     {bubble && shownSelected && (
-      <button
-        type="button"
-        className={`edge-bubble ${bubble.side} ${bubble.tone}`}
-        style={{ left: `${(bubble.x / width) * 100}%`, top: `${(bubble.y / height) * 100}%` }}
-        tabIndex={interactive ? undefined : -1}
-        aria-hidden={interactive ? undefined : true}
-        onClick={() => {
-          if (!interactive) return;
-          setSelected(null);
-          navigator.vibrate?.(15);
-          onCut(shownSelected);
+      <div
+        ref={bubbleRef}
+        className={`edge-bubble ${placed?.side ?? bubble.side}`}
+        style={{
+          left: `${(bubble.x / width) * 100}%`,
+          top: `${(bubble.y / height) * 100}%`,
+          ['--shift' as string]: `${placed?.shift ?? 0}px`,
         }}
+        aria-hidden={interactive ? undefined : true}
       >
-        {bubble.label}
-      </button>
+        {bubble.actions.map((a) => (
+          <button
+            key={a.label}
+            type="button"
+            className={a.tone}
+            tabIndex={interactive ? undefined : -1}
+            onClick={() => {
+              if (!interactive) return;
+              setSelected(null);
+              navigator.vibrate?.(15);
+              if (a.kind === 'draw') onDraw(shownSelected);
+              else onCut(shownSelected);
+            }}
+          >
+            {a.label}
+          </button>
+        ))}
+      </div>
     )}
     </>
   );

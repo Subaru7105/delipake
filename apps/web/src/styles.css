@@ -274,7 +274,7 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .handover-lead { color: var(--muted); font-size: 0.8rem; }
 .handover-title { font-size: 1.1rem; font-weight: 800; line-height: 1.35; }
 .handover-bar { width: 100%; height: 4px; background: #24304fbf; border-radius: 999px; overflow: hidden; }
-.handover-fill { height: 100%; transition: width 0.1s linear; }
+.handover-fill { height: 100%; transform-origin: left; transition: transform 0.1s linear; }
 .handover-card button { flex: none; min-height: 44px; padding: 8px 12px; white-space: nowrap; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
@@ -306,7 +306,10 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .hint { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
 
 .timer { position: relative; height: 22px; background: var(--panel); border-radius: 999px; overflow: hidden; border: 1px solid var(--line); }
-.timer-fill { height: 100%; transition: width 100ms linear, background 200ms; }
+.timer-fill { height: 100%; transform-origin: left; transition: transform 100ms linear, background 200ms; }
+/* 残りわずか：枠ごと赤く点滅させる */
+.timer.warn { border-color: #f87171; animation: timer-warn 0.5s ease-in-out infinite alternate; }
+@keyframes timer-warn { from { box-shadow: 0 0 0 #f8717100; } to { box-shadow: 0 0 10px #f87171; } }
 .timer span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.8rem; font-weight: 700; color: #fff; text-shadow: 0 0 4px #000; }
 
 .edit-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -323,6 +326,21 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .result .actions { grid-template-columns: 1fr 1fr; }
 
 .message { color: #fca5a5; font-size: 0.9rem; }
+
+/* 初めての人への操作の案内：盤面とスティックの間に、なるべく低く出す */
+.coach {
+  margin-top: 8px; padding: 6px 8px 6px 12px; border-radius: 12px;
+  display: flex; align-items: center; gap: 8px;
+  background: #0b0f1aee; border: 2px solid var(--accent); box-shadow: 0 0 14px #22d3ee55;
+  animation: fade-in 0.25s ease-out;
+}
+.coach-body { flex: 1; margin: 0; font-size: 0.8rem; line-height: 1.4; }
+.coach-step { margin-right: 6px; font-size: 0.7rem; color: var(--muted); }
+.coach-title { margin-right: 6px; color: var(--accent); }
+.coach-actions { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.coach-actions button { min-height: 32px; padding: 2px 10px; font-size: 0.75rem; }
+.coach-close { background: none; border: 1px solid var(--line); color: var(--muted); }
+.coach-reset { margin-top: 10px; font-size: 0.8rem; }
 
 .players { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .players li {
@@ -409,7 +427,7 @@ legend { color: var(--muted); padding: 0 6px; }
 @media (prefers-reduced-motion: reduce) {
   .packet, .timer-fill, .stick-knob { transition: none; }
   .edge-draft { animation: none; }
-  .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving { animation: none; }
+  .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving, .timer.warn { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }
 }
 

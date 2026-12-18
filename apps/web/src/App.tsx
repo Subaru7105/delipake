@@ -1,8 +1,8 @@
 import { DEFAULT_CONFIG } from '@delipake/core';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { resetCoach } from './components/Coach';
 import { GameScreen } from './components/GameScreen';
 import { PacketSprite } from './components/PacketSprite';
-import { RulesGuide } from './components/RulesGuide';
 import { ONLINE_ENABLED } from './config';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
@@ -10,6 +10,9 @@ import { PLAYER_STYLES } from './theme';
 import { TURN_MS, useBotGame } from './useBotGame';
 
 type Mode = 'title' | 'cpu' | 'online';
+
+/** 遊び方の図解は開いたときに読み込む（最初の表示を軽くする） */
+const RulesGuide = lazy(() => import('./components/RulesGuide').then((m) => ({ default: m.RulesGuide })));
 
 const inviteCode = (): string => new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
 
@@ -45,6 +48,11 @@ function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; 
   const [players, setPlayers] = useState(4);
   const [timer, setTimer] = useState(true);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [coachReset, setCoachReset] = useState(false);
+  const onResetCoach = () => {
+    resetCoach();
+    setCoachReset(true);
+  };
   return (
     <div className="setup">
       <h1 className="title">DELIPAKE</h1>
@@ -87,7 +95,11 @@ function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; 
       <details className="rules" onToggle={(e) => setRulesOpen(e.currentTarget.open)}>
         <summary>遊び方（図解）</summary>
         {/* 開いている間だけ動かす */}
-        {rulesOpen && <RulesGuide />}
+        {rulesOpen && (
+          <Suspense fallback={<p className="hint">読み込み中…</p>}>
+            <RulesGuide />
+          </Suspense>
+        )}
         <details className="rules-text">
           <summary>くわしいルール（文章）</summary>
           <ul>
@@ -99,6 +111,9 @@ function TitleScreen(props: { onCpu: (players: number, timer: boolean) => void; 
             <li>自分の記号の宛先サーバーに着けば配送完了。他人の宛先に着くと誤配送で停止します。最大{DEFAULT_CONFIG.maxRounds}ラウンド。</li>
           </ul>
         </details>
+        <button className="ghost coach-reset" onClick={onResetCoach} disabled={coachReset}>
+          {coachReset ? '次の対戦で操作の案内を表示します' : '操作の案内をもう一度表示する'}
+        </button>
       </details>
     </div>
   );

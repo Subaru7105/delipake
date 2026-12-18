@@ -1,5 +1,5 @@
 import { edgeKey, inBounds, nodeKey, type Edge, type GameState, type PlayerId, type Point } from '@delipake/core';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { CELL, MARGIN, NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
 import type { PacketView } from '../game/view';
@@ -59,7 +59,10 @@ const STACK_OFFSETS: Record<number, [number, number][]> = {
 /** 進路予告の線が重ならないよう、プレイヤーごとに少しずらす */
 const PREVIEW_SHIFT = [-6, -2, 2, 6];
 
-export function Board(props: Props) {
+/**
+ * 盤面。手番の残り時間などで親が0.1秒ごとに描き直されても、盤面の内容が変わらなければ描き直さない（memo）。
+ */
+export const Board = memo(function Board(props: Props) {
   const { game, packets, previews, activePlayer, interactive, onDraw, onCut } = props;
   const { width, height } = boardSize(game.config);
   const slots = allSlots(game.config);
@@ -347,7 +350,7 @@ export function Board(props: Props) {
     )}
     </>
   );
-}
+});
 
 const NO_DRAFT = { adds: [], remove: null } as const;
 const sameSlot = (x: Slot, y: Slot) => edgeKey(x.a, x.b) === edgeKey(y.a, y.b);

@@ -10,11 +10,12 @@ import {
   type GameState,
   type PlayerId,
 } from '@delipake/core';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GameController, Handover } from '../game/controller';
 import { playerStyle } from '../theme';
 import { AimStick, type DirAvailability } from './AimStick';
 import { Board } from './Board';
+import { Coach } from './Coach';
 import { PacketSprite } from './PacketSprite';
 
 interface Props {
@@ -29,12 +30,20 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   const { game } = ctl;
   const executing = ctl.execution !== null;
   const activeStyle = playerStyle(ctl.active);
-  const nameOf = (id: PlayerId) => ctl.names.get(id) ?? playerStyle(id).name;
+  const { names } = ctl;
+  const nameOf = useCallback((id: PlayerId) => names.get(id) ?? playerStyle(id).name, [names]);
   const finished = game.phase === 'finished' && !executing;
   const aim = executing || finished ? null : ctl.aim;
   const showHandover = !!ctl.handover && !executing && !finished;
   const aimPlayer = aim?.player ?? null;
   const available = useMemo(() => availability(game, aimPlayer), [game, aimPlayer]);
+
+  // 振動（対応端末のみ）：自分の番が来たとき、自分の手番の残りが少なくなったとき。それぞれ手番ごとに1回
+  const turnKey = `${game.round}-${game.turnIndex}-${game.phase}`;
+  const myHandover = !!ctl.handover?.isMe && !executing;
+  const lowTime = ctl.canEdit && ctl.remainingMs !== null && ctl.remainingMs > 0 && ctl.remainingMs <= WARN_MS;
+  useBuzzOnce(myHandover, `turn-${turnKey}`, [40, 60, 40]);
+  useBuzzOnce(lowTime, `low-${turnKey}`, [120]);
 
   // キーボード：Ctrl+Z で元に戻す、Ctrl+Y（Ctrl+Shift+Z）でやり直す
   const { undo, redo } = ctl;
@@ -86,7 +95,9 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           <button className="ghost" onClick={ctl.quit}>やめる</button>
         )}
       </header>
-      {!finished && <TurnOrderBar ctl={ctl} nameOf={nameOf} />}
+      {!finished && (
+        <TurnOrderBar game={game} executing={executing} active={ctl.active} me={ctl.me} nameOf={nameOf} />
+      )}
       </div>
 
       <div className="board-col">
@@ -106,6 +117,8 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
             </div>
           )}
         </div>
+        {/* 初めての人への操作の案内（盤面を隠さないよう、盤面とスティックの間に出す） */}
+        {!finished && <Coach game={game} me={ctl.me} canEdit={ctl.canEdit} />}
         {!finished && (
           <AimStick
             aim={aim}
@@ -174,9 +187,14 @@ type TurnEntry =
  * 先のラウンドは今の配送状況から予想した順（座席順をラウンドごとに1つずらし、配送完了者を除く）。
  * 横にスクロールでき、今の人の札は左端に貼りついて見え続ける。並びが変わると各札が滑って移動する。
  */
-function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
-  const { game } = ctl;
-  const executing = ctl.execution !== null;
+const TurnOrderBar = memo(function TurnOrderBar(props: {
+  game: GameState;
+  executing: boolean;
+  active: PlayerId | null;
+  me: PlayerId | null;
+  nameOf: (id: PlayerId) => string;
+}) {
+  const { game, executing, active, me, nameOf } = props;
   const entries = useMemo(() => {
     const delivered = new Set(game.deliveries.map((d) => d.player));
     const list: TurnEntry[] = [];
@@ -190,11 +208,11 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
         r === game.round
           ? game.phase === 'edit' ? game.turnOrder.slice(game.turnIndex) : []
           : turnOrderFor(game.players, delivered, r);
-      for (const id of order) list.push({ kind: 'turn', key: `${r}-${id}`, id, now: !executing && list.length === 0 && id === ctl.active });
+      for (const id of order) list.push({ kind: 'turn', key: `${r}-${id}`, id, now: !executing && list.length === 0 && id === active });
       sep(r, executing && r === game.round && game.phase !== 'edit');
     }
     return list;
-  }, [game, executing, ctl.active]);
+  }, [game, executing, active]);
 
   const listRef = useRef<HTMLOListElement>(null);
   // スクロールしたときだけ、左端の札の左右に影を出して後ろへ流れる札を隠す
@@ -223,7 +241,7 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
     if (el) itemRefs.current.set(key, el);
     else itemRefs.current.delete(key);
   };
-  const nameLabel = (id: PlayerId) => (id === ctl.me ? 'あなた' : nameOf(id));
+  const nameLabel = (id: PlayerId) => (id === me ? 'あなた' : nameOf(id));
 
   return (
     <ol
@@ -259,7 +277,7 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
           );
         }
         const st = playerStyle(e.id);
-        const mine = e.id === ctl.me;
+        const mine = e.id === me;
         return (
           <li
             key={e.key}
@@ -278,7 +296,7 @@ function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: Playe
       })}
     </ol>
   );
-}
+});
 
 /** 一時停止中：画面全体を覆い、再開するまで操作できないようにする */
 function PauseOverlay({ onResume, onQuit }: { onResume: () => void; onQuit: () => void }) {
@@ -296,17 +314,34 @@ function PauseOverlay({ onResume, onQuit }: { onResume: () => void; onQuit: () =
   );
 }
 
-/** 手番の残り時間。自分の手番ではスティックの横（スクロールせずに見える位置）に出す */
+/** 残りがこれを切ると、時間のバーを赤く点滅させ、自分の手番なら端末を振動させる */
+const WARN_MS = 5_000;
+
+/**
+ * 手番の残り時間。自分の手番ではスティックの横（スクロールせずに見える位置）に出す。
+ * バーは幅ではなく transform で縮め、0.1秒ごとの更新でレイアウトの計算が起きないようにする。
+ */
 function TurnTimer({ remainingMs, turnMs, color }: { remainingMs: number; turnMs: number; color: string }) {
+  const warn = remainingMs <= WARN_MS;
   return (
-    <div className="timer">
+    <div className={`timer ${warn ? 'warn' : ''}`}>
       <div
         className="timer-fill"
-        style={{ width: `${(remainingMs / turnMs) * 100}%`, background: remainingMs < 3000 ? '#f87171' : color }}
+        style={{ transform: `scaleX(${remainingMs / turnMs})`, background: warn ? '#f87171' : color }}
       />
       <span>{Math.ceil(remainingMs / 1000)}</span>
     </div>
   );
+}
+
+/** when が true になったとき、key ごとに1回だけ端末を振動させる（振動に対応しない端末では何もしない） */
+function useBuzzOnce(when: boolean, key: string, pattern: number[]) {
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!when || done.current === key) return;
+    done.current = key;
+    navigator.vibrate?.(pattern);
+  }, [when, key, pattern]);
 }
 
 const usedAny = (game: GameState) => game.turnEdits.adds.length > 0 || game.turnEdits.remove !== null;
@@ -385,7 +420,7 @@ function HandoverCard({ handover, name }: { handover: Handover; name: string }) 
         <div className="handover-bar">
           <div
             className="handover-fill"
-            style={{ width: `${(handover.remainingMs / handover.totalMs) * 100}%`, background: st.color }}
+            style={{ transform: `scaleX(${handover.remainingMs / handover.totalMs})`, background: st.color }}
           />
         </div>
       </div>
@@ -438,7 +473,7 @@ function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId
   );
 }
 
-function PlayerList(props: {
+const PlayerList = memo(function PlayerList(props: {
   game: GameState;
   nameOf: (id: PlayerId) => string;
   me: PlayerId | null;
@@ -471,7 +506,7 @@ function PlayerList(props: {
       })}
     </ul>
   );
-}
+});
 
 function ResultPanel(props: {
   ranking: readonly (readonly PlayerId[])[];

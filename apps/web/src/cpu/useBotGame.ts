@@ -2,7 +2,6 @@ import {
   applyAction,
   createStandardGame,
   currentPlayer,
-  decideBotMove,
   executeRound,
   type Dir,
   type EditAction,
@@ -11,11 +10,13 @@ import {
   type StepFrame,
 } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GameController } from './game/controller';
-import { usePlayback, usePreviews, useTurnDraft } from './game/hooks';
-import { ACTION_ERROR_TEXT } from './game/messages';
-import { packetsDuringExecution } from './game/view';
-import { PLAYER_STYLES } from './theme';
+import type { GameController } from '../game/controller';
+import { usePlayback, usePreviews, useTurnDraft } from '../game/hooks';
+import { ACTION_ERROR_TEXT } from '../game/messages';
+import { packetsDuringExecution } from '../game/view';
+import { PLAYER_STYLES } from '../theme';
+import { applied, BOTS, botPlan, type BotPlan } from './bots';
+import { usePausableClock, useTicker } from './clock';
 
 export const TURN_MS = 25_000;
 export const STEP_MS = 450;
@@ -28,13 +29,6 @@ const SETTLE_MS = 250;
 /** この端末のプレイヤー。残りの席はボットが操作する */
 export const ME: PlayerId = 'P1';
 
-/** ボットの名前と性格（邪魔をする確率）。オンライン対戦の相手のように見せる */
-const BOTS: readonly { readonly name: string; readonly aggression: number }[] = [
-  { name: 'ハコスケ', aggression: 0.55 },
-  { name: 'ガムテ', aggression: 0.7 },
-  { name: 'クラフト', aggression: 0.4 },
-];
-
 interface Execution {
   readonly key: string;
   readonly base: GameState;
@@ -42,74 +36,7 @@ interface Execution {
   readonly frames: readonly StepFrame[];
 }
 
-/** ボットの1手番の予定：各操作の前に待つ時間と操作 */
-interface BotPlan {
-  readonly key: string;
-  readonly steps: readonly (readonly [number, EditAction])[];
-  next: number;
-}
-
 const NO_ONE: ReadonlySet<string> = new Set();
-const between = (min: number, max: number) => min + Math.random() * (max - min);
-
-/** 状態に1手を適用する（無効な手は無視） */
-const applied = (action: EditAction) => (g: GameState | null) => {
-  if (!g) return g;
-  const r = applyAction(g, action);
-  return r.ok ? r.state : g;
-};
-
-function botPlan(key: string, game: GameState, player: PlayerId): BotPlan {
-  const seat = game.players.indexOf(player) - 1;
-  const move = decideBotMove(game, player, { aggression: BOTS[seat]?.aggression ?? 0.5 });
-  const steps: [number, EditAction][] = [];
-  let wait = between(900, 1900); // 考える間
-  if (move) {
-    steps.push([wait, { type: 'aim', player, dir: move.aim }]);
-    wait = 0;
-    // つなぐ線は1本ずつ増やして見せる（ためた分があると複数本）
-    for (let i = 1; i <= move.adds.length; i++) {
-      steps.push([wait, { type: 'edit', player, adds: move.adds.slice(0, i), remove: null }]);
-      wait = between(500, 1100);
-    }
-    if (move.remove) {
-      steps.push([wait, { type: 'edit', player, adds: move.adds, remove: move.remove }]);
-      wait = between(600, 1200);
-    }
-  }
-  steps.push([wait, { type: 'pass', player }]);
-  return { key, steps, next: 0 };
-}
-
-/**
- * 一時停止できる時計。止めている間は進まない（再開すると止めた時刻から続く）。
- * 手番の残り時間・交代の待機の期限はこの時計で測る。
- */
-function usePausableClock() {
-  const [paused, setPaused] = useState(false);
-  const pausedTotal = useRef(0);
-  const pausedAt = useRef<number | null>(null);
-  const now = useCallback(() => (pausedAt.current ?? Date.now()) - pausedTotal.current, []);
-  const setPause = useCallback((on: boolean) => {
-    if (on && pausedAt.current === null) pausedAt.current = Date.now();
-    if (!on && pausedAt.current !== null) {
-      pausedTotal.current += Date.now() - pausedAt.current;
-      pausedAt.current = null;
-    }
-    setPaused(on);
-  }, []);
-  return { paused, now, setPause };
-}
-
-/** running の間、100ms ごとに再描画する（残り時間の表示用） */
-function useTicker(running: boolean) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!running) return;
-    const id = setInterval(() => setTick((t) => t + 1), 100);
-    return () => clearInterval(id);
-  }, [running]);
-}
 
 /**
  * CPU対戦。自分（P1）以外はボットが操作する。ゲーム状態はすべてこの端末で管理する。

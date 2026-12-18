@@ -1,6 +1,6 @@
 import { EdgeIndex, nodeKey } from './board.js';
 import { step } from './direction.js';
-import type { Dir, GameState, Packet, PacketMove, PlayerId, Point, StepFrame } from './types.js';
+import type { Dir, GameState, Packet, PacketMove, PlayerId, StepFrame } from './types.js';
 
 /** 移動計算に必要な盤面情報。実行フェーズ中は不変。 */
 export interface MovementContext {

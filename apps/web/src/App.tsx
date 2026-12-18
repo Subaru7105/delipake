@@ -7,7 +7,7 @@ import { ONLINE_ENABLED } from './config';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
 import { PLAYER_STYLES } from './theme';
-import { TURN_MS, useBotGame } from './useBotGame';
+import { TURN_MS, useBotGame } from './cpu/useBotGame';
 
 type Mode = 'title' | 'cpu' | 'online';
 

@@ -1,5 +1,4 @@
 import {
-  addLimit,
   applyAction,
   withTurnEdits,
   type EditAction,
@@ -11,11 +10,8 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Slot } from '../geometry';
 import { ACTION_ERROR_TEXT } from './messages';
-import { hasEdgeAt, pairOf, previewsFor, samePair } from './view';
-
-const EMPTY: TurnEdits = { adds: [], remove: null };
-const sameEdits = (x: TurnEdits, y: TurnEdits) =>
-  x.adds.length === y.adds.length && x.adds.every((p, i) => samePair(p, y.adds[i]!)) && samePair(x.remove, y.remove);
+import { cutEdit, drawEdit, EMPTY_EDITS, sameEdits } from './draft';
+import { previewsFor } from './view';
 
 /**
  * 手番中の編集の下書き（つなぐのは 1 + パスでためた数、切るのは1本）と、元に戻す／やり直しの履歴。
@@ -38,7 +34,7 @@ export function useTurnDraft(
     setNotice(null);
   }, [turnKey]);
 
-  const current = game?.phase === 'edit' ? game.turnEdits : EMPTY;
+  const current = game?.phase === 'edit' ? game.turnEdits : EMPTY_EDITS;
 
   const send = useCallback(
     (next: TurnEdits): boolean => {
@@ -65,42 +61,19 @@ export function useTurnDraft(
     [current, send],
   );
 
-  /**
-   * なぞった場所に線をつなぐ。つなげる本数（1 + ためた数）に達していたら、最後につないだ1本と入れ替える。
-   */
+  /** なぞった場所に線をつなぐ（決まりは drawEdit） */
   const draw = useCallback(
     (slot: Slot) => {
       if (!game || !active) return;
-      if (hasEdgeAt(game, slot)) {
-        setNotice('すでに線があります。線を切るときは、その線をタップして「切る」を押してください');
-        return;
-      }
-      const pair = pairOf(slot);
-      if (current.adds.some((p) => samePair(p, pair))) {
-        setNotice('その線はもうつなぐ予定です');
-        return;
-      }
-      const limit = addLimit(game, active);
-      const kept = current.adds.length >= limit ? current.adds.slice(0, limit - 1) : current.adds;
-      change({ ...current, adds: [...kept, pair] });
+      const result = drawEdit(game, active, current, slot);
+      if (result.ok) change(result.next);
+      else setNotice(result.notice);
     },
     [game, active, current, change],
   );
 
-  /**
-   * 選んだ線を切る予定にする（切るのは1本まで。2本目は前の1本と入れ替え）。
-   * 切る予定の線では取りやめ、この手番でつないだ線ではつなぐのを取りやめる（吹き出しの文言もそれに合わせる）。
-   */
-  const cut = useCallback(
-    (slot: Slot) => {
-      const pair = pairOf(slot);
-      if (samePair(current.remove, pair)) change({ ...current, remove: null });
-      else if (current.adds.some((p) => samePair(p, pair))) {
-        change({ ...current, adds: current.adds.filter((p) => !samePair(p, pair)) });
-      } else change({ ...current, remove: pair });
-    },
-    [current, change],
-  );
+  /** 選んだ線の吹き出しを押した（切る予定にする／取りやめる。決まりは cutEdit） */
+  const cut = useCallback((slot: Slot) => change(cutEdit(current, slot)), [current, change]);
 
   const undo = useCallback(() => {
     const prev = history.past.at(-1);

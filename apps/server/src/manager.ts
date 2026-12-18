@@ -84,6 +84,12 @@ export class Session {
         if (!r.ok) this.error(r.error, r.detail);
         return;
       }
+      case 'ready': {
+        if (!this.room || !this.token) return this.error('not_in_room');
+        const r = this.room.ready(this.token);
+        if (!r.ok) this.error(r.error, r.detail);
+        return;
+      }
       case 'leave': {
         if (this.room && this.token) this.room.leave(this.token);
         this.room = null;
@@ -111,7 +117,7 @@ export class Session {
     this.token = result.value.token;
     this.send({ t: 'welcome', code: room.code, token: result.value.token, playerId: result.value.playerId });
     // welcome の後に最新状態を確実に届ける
-    this.send({ t: 'room', room: room.view() });
+    this.send({ t: 'room', room: room.view(result.value.playerId) });
   }
 
   private detach(): void {

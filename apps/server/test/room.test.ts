@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
 import { DEFAULT_ROOM_OPTIONS } from '../src/room.js';
 
-const OPTS = { ...DEFAULT_ROOM_OPTIONS, turnMs: 10_000, stepMs: 100, settleMs: 100, lobbyGraceMs: 5_000, emptyRoomMs: 60_000 };
+const OPTS = { ...DEFAULT_ROOM_OPTIONS, turnMs: 10_000, handoverMs: 0, stepMs: 100, settleMs: 100, lobbyGraceMs: 5_000, emptyRoomMs: 60_000 };
 
 /** テスト用のクライアント。受信メッセージを記録する。 */
 class Client {
@@ -164,13 +164,13 @@ describe('試合進行', () => {
     others[0]!.session.handle({ t: 'action', action: { type: 'pass' } });
 
     const exec = host.room.execution;
-    expect(exec?.frames).toHaveLength(3);
+    expect(exec?.frames).toHaveLength(1);
     expect(host.room.turnRemainingMs).toBeNull();
     // 実行中は操作できない
     host.session.handle({ t: 'action', action: { type: 'pass' } });
     expect(host.lastError).toBe('action_rejected');
 
-    vi.advanceTimersByTime(3 * OPTS.stepMs + OPTS.settleMs);
+    vi.advanceTimersByTime(OPTS.stepMs + OPTS.settleMs);
     expect(host.room.execution).toBeNull();
     expect(host.room.game?.round).toBe(2);
     expect(host.room.game?.turnOrder).toEqual(['P2', 'P1']);
@@ -224,7 +224,7 @@ describe('試合進行', () => {
     host.session.handle({ t: 'start' });
     // 全員パスを最大ラウンドまで続ける
     for (let i = 0; i < 100 && host.room.game?.phase !== 'finished'; i++) {
-      if (host.room.execution) vi.advanceTimersByTime(OPTS.stepMs * 3 + OPTS.settleMs);
+      if (host.room.execution) vi.advanceTimersByTime(OPTS.stepMs + OPTS.settleMs);
       else vi.advanceTimersByTime(OPTS.turnMs);
     }
     expect(host.room.game?.phase).toBe('finished');
@@ -235,5 +235,106 @@ describe('試合進行', () => {
     host.session.handle({ t: 'start' });
     expect(host.room.game?.round).toBe(1);
     expect(host.room.game?.phase).toBe('edit');
+  });
+});
+
+describe('交代の待機', () => {
+  const HANDOVER = 5_000;
+  beforeEach(() => {
+    manager = new RoomManager({ ...OPTS, handoverMs: HANDOVER });
+  });
+
+  it('手番の前に待機を挟み、その間は誰も編集できない。待機が終わると手番タイマーが始まる', () => {
+    const { host } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    expect(host.room.handoverRemainingMs).toBe(HANDOVER);
+    expect(host.room.turnRemainingMs).toBeNull();
+
+    host.session.handle({ t: 'action', action: { type: 'pass' } });
+    expect(host.lastError).toBe('action_rejected');
+    expect(host.room.game?.turnIndex).toBe(0);
+
+    vi.advanceTimersByTime(HANDOVER);
+    expect(host.room.handoverRemainingMs).toBeNull();
+    expect(host.room.turnRemainingMs).toBe(OPTS.turnMs);
+
+    // 時間切れでパス → 次の人の待機が始まる
+    vi.advanceTimersByTime(OPTS.turnMs);
+    expect(host.room.game?.turnIndex).toBe(1);
+    expect(host.room.handoverRemainingMs).toBe(HANDOVER);
+  });
+
+  it('次の手番のプレイヤーだけが「すぐ始める」で待機を切り上げられる', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    others[0]!.session.handle({ t: 'ready' });
+    expect(others[0]!.lastError).toBe('action_rejected');
+    expect(host.room.handoverRemainingMs).toBe(HANDOVER);
+
+    host.session.handle({ t: 'ready' });
+    expect(host.room.handoverRemainingMs).toBeNull();
+    expect(host.room.turnRemainingMs).toBe(OPTS.turnMs);
+    host.session.handle({ t: 'action', action: { type: 'pass' } });
+    expect(host.room.game?.turnIndex).toBe(1);
+
+    // 切り上げた後に古い待機タイマーが発火しても、手番タイマーはずれない
+    vi.advanceTimersByTime(HANDOVER);
+    expect(host.room.turnRemainingMs).toBe(OPTS.turnMs);
+    expect(host.room.game?.turnIndex).toBe(1);
+  });
+
+  it('実行フェーズの後、次のラウンドの最初の手番でも待機が入る', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    host.session.handle({ t: 'ready' });
+    host.session.handle({ t: 'action', action: { type: 'pass' } });
+    others[0]!.session.handle({ t: 'ready' });
+    others[0]!.session.handle({ t: 'action', action: { type: 'pass' } });
+    expect(host.room.execution).not.toBeNull();
+    expect(host.room.handoverRemainingMs).toBeNull();
+
+    vi.advanceTimersByTime(OPTS.stepMs + OPTS.settleMs);
+    expect(host.room.game?.round).toBe(2);
+    expect(host.room.handoverRemainingMs).toBe(HANDOVER);
+  });
+});
+
+describe('矢印（進行方向）', () => {
+  it('手番の人が選んだ矢印は本人にだけ見え、手番は進まない', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    host.session.handle({ t: 'action', action: { type: 'aim', dir: 'N' } });
+    expect(host.room.game?.plans).toEqual({ P1: 'N' });
+    expect(host.room.game?.turnIndex).toBe(0);
+    expect(others[0]!.room.game?.plans).toEqual({});
+
+    // 手番でない人は選べない
+    others[0]!.session.handle({ t: 'action', action: { type: 'aim', dir: 'S' } });
+    expect(others[0]!.lastError).toBe('action_rejected');
+  });
+
+  it('実行フェーズで全員の矢印が公開され、その方向へ進む', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    host.session.handle({ t: 'action', action: { type: 'aim', dir: 'N' } });
+    host.session.handle({ t: 'action', action: { type: 'pass' } });
+    others[0]!.session.handle({ t: 'action', action: { type: 'pass' } });
+    expect(others[0]!.room.execution?.base.plans).toEqual({ P1: 'N' });
+    // P1 は (0,3) から北へ。線がないのでその場に留まり、向きだけ北になる
+    vi.advanceTimersByTime(OPTS.stepMs + OPTS.settleMs);
+    expect(others[0]!.room.game?.packets[0]).toMatchObject({ position: { x: 0, y: 3 }, heading: 'N' });
+    expect(others[0]!.room.game?.plans).toEqual({});
+  });
+
+  it('交代の待機中でも、次の手番の人は矢印を選べる（線の編集はできない）', () => {
+    manager = new RoomManager({ ...OPTS, handoverMs: 5_000 });
+    const { host } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    expect(host.room.handoverRemainingMs).toBe(5_000);
+    host.session.handle({ t: 'action', action: { type: 'aim', dir: 'S' } });
+    expect(host.room.game?.plans).toEqual({ P1: 'S' });
+    expect(host.room.handoverRemainingMs).not.toBeNull();
+    host.session.handle({ t: 'action', action: { type: 'add', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } } });
+    expect(host.lastError).toBe('action_rejected');
   });
 });

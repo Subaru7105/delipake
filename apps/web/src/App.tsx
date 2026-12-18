@@ -1,3 +1,4 @@
+import { DEFAULT_CONFIG } from '@delipake/core';
 import { useState } from 'react';
 import { GameScreen } from './components/GameScreen';
 import { PacketSprite } from './components/PacketSprite';
@@ -84,10 +85,10 @@ function TitleScreen(props: { onLocal: (players: number, timer: boolean) => void
         <summary>ルール</summary>
         <ul>
           <li>手番では、隣り合う点の間に線を1本つなぐか、既にある線を1本切断します（誰の線でも可）。</li>
-          <li>全員の手番が終わると、全パケットが一斉に3歩進みます。</li>
-          <li>交差点では「直進 → 右折 → 左折 → 引き返し」の順で、線のある方向へ自動で進みます。</li>
-          <li>自分の記号の宛先サーバーに着けば配送完了。他人の宛先に着くと誤配送で停止します。</li>
-          <li>点線は次の実行で進む予定の経路です。線を選ぶと、変更後の経路が表示されます。</li>
+          <li>手番中（と直前の待機中）は、自分のパケットの周りの矢印で進む方向を選べます。選んだ方向は他の人には見えません。</li>
+          <li>全員の手番が終わると、全パケットが一斉に1マス進みます。選んだ方向に線がなければ、その場に留まります。</li>
+          <li>矢印を選ばなかったときは、前回と同じ向きに進もうとします。</li>
+          <li>自分の記号の宛先サーバーに着けば配送完了。他人の宛先に着くと誤配送で停止します。最大{DEFAULT_CONFIG.maxRounds}ラウンド。</li>
         </ul>
       </details>
     </div>

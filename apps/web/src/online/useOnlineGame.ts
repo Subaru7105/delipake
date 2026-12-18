@@ -1,4 +1,4 @@
-import { currentPlayer, type EditAction, type PlayerId } from '@delipake/core';
+import { currentPlayer, type Dir, type EditAction, type PlayerId } from '@delipake/core';
 import type { ClientEditAction } from '@delipake/protocol';
 import { useCallback, useMemo } from 'react';
 import type { GameController } from '../game/controller';
@@ -9,7 +9,11 @@ import type { useConnection } from './connection';
 type Connection = ReturnType<typeof useConnection>;
 
 const toClientAction = (a: EditAction): ClientEditAction =>
-  a.type === 'pass' ? { type: 'pass' } : { type: a.type, a: a.a, b: a.b };
+  a.type === 'pass'
+    ? { type: 'pass' }
+    : a.type === 'aim'
+      ? { type: 'aim', dir: a.dir }
+      : { type: a.type, a: a.a, b: a.b };
 
 /** サーバーから受け取ったルーム状態をゲーム画面用のコントローラーに変換する */
 export function useOnlineGame(conn: Connection): GameController | null {
@@ -20,7 +24,10 @@ export function useOnlineGame(conn: Connection): GameController | null {
   const exec = view?.execution ?? null;
 
   const active = game && !exec ? currentPlayer(game) : null;
-  const canEdit = active !== null && active === me && conn.status === 'open';
+  const handoverDeadline = view?.handoverRemainingMs != null && active ? receivedAt + view.handoverRemainingMs : null;
+  const handoverMs = useCountdown(handoverDeadline);
+  const inHandover = handoverDeadline !== null;
+  const canEdit = active !== null && active === me && conn.status === 'open' && !inHandover;
 
   const submit = useCallback(
     (action: EditAction) => conn.send({ t: 'action', action: toClientAction(action) }),
@@ -37,7 +44,11 @@ export function useOnlineGame(conn: Connection): GameController | null {
   const deadline = view?.turnRemainingMs != null ? receivedAt + view.turnRemainingMs : null;
   const remainingMs = useCountdown(deadline);
 
-  const previews = usePreviews(game, sel.tentative, exec !== null);
+  // 矢印は自分の手番（と直前の待機）だけ選べる。予告は自分の分だけ
+  const myTurn = active !== null && active === me;
+  const previews = usePreviews(game, sel.tentative, exec !== null, myTurn ? me : null);
+  const myPacket = game && me ? game.packets.find((p) => p.player === me) : undefined;
+  const setAim = useCallback((dir: Dir) => conn.send({ t: 'action', action: { type: 'aim', dir } }), [conn.send]);
   const packets = useMemo(
     () => (!game ? [] : exec ? packetsDuringExecution(exec.base, exec.frames, played) : game.packets),
     [game, exec, played],
@@ -63,8 +74,22 @@ export function useOnlineGame(conn: Connection): GameController | null {
     previews,
     execution: exec ? { played, total: exec.frames.length } : null,
     remainingMs,
+    handover:
+      inHandover && active
+        ? {
+            player: active,
+            isMe: active === me,
+            remainingMs: handoverMs ?? 0,
+            totalMs: view.handoverMs,
+            skip: active === me ? () => conn.send({ t: 'ready' }) : null,
+          }
+        : null,
     turnMs: view.turnMs,
     message: conn.error,
+    aim:
+      myTurn && me && myPacket && conn.status === 'open'
+        ? { player: me, dir: game.plans[me] ?? myPacket.heading, set: setAim }
+        : null,
     tapSlot: sel.tapSlot,
     confirm: sel.confirm,
     clearSelection: sel.clearSelection,

@@ -94,14 +94,45 @@ describe('applyAction', () => {
   });
 });
 
+describe('矢印（aim）', () => {
+  const g = createStandardGame(['A', 'B']);
+
+  it('手番のプレイヤーは手番を消費せずに何度でも方向を選び直せる', () => {
+    const s1 = ok(applyAction(g, { type: 'aim', player: 'A', dir: 'N' }));
+    const s2 = ok(applyAction(s1, { type: 'aim', player: 'A', dir: 'S' }));
+    expect(s2.plans).toEqual({ A: 'S' });
+    expect(currentPlayer(s2)).toBe('A');
+  });
+
+  it('手番でないプレイヤーや不正な方向は拒否する', () => {
+    expect(applyAction(g, { type: 'aim', player: 'B', dir: 'N' })).toEqual({ ok: false, error: 'not_your_turn' });
+    expect(applyAction(g, { type: 'aim', player: 'A', dir: 'X' as 'N' })).toEqual({ ok: false, error: 'bad_direction' });
+  });
+
+  it('選んだ方向で実行され、実行後は選択が消えて向きだけが残る', () => {
+    // A は (0,3) 東向き。北に線を足してから北を選ぶ
+    let s = ok(applyAction(g, { type: 'aim', player: 'A', dir: 'N' }));
+    s = ok(applyAction(s, { type: 'add', player: 'A', a: p(0, 3), b: p(0, 2) }));
+    s = ok(applyAction(s, { type: 'pass', player: 'B' }));
+    const { state } = executeRound(s);
+    expect(state.packets[0]).toMatchObject({ position: p(0, 2), heading: 'N' });
+    expect(state.plans).toEqual({});
+
+    // 次のラウンドは選ばなくても北へ進もうとする（線がないので留まる）
+    const { state: next } = executeRound(passAll(state));
+    expect(next.packets[0]).toMatchObject({ position: p(0, 2), heading: 'N' });
+  });
+});
+
 describe('executeRound', () => {
-  it('全パケットを同時に進め、フレームを返し、手番をローテーションする', () => {
+  it('既定では1ラウンドに1マス。全パケットを同時に進め、手番をローテーションする', () => {
     const g = createStandardGame(['A', 'B', 'C', 'D']);
+    expect(g.config).toMatchObject({ stepsPerExecution: 1, maxRounds: 20 });
     const { state, frames } = executeRound(passAll(g));
-    expect(frames).toHaveLength(3);
-    expect(frames.every((f) => f.moves.length === 4)).toBe(true);
-    // 全員が中央 (3,3) に到達（同じノードに重なってよい）
-    expect(state.packets.every((pk) => pk.position.x === 3 && pk.position.y === 3)).toBe(true);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]!.moves).toHaveLength(4);
+    // 全員が内側へ1マス進む
+    expect(state.packets.map((pk) => pk.position)).toEqual([p(1, 3), p(3, 1), p(5, 3), p(3, 5)]);
     expect(state.round).toBe(2);
     expect(state.turnOrder).toEqual(['B', 'C', 'D', 'A']);
   });

@@ -1,6 +1,6 @@
 import type { GameState, PlayerId } from '@delipake/core';
 import type { ReactNode } from 'react';
-import type { GameController } from '../game/controller';
+import type { GameController, Handover } from '../game/controller';
 import { playerStyle } from '../theme';
 import { Board } from './Board';
 import { PacketSprite } from './PacketSprite';
@@ -41,6 +41,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           activePlayer={executing ? null : ctl.active}
           interactive={ctl.canEdit}
           onTapSlot={ctl.tapSlot}
+          aim={executing ? null : ctl.aim}
         />
         {executing && (
           <div className="banner">
@@ -48,6 +49,10 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           </div>
         )}
       </div>
+
+      {ctl.handover && !executing && !finished && (
+        <HandoverModal handover={ctl.handover} name={nameOf(ctl.handover.player)} />
+      )}
 
       <aside className="side">
         {finished ? (
@@ -63,7 +68,7 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
           <>
             <TurnPanel ctl={ctl} nameOf={nameOf} />
 
-            {ctl.remainingMs !== null && !executing && (
+            {ctl.remainingMs !== null && !executing && !ctl.handover && (
               <div className="timer">
                 <div
                   className="timer-fill"
@@ -98,11 +103,60 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
   );
 }
 
+/**
+ * 交代の待機。盤面が透けて見える薄いモーダルで、何秒後に誰の番かを一目で示す。
+ */
+function HandoverModal({ handover, name }: { handover: Handover; name: string }) {
+  const st = playerStyle(handover.player);
+  const sec = Math.ceil(handover.remainingMs / 1000);
+  return (
+    <div className="handover" role="status" aria-live="polite">
+      <div className="handover-card" style={{ borderColor: st.color }}>
+        {handover.isMe ? (
+          <>
+            <div className="handover-lead">
+              あと <span className="handover-count">{sec}</span> 秒で開始
+            </div>
+            <div className="handover-title" style={{ color: st.color }}>
+              次はあなたの番です
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="handover-lead">
+              待機 <span className="handover-count">{sec}</span> 秒後
+            </div>
+            <div className="handover-title">
+              次は{' '}
+              <span style={{ color: st.color }}>
+                {st.symbol} {name}
+              </span>{' '}
+              さんの番です
+            </div>
+          </>
+        )}
+        <div className="handover-bar">
+          <div
+            className="handover-fill"
+            style={{ width: `${(handover.remainingMs / handover.totalMs) * 100}%`, background: st.color }}
+          />
+        </div>
+        {handover.skip && <div className="handover-hint">待機中も矢印で進む方向を選べます</div>}
+        {handover.skip && (
+          <button className="primary" onClick={handover.skip}>
+            すぐ始める
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
   if (ctl.execution) {
     return (
       <div className="turn" style={{ borderColor: '#334155' }}>
-        <span>実行フェーズ：全員のパケットが {ctl.game.config.stepsPerExecution} 歩進みます</span>
+        <span>実行フェーズ：全員のパケットが {ctl.game.config.stepsPerExecution} マス進みます</span>
       </div>
     );
   }
@@ -115,13 +169,15 @@ function TurnPanel({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId
         ? 'あなたの手番'
         : `${nameOf(ctl.active)} の手番`
       : `${nameOf(ctl.active)} の手番`;
-  const hint = !ctl.canEdit
+  const hint = ctl.handover
+    ? 'まもなく手番が始まります'
+    : !ctl.canEdit
     ? '考え中… 点線は各パケットの次の進路です'
     : ctl.selection
       ? ctl.selectionIsRemoval
         ? 'この線を切断します。もう一度タップか「確定」'
         : 'ここに線をつなぎます。もう一度タップか「確定」'
-      : '線を1本つなぐか、切断してください';
+      : '線を1本つなぐか切断してください。矢印で進む方向も選べます（他の人には見えません）';
 
   return (
     <div className={`turn ${ctl.canEdit && online ? 'my-turn' : ''}`} style={{ borderColor: st.color }}>

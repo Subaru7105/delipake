@@ -2,7 +2,7 @@
  * DELIPAKE オンライン対戦の通信プロトコル（WebSocket, JSON）。
  * クライアントとサーバーで共有する型と上限値。
  */
-import type { GameState, PlayerId, Point, StepFrame } from '@delipake/core';
+import type { Dir, GameState, PlayerId, Point, StepFrame } from '@delipake/core';
 
 export const MAX_PLAYERS = 4;
 export const MIN_PLAYERS = 2;
@@ -14,7 +14,9 @@ export const MAX_NAME_LENGTH = 12;
 export type ClientEditAction =
   | { readonly type: 'add'; readonly a: Point; readonly b: Point }
   | { readonly type: 'remove'; readonly a: Point; readonly b: Point }
-  | { readonly type: 'pass' };
+  | { readonly type: 'pass' }
+  /** 進行方向の矢印。手番中と、その直前の交代の待機中に選べる。 */
+  | { readonly type: 'aim'; readonly dir: Dir };
 
 export type ClientMessage =
   | { readonly t: 'create'; readonly name: string }
@@ -24,6 +26,8 @@ export type ClientMessage =
   /** ホストのみ。待機中に試合開始、終了後に再戦。 */
   | { readonly t: 'start' }
   | { readonly t: 'action'; readonly action: ClientEditAction }
+  /** 交代の待機中に、次の手番のプレイヤーが「すぐ始める」 */
+  | { readonly t: 'ready' }
   | { readonly t: 'leave' };
 
 // ---------- サーバー → クライアント ----------
@@ -47,13 +51,19 @@ export interface RoomView {
   readonly hostId: PlayerId;
   /** 座席順 */
   readonly members: readonly MemberView[];
-  /** null なら待機中 */
+  /**
+   * null なら待機中。
+   * 編集フェーズ中の game.plans（矢印）は、受け取るプレイヤー本人の分だけが入る。
+   */
   readonly game: GameState | null;
   /** 実行フェーズの演出中のみ。この間 game は実行前の状態のまま。 */
   readonly execution: ExecutionView | null;
-  /** 現在の手番の残り時間（送信時点）。手番中でなければ null。 */
+  /** 現在の手番の残り時間（送信時点）。手番中でなければ null。交代の待機中も null。 */
   readonly turnRemainingMs: number | null;
   readonly turnMs: number;
+  /** 交代の待機の残り時間（送信時点）。待機中でなければ null。この間は誰も編集できない。 */
+  readonly handoverRemainingMs: number | null;
+  readonly handoverMs: number;
   readonly stepMs: number;
 }
 

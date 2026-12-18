@@ -67,6 +67,12 @@ export interface GameState {
   readonly turnOrder: readonly PlayerId[];
   readonly turnIndex: number;
   readonly deliveries: readonly Delivery[];
+  /**
+   * このラウンドに各プレイヤーが矢印で選んだ進行方向。
+   * 他のプレイヤーには秘密（オンラインではサーバーが本人以外の分を隠して配信する）。
+   * 選んでいないプレイヤーは前回の向き（packet.heading）のまま進む。実行後に空になる。
+   */
+  readonly plans: Readonly<Record<PlayerId, Dir>>;
   /** phase === 'finished' のときのみ設定。同順位は同じ配列に入る。 */
   readonly ranking: readonly (readonly PlayerId[])[] | null;
 }
@@ -74,7 +80,9 @@ export interface GameState {
 export type EditAction =
   | { readonly type: 'add'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
   | { readonly type: 'remove'; readonly player: PlayerId; readonly a: Point; readonly b: Point }
-  | { readonly type: 'pass'; readonly player: PlayerId };
+  | { readonly type: 'pass'; readonly player: PlayerId }
+  /** 進行方向の矢印を選ぶ。手番を消費しない（何度でも選び直せる）。 */
+  | { readonly type: 'aim'; readonly player: PlayerId; readonly dir: Dir };
 
 export type ActionError =
   | 'not_edit_phase'
@@ -82,7 +90,8 @@ export type ActionError =
   | 'out_of_bounds'
   | 'not_adjacent'
   | 'edge_exists'
-  | 'edge_not_found';
+  | 'edge_not_found'
+  | 'bad_direction';
 
 export type ActionResult =
   | { readonly ok: true; readonly state: GameState }

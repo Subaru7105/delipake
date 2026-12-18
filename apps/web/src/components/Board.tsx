@@ -1,4 +1,5 @@
-import { edgeKey, nodeKey, type GameState, type PlayerId, type Point } from '@delipake/core';
+import { DELTA, DIRS, EdgeIndex, edgeKey, inBounds, nodeKey, step, type Dir, type GameState, type PlayerId, type Point } from '@delipake/core';
+import type { AimControl } from '../game/controller';
 import { CELL, HIT_THICKNESS, NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
 import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
 import type { PacketView } from '../game/view';
@@ -13,6 +14,8 @@ interface Props {
   activePlayer: PlayerId | null;
   interactive: boolean;
   onTapSlot: (slot: Slot) => void;
+  /** 矢印（進行方向）の操作。この端末で選べるときだけ渡す。 */
+  aim: AimControl | null;
 }
 
 /** 同じノードにいるパケットをずらして表示する */
@@ -27,7 +30,7 @@ const STACK_OFFSETS: Record<number, [number, number][]> = {
 const PREVIEW_SHIFT = [-6, -2, 2, 6];
 
 export function Board(props: Props) {
-  const { game, packets, previews, selection, selectionIsRemoval, activePlayer, interactive, onTapSlot } = props;
+  const { game, packets, previews, selection, selectionIsRemoval, activePlayer, interactive, onTapSlot, aim } = props;
   const { width, height } = boardSize(game.config);
   const slots = allSlots(game.config);
   const selectedKey = selection ? edgeKey(selection.a, selection.b) : null;
@@ -179,6 +182,7 @@ export function Board(props: Props) {
       </g>
 
       {/* タップ判定（見た目より広い） */}
+      {/* 矢印は線のタップ判定より手前に置く（パケットのすぐ周りは矢印が優先） */}
       {interactive && (
         <g>
           {slots.map((s) => {
@@ -200,9 +204,65 @@ export function Board(props: Props) {
           })}
         </g>
       )}
+
+      {aim && <AimArrows game={game} aim={aim} packets={packets} />}
     </svg>
   );
 }
+
+/** 矢印の中心までの距離と大きさ */
+const ARROW_DIST = 46;
+const ARROW_HIT_R = 22;
+
+/**
+ * パケットの周りの4方向の矢印。選んだ方向は塗りつぶし、線がない方向は薄く表示する
+ * （線がなくても選べる：他の人が線をつなぐのを見越すこともあるため）。
+ */
+function AimArrows({ game, aim, packets }: { game: GameState; aim: AimControl; packets: readonly PacketView[] }) {
+  const packet = packets.find((p) => p.player === aim.player);
+  if (!packet || packet.status === 'delivered') return null;
+  const st = playerStyle(aim.player);
+  const edges = new EdgeIndex(game.edges);
+  const cx = toPx(packet.position.x);
+  const cy = toPx(packet.position.y);
+  return (
+    <g className="aim">
+      {DIRS.filter((d) => inBounds(game.config, step(packet.position, d))).map((d) => {
+        const selected = d === aim.dir;
+        const open = edges.has(packet.position, step(packet.position, d));
+        const [dx, dy] = [DELTA[d].x, DELTA[d].y];
+        const x = cx + dx * ARROW_DIST;
+        const y = cy + dy * ARROW_DIST;
+        return (
+          <g
+            key={d}
+            className={`aim-arrow ${selected ? 'on' : ''}`}
+            transform={`translate(${x} ${y}) rotate(${ROTATION[d]})`}
+            onClick={() => aim.set(d)}
+            role="button"
+            aria-label={`${DIR_LABEL[d]}へ進む${selected ? '（選択中）' : ''}${open ? '' : '（線なし）'}`}
+            aria-pressed={selected}
+          >
+            <circle r={ARROW_HIT_R} className="aim-hit" />
+            <path
+              d="M 0 -15 L 13 8 L -13 8 Z"
+              fill={selected ? st.color : '#0b0f1a'}
+              stroke={st.color}
+              strokeWidth={3}
+              strokeLinejoin="round"
+              strokeDasharray={open || selected ? undefined : '4 4'}
+              opacity={selected ? 1 : open ? 0.9 : 0.5}
+              filter={selected ? 'url(#glow-box)' : undefined}
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+const ROTATION: Record<Dir, number> = { N: 0, E: 90, S: 180, W: 270 };
+const DIR_LABEL: Record<Dir, string> = { N: '上', E: '右', S: '下', W: '左' };
 
 function SelectionMark({ slot, removal, color }: { slot: Slot; removal: boolean; color: string }) {
   const x1 = toPx(slot.a.x);

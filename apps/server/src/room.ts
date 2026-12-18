@@ -22,6 +22,8 @@ export type Sender = (msg: ServerMessage) => void;
 export interface RoomOptions {
   /** 1手番の制限時間。時間切れはパス。 */
   readonly turnMs: number;
+  /** 手番が替わるたびに挟む待機（心の準備用）。0なら待機なし。 */
+  readonly handoverMs: number;
   /** 実行フェーズの1歩の演出時間 */
   readonly stepMs: number;
   /** 最後の1歩の後、次ラウンドへ進むまでの余韻 */
@@ -34,6 +36,7 @@ export interface RoomOptions {
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   turnMs: 10_000,
+  handoverMs: 5_000,
   stepMs: 450,
   settleMs: 700,
   lobbyGraceMs: 15_000,
@@ -59,6 +62,12 @@ export type RoomResult<T> = { ok: true; value: T } | { ok: false; error: ErrorCo
 
 const SEAT_IDS: readonly PlayerId[] = ['P1', 'P2', 'P3', 'P4'];
 
+/** 他のプレイヤーの矢印を隠す */
+function redactPlans(game: GameState, viewer: PlayerId | null): GameState {
+  const own = viewer === null ? undefined : game.plans[viewer];
+  return { ...game, plans: own ? { [viewer!]: own } : {} };
+}
+
 /**
  * 1つの対戦ルーム。ゲーム状態・手番タイマー・実行フェーズの進行について権威を持つ。
  * 通信には依存せず、メンバーごとの Sender を通じて状態を配信する。
@@ -70,6 +79,7 @@ export class Room {
   private execution: Execution | null = null;
   private turnDeadline: number | null = null;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
+  private handoverDeadline: number | null = null;
   private executionTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -175,10 +185,32 @@ export class Room {
     const member = this.find(token);
     if (!member) return { ok: false, error: 'not_in_room' };
     if (!this.game) return { ok: false, error: 'action_rejected', detail: 'not_edit_phase' };
+    // 交代の待機中は矢印だけ選べる（線の編集は手番が始まってから）
+    if (this.handoverDeadline !== null && action.type !== 'aim') {
+      return { ok: false, error: 'action_rejected', detail: 'handover' };
+    }
     const result = applyAction(this.game, { ...action, player: member.playerId });
     if (!result.ok) return { ok: false, error: 'action_rejected', detail: result.error };
     this.game = result.state;
-    this.afterStateChange();
+    if (action.type === 'aim') {
+      // 矢印は手番を進めない（タイマーもそのまま）。配信時に本人以外には隠される
+      this.broadcast();
+    } else {
+      this.afterStateChange();
+    }
+    return { ok: true, value: null };
+  }
+
+  /** 交代の待機を、次の手番のプレイヤーが切り上げる */
+  ready(token: string): RoomResult<null> {
+    const member = this.find(token);
+    if (!member) return { ok: false, error: 'not_in_room' };
+    const game = this.game;
+    if (!game || this.handoverDeadline === null || this.execution) return { ok: true, value: null };
+    if (currentPlayer(game) !== member.playerId) return { ok: false, error: 'action_rejected', detail: 'not_your_turn' };
+    this.clearTurnTimer();
+    this.startTurnTimer(game);
+    this.broadcast();
     return { ok: true, value: null };
   }
 
@@ -190,9 +222,26 @@ export class Room {
     if (game.phase === 'execute') {
       this.runExecution(game);
     } else if (game.phase === 'edit') {
-      this.startTurnTimer(game);
+      this.startHandover(game);
     }
     this.broadcast();
+  }
+
+  /** 交代の待機。終わったら手番タイマーを始める。 */
+  private startHandover(game: GameState): void {
+    if (this.opts.handoverMs <= 0 || !currentPlayer(game)) {
+      this.startTurnTimer(game);
+      return;
+    }
+    const key = `${game.round}-${game.turnIndex}`;
+    this.handoverDeadline = Date.now() + this.opts.handoverMs;
+    this.turnTimer = setTimeout(() => {
+      const g = this.game;
+      if (!g || g.phase !== 'edit' || `${g.round}-${g.turnIndex}` !== key) return;
+      this.clearTurnTimer();
+      this.startTurnTimer(g);
+      this.broadcast();
+    }, this.opts.handoverMs);
   }
 
   private startTurnTimer(game: GameState): void {
@@ -214,6 +263,7 @@ export class Room {
     if (this.turnTimer) clearTimeout(this.turnTimer);
     this.turnTimer = null;
     this.turnDeadline = null;
+    this.handoverDeadline = null;
   }
 
   /** 実行結果はすぐに計算するが、演出が終わるまで次ラウンドへは進めない。 */
@@ -231,26 +281,31 @@ export class Room {
 
   // ---------- 配信 ----------
 
-  view(): RoomView {
+  /**
+   * 指定プレイヤー向けのルーム状態。
+   * 編集フェーズ中の矢印（plans）は本人の分だけを残す。実行フェーズでは全員分を公開する。
+   */
+  view(viewer: PlayerId | null = null): RoomView {
     const host = this.members.find((m) => m.token === this.hostToken);
     const now = Date.now();
     return {
       code: this.code,
       hostId: host?.playerId ?? '',
       members: this.members.map((m) => ({ playerId: m.playerId, name: m.name, connected: m.send !== null })),
-      game: this.execution ? this.execution.base : this.game,
+      game: this.execution ? this.execution.base : this.game && redactPlans(this.game, viewer),
       execution: this.execution
         ? { base: this.execution.base, frames: this.execution.frames, elapsedMs: now - this.execution.startedAt }
         : null,
       turnRemainingMs: this.turnDeadline === null ? null : Math.max(0, this.turnDeadline - now),
       turnMs: this.opts.turnMs,
+      handoverRemainingMs: this.handoverDeadline === null ? null : Math.max(0, this.handoverDeadline - now),
+      handoverMs: this.opts.handoverMs,
       stepMs: this.opts.stepMs,
     };
   }
 
   private broadcast(): void {
-    const msg: ServerMessage = { t: 'room', room: this.view() };
-    for (const m of this.members) m.send?.(msg);
+    for (const m of this.members) m.send?.({ t: 'room', room: this.view(m.playerId) });
   }
 
   private find(token: string): Member | undefined {

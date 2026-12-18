@@ -1,4 +1,4 @@
-import type { Point } from '@delipake/core';
+import { DIRS, type Dir, type Point } from '@delipake/core';
 import { MAX_NAME_LENGTH, type ClientEditAction, type ClientMessage } from '@delipake/protocol';
 
 /** 受信した JSON 文字列をクライアントメッセージとして検証する。不正なら null。 */
@@ -26,6 +26,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return { t: 'start' };
     case 'leave':
       return { t: 'leave' };
+    case 'ready':
+      return { t: 'ready' };
     case 'action': {
       const action = parseAction(data.action);
       return action ? { t: 'action', action } : null;
@@ -38,6 +40,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 function parseAction(v: unknown): ClientEditAction | null {
   if (!isObject(v)) return null;
   if (v.type === 'pass') return { type: 'pass' };
+  if (v.type === 'aim') return DIRS.includes(v.dir as Dir) ? { type: 'aim', dir: v.dir as Dir } : null;
   if (v.type !== 'add' && v.type !== 'remove') return null;
   const a = parsePoint(v.a);
   const b = parsePoint(v.b);

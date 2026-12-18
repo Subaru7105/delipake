@@ -40,11 +40,14 @@ export function tentativeState(game: GameState, slot: Slot | null, player: Playe
   return r.ok ? r.state : null;
 }
 
-/** 未配送の全パケットについて、次の実行で通る点列（現在地を含む） */
-export function previewsFor(state: GameState): Map<PlayerId, Point[]> {
+/**
+ * 次の実行で通る点列（現在地を含む）。
+ * 矢印（進む方向）は本人にしか見えないため、予告も本人の分だけを出す。
+ */
+export function previewsFor(state: GameState, player: PlayerId): Map<PlayerId, Point[]> {
   const map = new Map<PlayerId, Point[]>();
   for (const p of state.packets) {
-    if (p.status === 'delivered') continue;
+    if (p.player !== player || p.status === 'delivered') continue;
     const run = previewPath(state, p.player);
     map.set(p.player, [p.position, ...run.moves.map((m) => m.to)]);
   }

@@ -92,6 +92,11 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .hit { fill: transparent; cursor: pointer; }
 @media (hover: hover) { .hit:hover { fill: #ffffff0d; } }
 
+/* 進行方向の矢印 */
+.aim-arrow { cursor: pointer; }
+.aim-hit { fill: transparent; }
+@media (hover: hover) { .aim-arrow:hover .aim-hit { fill: #ffffff14; } }
+
 .board text { text-anchor: middle; dominant-baseline: central; font-family: system-ui, sans-serif; pointer-events: none; }
 .edge-symbol { font-size: 13px; }
 .server-symbol { font-size: 30px; }
@@ -103,6 +108,38 @@ button.big { font-size: 1.25rem; padding: 16px; }
   background: #0b0f1add; border: 1px solid var(--accent); color: var(--accent);
   padding: 6px 14px; border-radius: 999px; font-weight: 700; pointer-events: none;
 }
+
+/* 交代の待機：盤面が透けて見える薄いモーダル。盤面は隠さず、待機中も矢印を操作できるよう背景はタップを通す */
+.handover {
+  position: fixed; inset: 0; z-index: 20;
+  display: grid; justify-items: center; align-items: end; padding: 16px;
+  background: #0b0f1a40; pointer-events: none;
+  animation: fade-in 0.2s ease-out;
+}
+@media (orientation: landscape) and (min-width: 640px) {
+  /* 横向きは盤面が左なので、カードは右側（情報欄の上）に出す */
+  .handover { justify-items: end; align-items: center; padding-right: 3vw; }
+}
+.handover-card {
+  width: min(360px, 100%); padding: 18px 20px 16px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  background: #121a2ed9; border: 2px solid; border-radius: 16px;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 10px 40px #0008; text-align: center;
+  pointer-events: auto;
+}
+.handover-hint { color: var(--muted); font-size: 0.85rem; }
+.handover-lead { color: var(--muted); font-size: 1rem; }
+.handover-count {
+  display: inline-block; min-width: 1.2em; margin: 0 2px;
+  color: var(--text); font-size: 2.4rem; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums; vertical-align: -0.15em;
+}
+.handover-title { font-size: 1.35rem; font-weight: 800; line-height: 1.4; }
+.handover-bar { width: 100%; height: 5px; background: #24304fbf; border-radius: 999px; overflow: hidden; }
+.handover-fill { height: 100%; transition: width 0.1s linear; }
+.handover-card button { width: 100%; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- 情報欄 ---------- */
 .turn {

@@ -6,7 +6,7 @@ import type { GameConfig, GameState, PlayerId, Point } from './types.js';
  * - 送信元：各辺の中点。盤面の内側を向いて出発する。
  * - 宛先：送信元から見て反対側の角。全員マンハッタン距離 9 で等しい。
  * - 初期線：中央の十字。
- * 配置は90°回転対称で、直進優先ルール（右折優先）の下でも全員の条件がそろう。
+ * 配置は90°回転対称で、全員の条件がそろう。
  */
 const SEATS: readonly Omit<PlayerSetup, 'id'>[] = [
   { source: { x: 0, y: 3 }, heading: 'E', destination: { x: 6, y: 0 } },

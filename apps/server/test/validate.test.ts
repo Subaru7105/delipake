@@ -4,6 +4,11 @@ import { normalizeName, parseClientMessage } from '../src/validate.js';
 describe('parseClientMessage', () => {
   it('正しいメッセージを受け付ける', () => {
     expect(parseClientMessage('{"t":"create","name":"a"}')).toEqual({ t: 'create', name: 'a' });
+    expect(parseClientMessage('{"t":"ready"}')).toEqual({ t: 'ready' });
+    expect(parseClientMessage('{"t":"action","action":{"type":"aim","dir":"W"}}')).toEqual({
+      t: 'action',
+      action: { type: 'aim', dir: 'W' },
+    });
     expect(
       parseClientMessage('{"t":"action","action":{"type":"add","a":{"x":0,"y":1},"b":{"x":1,"y":1},"player":"P2"}}'),
     ).toEqual({ t: 'action', action: { type: 'add', a: { x: 0, y: 1 }, b: { x: 1, y: 1 } } });
@@ -23,6 +28,7 @@ describe('parseClientMessage', () => {
       '{"t":"action","action":{"type":"add","a":{"x":0.5,"y":0},"b":{"x":1,"y":0}}}',
       '{"t":"action","action":{"type":"add","a":{"x":"0","y":0},"b":{"x":1,"y":0}}}',
       '{"t":"action","action":{"type":"teleport"}}',
+      '{"t":"action","action":{"type":"aim","dir":"NE"}}',
     ]) {
       expect(parseClientMessage(raw), raw).toBeNull();
     }

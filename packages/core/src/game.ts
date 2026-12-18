@@ -1,3 +1,4 @@
+import { DIRS } from './direction.js';
 import { EdgeIndex, edgeKey, inBounds, isAdjacent, manhattan, nodeKey } from './board.js';
 import { simulateExecution } from './movement.js';
 import type {
@@ -16,8 +17,8 @@ import type {
 export const DEFAULT_CONFIG: GameConfig = {
   width: 7,
   height: 7,
-  stepsPerExecution: 3,
-  maxRounds: 10,
+  stepsPerExecution: 1,
+  maxRounds: 20,
 };
 
 export interface PlayerSetup {
@@ -82,6 +83,7 @@ export function createGame(setup: GameSetup): GameState {
     turnOrder: turnOrderFor(players, new Set(), 1),
     turnIndex: 0,
     deliveries: [],
+    plans: {},
     ranking: null,
   };
 }
@@ -106,6 +108,11 @@ export function currentPlayer(state: GameState): PlayerId | null {
 export function applyAction(state: GameState, action: EditAction): ActionResult {
   if (state.phase !== 'edit') return { ok: false, error: 'not_edit_phase' };
   if (currentPlayer(state) !== action.player) return { ok: false, error: 'not_your_turn' };
+
+  if (action.type === 'aim') {
+    if (!DIRS.includes(action.dir)) return { ok: false, error: 'bad_direction' };
+    return { ok: true, state: { ...state, plans: { ...state.plans, [action.player]: action.dir } } };
+  }
 
   let edges = state.edges;
   if (action.type !== 'pass') {
@@ -152,7 +159,7 @@ export function executeRound(state: GameState): ExecutionResult {
   const deliveries = [...state.deliveries, ...newDeliveries];
   const delivered = new Set(deliveries.map((d) => d.player));
 
-  const executed: GameState = { ...state, packets, deliveries };
+  const executed: GameState = { ...state, packets, deliveries, plans: {} };
   const finished = delivered.size === state.players.length || state.round >= state.config.maxRounds;
 
   if (finished) {

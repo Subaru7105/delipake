@@ -60,12 +60,17 @@ export function useSelection(
   };
 }
 
-/** 編集フェーズ中の進路予告（選択中なら仮適用後の盤面で計算） */
-export function usePreviews(game: GameState | null, tentative: GameState | null, executing: boolean) {
+/** 編集フェーズ中の、指定プレイヤーの進路予告（選択中なら仮適用後の盤面で計算） */
+export function usePreviews(
+  game: GameState | null,
+  tentative: GameState | null,
+  executing: boolean,
+  player: PlayerId | null,
+) {
   return useMemo(() => {
-    if (!game || game.phase !== 'edit' || executing) return new Map();
-    return previewsFor(tentative ?? game);
-  }, [game, tentative, executing]);
+    if (!game || game.phase !== 'edit' || executing || !player) return new Map();
+    return previewsFor(tentative ?? game, player);
+  }, [game, tentative, executing, player]);
 }
 
 /**

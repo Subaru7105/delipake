@@ -5,11 +5,12 @@ import {
   edgesWithTurnEdits,
   inBounds,
   step,
+  turnOrderFor,
   type Dir,
   type GameState,
   type PlayerId,
 } from '@delipake/core';
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { GameController, Handover } from '../game/controller';
 import { playerStyle } from '../theme';
 import { AimStick, type DirAvailability } from './AimStick';
@@ -161,22 +162,54 @@ export function GameScreen({ ctl, badge, waitingRestartText }: Props) {
 }
 
 /**
- * このラウンドの手番順。左から右へ順番に並べ、色とキャラで誰の番かを示す。
- * 手番を終えた人は薄く ✓、今の人（交代の待機中は次の人）は大きく光らせる。配送完了者は手番に入らない。
+ * 手番の待ち行列。今の人（交代の待機中は次の人）が一番左で、右へ次に番が来る順に並ぶ。
+ * 手番を終えた人は右端へ回り（薄く ✓）、次のラウンドの手番順で並ぶ。配送完了者は手番に入らない。
+ * 並びが変わったときは、各札が元の位置から滑って移動する。
  */
 function TurnOrderBar({ ctl, nameOf }: { ctl: GameController; nameOf: (id: PlayerId) => string }) {
   const { game } = ctl;
   const executing = ctl.execution !== null;
+  // 実行中の盤面は、CPU対戦では実行前（phase が execute）、オンラインでは次のラウンドになっていることがある
+  const allDone = game.phase !== 'edit';
+  const doneCount = allDone ? game.turnOrder.length : game.turnIndex;
+  const nextRound = turnOrderFor(game.players, new Set(), game.round + 1);
+  const finished = [...game.turnOrder.slice(0, doneCount)].sort(
+    (a, b) => nextRound.indexOf(a) - nextRound.indexOf(b),
+  );
+  const queue = [...game.turnOrder.slice(doneCount), ...finished];
+  const itemRefs = useRef(new Map<PlayerId, HTMLLIElement>());
+  const lastLeft = useRef(new Map<PlayerId, number>());
+  const queueKey = queue.join(',');
+  useLayoutEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const next = new Map<PlayerId, number>();
+    for (const [id, el] of itemRefs.current) {
+      const left = el.getBoundingClientRect().left;
+      next.set(id, left);
+      const before = lastLeft.current.get(id);
+      if (!reduce && before !== undefined && Math.abs(before - left) > 1) {
+        el.animate([{ transform: `translateX(${before - left}px)` }, { transform: 'translateX(0)' }], {
+          duration: 380,
+          easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        });
+      }
+    }
+    lastLeft.current = next;
+  }, [queueKey]);
   return (
-    <ol className="turn-order" aria-label={`ラウンド${game.round}の手番順`}>
-      {game.turnOrder.map((id, i) => {
+    <ol className="turn-order" aria-label={`ラウンド${game.round}の手番待ち（左から順に番が来ます）`}>
+      {queue.map((id) => {
         const st = playerStyle(id);
-        const done = executing || game.phase !== 'edit' || i < game.turnIndex;
+        const done = finished.includes(id);
         const now = !executing && id === ctl.active;
         const label = id === ctl.me ? 'あなた' : nameOf(id);
         return (
           <li
             key={id}
+            ref={(el) => {
+              if (el) itemRefs.current.set(id, el);
+              else itemRefs.current.delete(id);
+            }}
             className={`${done ? 'done' : ''} ${now ? 'now' : ''}`}
             style={{ borderColor: now ? st.color : undefined, color: now ? st.color : undefined }}
             aria-current={now ? 'step' : undefined}

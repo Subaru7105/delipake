@@ -15,6 +15,7 @@ import {
   isVirusLine,
   knownTraps,
   lostEdges,
+  raceViewFor,
   packetOf,
   raceStock,
   resolveBuilds,
@@ -484,5 +485,14 @@ describe('lostEdges', () => {
         s = executeRace(closeRoutes(s)).state;
       }
     }
+  });
+});
+
+describe('raceViewFor', () => {
+  it('never hands out the random seed, so nobody can foresee the viruses', () => {
+    const s = createStandardRace(['P1', 'P2'], undefined, 12345);
+    expect(s.seed).not.toBe(0);
+    expect(raceViewFor(s, 'P1').seed).toBe(0);
+    expect(raceViewFor(s, null, true).seed).toBe(0);
   });
 });

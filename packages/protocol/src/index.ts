@@ -77,6 +77,7 @@ export interface RoomView {
   /**
    * null なら待機中。受け取るプレイヤーに見えるものだけが入る：
    * 構築の下書き（builds）と道（routes）は本人の分だけ、トラップは本人のものと踏まれて見つかったものだけ。
+   * 乱数の種（seed）は送らない（常に 0）。
    */
   readonly game: RaceState | null;
   /** 実行フェーズの演出中のみ。この間 game は実行前の状態のまま。 */
@@ -103,7 +104,11 @@ export type ErrorCode =
   | 'not_host'
   | 'not_enough_players'
   | 'cannot_start'
-  | 'action_rejected';
+  | 'action_rejected'
+  /** 短い時間に送りすぎた（そのメッセージは処理していない） */
+  | 'rate_limited'
+  /** ルームを作りすぎた、またはサーバーのルームが満杯 */
+  | 'too_many_rooms';
 
 export type ServerMessage =
   | { readonly t: 'welcome'; readonly code: string; readonly token: string; readonly playerId: PlayerId }

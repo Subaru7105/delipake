@@ -62,6 +62,7 @@ npm start          # http://localhost:8787 で Web クライアントと WebSock
 | `PORT` | `8787` | 待ち受けポート |
 | `HOST` | `0.0.0.0` | 待ち受けアドレス |
 | `WEB_ROOT` | `apps/web/dist` | 配信する Web クライアントの場所 |
+| `TRUST_PROXY` | なし | `1` にすると、接続元の IP アドレスを `X-Forwarded-For` から取る（リバースプロキシの後ろで動かすとき。ルーム作成の上限を接続元ごとに数えるため） |
 
 ヘルスチェック：`GET /healthz`
 

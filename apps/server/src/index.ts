@@ -7,7 +7,10 @@ const host = process.env.HOST ?? '0.0.0.0';
 // 既定では apps/web/dist を配信する（src からでも dist からでも同じ相対位置）
 const webRoot = process.env.WEB_ROOT ?? fileURLToPath(new URL('../../web/dist/', import.meta.url));
 
-const { http } = createGameServer(existsSync(webRoot) ? { webRoot } : {});
+// リバースプロキシ（ホスティングの入口など）の後ろで動かすときは TRUST_PROXY=1
+const trustProxy = process.env.TRUST_PROXY === '1';
+
+const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy });
 
 http.listen(port, host, () => {
   console.log(`DELIPAKE server listening on http://${host}:${port} (ws: ${WS_PATH})`);

@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { ClientMessage, ServerMessage } from '@delipake/protocol';
+import { WindowLimiter } from './limits.js';
 import { DEFAULT_ROOM_OPTIONS, Room, type RoomOptions, type Sender } from './room.js';
 import { normalizeCode, normalizeName } from './validate.js';
 
@@ -7,10 +8,33 @@ import { normalizeCode, normalizeName } from './validate.js';
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 4;
 
+export interface ManagerLimits {
+  /** サーバー全体で同時に持てるルームの数 */
+  readonly maxRooms: number;
+  /** 1つの接続元（IP アドレス）が roomWindowMs のあいだに作れるルームの数 */
+  readonly roomsPerClient: number;
+  readonly roomWindowMs: number;
+}
+
+export const DEFAULT_LIMITS: ManagerLimits = {
+  maxRooms: 500,
+  roomsPerClient: 5,
+  roomWindowMs: 60_000,
+};
+
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
+  private readonly limits: ManagerLimits;
+  private readonly creations: WindowLimiter;
 
-  constructor(private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS) {}
+  constructor(
+    private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS,
+    limits: Partial<ManagerLimits> = {},
+    now: () => number = Date.now,
+  ) {
+    this.limits = { ...DEFAULT_LIMITS, ...limits };
+    this.creations = new WindowLimiter(this.limits.roomsPerClient, this.limits.roomWindowMs, now);
+  }
 
   get roomCount(): number {
     return this.rooms.size;
@@ -20,7 +44,10 @@ export class RoomManager {
     return this.rooms.get(normalizeCode(code));
   }
 
-  createRoom(): Room {
+  /** ルームを作る。サーバーが満杯か、その接続元が作りすぎていれば null */
+  createRoom(client = ''): Room | null {
+    if (this.rooms.size >= this.limits.maxRooms) return null;
+    if (!this.creations.take(client)) return null;
     let code: string;
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
@@ -30,9 +57,9 @@ export class RoomManager {
     return room;
   }
 
-  /** 1本の接続（WebSocket など）を表すセッションを作る */
-  connect(send: Sender): Session {
-    return new Session(this, send);
+  /** 1本の接続（WebSocket など）を表すセッションを作る。client は接続元（IP アドレスなど）で、作成の上限を数える単位 */
+  connect(send: Sender, client = ''): Session {
+    return new Session(this, send, client);
   }
 }
 
@@ -47,6 +74,7 @@ export class Session {
   constructor(
     private readonly manager: RoomManager,
     private readonly send: Sender,
+    private readonly client: string,
   ) {}
 
   handle(msg: ClientMessage): void {
@@ -54,7 +82,8 @@ export class Session {
       case 'create': {
         const name = normalizeName(msg.name);
         if (!name) return this.error('invalid_name');
-        const room = this.manager.createRoom();
+        const room = this.manager.createRoom(this.client);
+        if (!room) return this.error('too_many_rooms');
         this.enter(room, room.join(name, this.send));
         return;
       }

@@ -74,6 +74,13 @@ describe('WebSocket サーバー', () => {
     b.ws.close();
   });
 
+  it('送りすぎると rate_limited を返し、そのメッセージは処理しない', async () => {
+    const c = await connect();
+    for (let i = 0; i < 100; i++) c.ws.send('{"t":"start"}');
+    expect((await c.waitFor((m): m is Extract<ServerMessage, { t: 'error' }> => m.t === 'error' && m.code === 'rate_limited')).code).toBe('rate_limited');
+    c.ws.close();
+  });
+
   it('不正なメッセージには bad_message を返す', async () => {
     const c = await connect();
     c.ws.send('{"t":"hack"}');

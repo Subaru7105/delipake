@@ -337,3 +337,36 @@ describe('試合進行', () => {
     expect(host.room.game?.phase).toBe('build');
   });
 });
+
+describe('ルーム作成の上限', () => {
+  it('1つの接続元は、決まった時間に決まった数までしかルームを作れない', () => {
+    const limited = new RoomManager(OPTS, { roomsPerClient: 2, roomWindowMs: 60_000 });
+    const make = (client: string) => {
+      const inbox: ServerMessage[] = [];
+      limited.connect((m) => inbox.push(m), client).handle({ t: 'create', name: 'A' });
+      const first = inbox.find((m) => m.t === 'welcome' || m.t === 'error');
+      return first?.t === 'error' ? first.code : first?.t;
+    };
+    expect(make('1.1.1.1')).toBe('welcome');
+    expect(make('1.1.1.1')).toBe('welcome');
+    expect(make('1.1.1.1')).toBe('too_many_rooms');
+    // 別の接続元は作れる
+    expect(make('2.2.2.2')).toBe('welcome');
+    // 時間がたてば、また作れる
+    vi.advanceTimersByTime(60_000);
+    expect(make('1.1.1.1')).toBe('welcome');
+  });
+
+  it('サーバー全体のルーム数が上限なら作れない', () => {
+    const limited = new RoomManager(OPTS, { maxRooms: 1 });
+    expect(limited.createRoom('a')).not.toBeNull();
+    expect(limited.createRoom('b')).toBeNull();
+    expect(limited.roomCount).toBe(1);
+  });
+
+  it('配信する盤面に乱数の種を入れない', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    for (const c of [host, ...others]) expect(c.room.game?.seed).toBe(0);
+  });
+});

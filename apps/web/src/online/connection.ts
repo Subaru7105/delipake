@@ -51,6 +51,8 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   not_enough_players: '2人以上で開始できます',
   cannot_start: '今は開始できません',
   action_rejected: 'その操作はできません',
+  rate_limited: '操作が速すぎます。少し待ってからもう一度どうぞ',
+  too_many_rooms: 'ルームを作れません。しばらく待ってからもう一度どうぞ',
 };
 
 function errorText(code: ErrorCode, detail?: string): string {

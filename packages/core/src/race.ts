@@ -123,7 +123,7 @@ export interface RaceState {
   readonly viruses: readonly RaceVirus[];
   /** 人ごとのスタート（再送で戻る先） */
   readonly starts: Readonly<Record<PlayerId, Point>>;
-  /** ウイルスの動きを決める乱数の状態（オンラインでも全員の画面がそろう） */
+  /** ウイルスの動きを決める乱数の状態。サーバーだけが持ち、配信では HIDDEN_SEED にする（raceViewFor） */
   readonly seed: number;
   /** 1始まり */
   readonly turn: number;
@@ -773,9 +773,13 @@ export function edgesWithBuild(state: RaceState, player: PlayerId, build: RaceBu
 
 // ---------- 見せ方（オンライン対戦の配信・CPU対戦の表示で共通） ----------
 
+/** 配信する状態に入れる、乱数の種の代わりの値 */
+export const HIDDEN_SEED = 0;
+
 /**
  * viewer に見せてよい部分だけにした状態：構築の下書きは本人の分だけ、トラップは本人のものと見つかったものだけ。
  * 道は allRoutes なら全員分（実行中）、そうでなければ本人の分だけ。
+ * 乱数の種は 0 にする（見せると、ウイルスが次に張る線と動きを先読みできてしまう）。
  */
 export function raceViewFor(state: RaceState, viewer: PlayerId | null, allRoutes = false): RaceState {
   const own = <T>(rec: Readonly<Record<PlayerId, T>>): Record<PlayerId, T> =>
@@ -785,6 +789,7 @@ export function raceViewFor(state: RaceState, viewer: PlayerId | null, allRoutes
     builds: own(state.builds),
     routes: allRoutes ? state.routes : own(state.routes),
     traps: knownTraps(state, viewer),
+    seed: HIDDEN_SEED,
   };
 }
 

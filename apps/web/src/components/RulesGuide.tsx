@@ -23,6 +23,7 @@ import { checkpointsOnRoute } from '../race/draft';
 import { useBuildDraft } from '../race/useBuildDraft';
 import { BUILD_MS, ROUTE_MS } from '../race/useRaceGame';
 import type { Drag } from './board/hitTest';
+import { CONFIRM_DELAY_MS } from './game/ConfirmButton';
 
 /**
  * 遊び方のカード。実際の盤面（RaceBoard）を小さく表示し、指の動きと結果を自動でループ再生する。
@@ -147,7 +148,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: 'ターンの流れ',
-    text: `全員が同時に「ルート構築（${BUILD_MS / 1000}秒）→ ルート決定（${ROUTE_MS / 1000}秒）→ 実行」を繰り返します。ほかの人の構築は、締め切るまで見えません。全員が「準備OK」「この道で決定」を押せば、時間を待たずに次へ進みます（「準備OK」は押してから3秒で締め切ります。その間にもう一度押すとキャンセルできます）。`,
+    text: `全員が同時に「ルート構築（${BUILD_MS / 1000}秒）→ ルート決定（${ROUTE_MS / 1000}秒）→ 実行」を繰り返します。ほかの人の構築は、締め切るまで見えません。全員が「準備OK」「この道で決定」を押せば、時間を待たずに次へ進みます（「準備OK」は押してから${CONFIRM_DELAY_MS / 1000}秒で締め切ります。その間にもう一度押すとキャンセルできます）。`,
     scenes: () => {
       const r = course([[P(0, 1), P(1, 1)], [P(0, 2), P(1, 2)]]);
       const b = build([[P(1, 1), P(1, 0)], [P(1, 0), P(2, 0)]]);

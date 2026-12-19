@@ -50,7 +50,7 @@ test('タイトルから開始して、構築 → ルート決定 → 実行 →
   await expect(ready).toHaveText(/キャンセル（\d秒後に締め切り）/);
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
 
-  await expect(page.locator('.phase-panel.tone-route')).toContainText('ルート決定');
+  await expect(page.locator('.phase-panel.tone-route')).toContainText('ルート決定', { timeout: 10_000 });
   await page.getByRole('button', { name: /ここで待つ|この道で決定/ }).click();
   // 実行が終わると、次のターンの構築に戻る
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible({ timeout: 30_000 });
@@ -70,7 +70,7 @@ test('「準備OK」は、締め切り前にもう一度押すとキャンセル
   await ready.click();
   await expect(ready).toHaveText('準備OK（締め切る）');
   // 締め切りの時間が過ぎても、構築のまま
-  await page.waitForTimeout(3_500);
+  await page.waitForTimeout(5_500);
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
   await expect(ready).toHaveText('準備OK（締め切る）');
 });

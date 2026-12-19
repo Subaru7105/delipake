@@ -14,9 +14,9 @@ export const MAX_NAME_LENGTH = 12;
  */
 export const TIMING = {
   /** ルート構築フェーズの制限時間 */
-  buildMs: 40_000,
+  buildMs: 50_000,
   /** ルート決定フェーズの制限時間 */
-  routeMs: 20_000,
+  routeMs: 30_000,
   /** 実行フェーズの1歩の演出時間 */
   stepMs: 280,
   /**

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** 押してから実際に確定するまでの時間（この間にもう一度押すと取り消せる） */
-export const CONFIRM_DELAY_MS = 3000;
+export const CONFIRM_DELAY_MS = 5000;
 
 /**
  * 押し間違いを取り消せるボタン。

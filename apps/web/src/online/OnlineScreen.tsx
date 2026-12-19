@@ -38,6 +38,8 @@ export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onB
           view={view}
           me={conn.session.playerId}
           onStart={() => conn.send({ t: 'start' })}
+          onAddBot={() => conn.send({ t: 'addBot' })}
+          onRemoveBot={(playerId) => conn.send({ t: 'removeBot', playerId })}
           onLeave={leave}
         />
       ) : (
@@ -125,6 +127,8 @@ function WaitingRoom(props: {
   view: RoomView;
   me: string;
   onStart: () => void;
+  onAddBot: () => void;
+  onRemoveBot: (playerId: string) => void;
   onLeave: () => void;
 }) {
   const { view, me } = props;
@@ -161,10 +165,16 @@ function WaitingRoom(props: {
               <span className="pname">
                 {m.name}
                 {m.playerId === me && <span className="you">あなた</span>}
+                {m.bot && <span className="cpu-tag">CPU</span>}
               </span>
               <span className="pstatus">
                 {m.playerId === view.hostId ? 'ホスト' : ''}
                 {!m.connected ? ' 切断中' : ''}
+                {m.bot && isHost && (
+                  <button className="ghost small" onClick={() => props.onRemoveBot(m.playerId)} aria-label={`${m.name}を外す`}>
+                    外す
+                  </button>
+                )}
               </span>
             </li>
           );
@@ -172,6 +182,11 @@ function WaitingRoom(props: {
         {Array.from({ length: MAX_PLAYERS - view.members.length }, (_, i) => (
           <li key={`empty-${i}`} className="empty">
             <span className="pname">参加待ち…</span>
+            {isHost && i === 0 && (
+              <button className="small" onClick={props.onAddBot}>
+                ＋ CPUを追加
+              </button>
+            )}
           </li>
         ))}
       </ul>

@@ -167,7 +167,7 @@ apps/server        … Node.js + ws。ルーム管理・状態の配信。本番
   - `components/` … 画面の部品。`RulesGuide.tsx`（チュートリアル）、`components/game/`（時間のバー・一時停止・結果・取り消せるボタン）、`components/board/`（当たり判定と盤面の部品）。
   - `feel/` … 効果音と触感。`cpu/clock.ts` … 一時停止できる時計。`game/tutorial.ts` … チュートリアルを見たかどうか。
 - 時間の設定は protocol の `TIMING` に1か所だけ書き、CPU対戦とオンライン対戦の両方で使う：構築50秒・ルート決定30秒・実行の1歩0.28秒・開始の演出3秒。
-- 品質チェック：ESLint（TypeScript の推奨規則と React のフックの規則）・型チェック・単体テスト（vitest。core・server・web）・E2E テスト（Playwright。本物の Chromium で、VITE_ONLINE=off の本番ビルドを開き、スマホ幅と PC 幅でゲームを開始して1ターン進める）。GitHub Actions で push ごとに全部を流す。手元では `npm run check` と `npm run e2e`。
+- 品質チェック：ESLint（TypeScript の推奨規則と React のフックの規則）・型チェック・単体テスト（vitest。core・server・web）・E2E テスト（Playwright。本物の Chromium で、VITE_ONLINE=off の本番ビルドを開き、スマホ幅と PC 幅でゲームを開始して1ターン進める。オンライン対戦は、オンラインありのビルドをゲームサーバーに配信させ、ホストがルームを作る → ゲストが招待リンクで入る → ホストがCPUを足して始める → 1ターン進める、を2つのブラウザで確かめる）。GitHub Actions で push ごとに全部を流す。手元では `npm run check` と `npm run e2e`。
 - 公開：Vercel（ブランチ subaru7105 から自動で公開）。オンライン対戦のサーバーはまだ公開していないので、公開版は CPU対戦だけ（`VITE_ONLINE=off`）。
 
 ### 1.2 データモデル（`packages/core` の `RaceState`）
@@ -211,6 +211,9 @@ apps/server        … Node.js + ws。ルーム管理・状態の配信。本番
 1. ホストが名前を入力して「ルームを作る」→ 4文字のルームコード（読み間違えやすい 0/O/1/I/L は使わない）。
 2. 他のプレイヤーはコード入力、または招待リンク（`?room=CODE`）から参加。2〜4人。
 3. ホストが「対戦開始」。試合中の途中参加は不可。
+   - 待機中（と試合の後）は、ホストが空いている席に「＋ CPUを追加」でCPUを足し、「外す」で外せる。人がそろわなくても、ホスト1人とCPUで遊べる。CPUの名前と性格は CPU対戦と同じ（protocol の `RACE_BOTS`。ハコスケ・ガムテ・クラフトの順）。試合の後に席を変えると、待機中に戻る。
+   - CPUはサーバーが操作する（`Room` の `playBots`）。構築・ルート決定の始めにすぐ決めて「終えた」扱いになるので、人を待たせない。決めるときは、その席に見えてよい盤面（`raceViewFor`。ほかの人の下書き・隠れた検問・乱数の種を除く）だけを使い、ずるをしない。
+   - 人がいなくなったら、CPUが残っていてもルームは破棄する。ホストは人にだけ移る。
 4. 試合終了後、ホストは同じメンバーで再戦できる。
 
 #### サーバーの責務（権威）

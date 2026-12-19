@@ -24,6 +24,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         : null;
     case 'start':
       return { t: 'start' };
+    case 'addBot':
+      return { t: 'addBot' };
+    case 'removeBot':
+      return typeof data.playerId === 'string' && data.playerId.length <= 8 ? { t: 'removeBot', playerId: data.playerId } : null;
     case 'leave':
       return { t: 'leave' };
     case 'action': {

@@ -380,6 +380,70 @@ describe('試合進行', () => {
   });
 });
 
+describe('CPUの席', () => {
+  it('ホストだけが空いている席にCPUを足し・外せる。名前は CPU対戦と同じ', () => {
+    const { host, others } = setupRoom(2);
+    others[0]!.session.handle({ t: 'addBot' });
+    expect(others[0]!.lastError).toBe('not_host');
+    host.session.handle({ t: 'addBot' });
+    host.session.handle({ t: 'addBot' });
+    expect(host.room.members.map((m) => [m.playerId, m.name, m.bot ?? false])).toEqual([
+      ['P1', 'ホスト', false],
+      ['P2', 'ゲスト1', false],
+      ['P3', 'ハコスケ', true],
+      ['P4', 'ガムテ', true],
+    ]);
+    // 満席なら足せず、人も入れない
+    host.session.handle({ t: 'addBot' });
+    expect(host.lastError).toBe('room_full');
+    const late = new Client(manager);
+    late.session.handle({ t: 'join', code: host.room.code, name: 'おそい' });
+    expect(late.lastError).toBe('room_full');
+    // 人の席は外せない
+    host.session.handle({ t: 'removeBot', playerId: 'P2' });
+    expect(host.lastError).toBe('action_rejected');
+    host.session.handle({ t: 'removeBot', playerId: 'P3' });
+    expect(host.room.members.map((m) => m.playerId)).toEqual(['P1', 'P2', 'P4']);
+  });
+
+  it('人1人とCPUで始められ、CPUは各フェーズの始めにすぐ終えて、最後までゴールする', () => {
+    const { host } = setupRoom(1);
+    host.session.handle({ t: 'addBot' });
+    host.session.handle({ t: 'start' });
+    expect(host.room.game?.phase).toBe('build');
+    expect(host.room.done).toEqual(['P2']);
+    // CPUの下書きは人には見えない
+    expect(host.room.game?.builds.P2).toBeUndefined();
+    for (let i = 0; i < 200 && host.room.game?.phase !== 'finished'; i++) {
+      if (host.room.execution) vi.advanceTimersByTime(5_000);
+      else allDone([host]);
+    }
+    expect(host.room.game?.phase).toBe('finished');
+    expect(host.room.game?.finishes.map((f) => f.player)).toContain('P2');
+    // 試合中は席を変えられない。終わった後に変えると、待機中に戻る
+    host.session.handle({ t: 'addBot' });
+    expect(host.room.game).toBeNull();
+    expect(host.room.members).toHaveLength(3);
+  });
+
+  it('試合中はCPUを足せない', () => {
+    const { host } = setupRoom(1);
+    host.session.handle({ t: 'addBot' });
+    host.session.handle({ t: 'start' });
+    host.session.handle({ t: 'addBot' });
+    expect(host.lastError).toBe('game_in_progress');
+  });
+
+  it('人がいなくなれば、CPUが残っていてもルームを破棄する。ホストは次の人へ移る', () => {
+    const { host, others, code } = setupRoom(2);
+    host.session.handle({ t: 'addBot' });
+    host.session.handle({ t: 'leave' });
+    expect(others[0]!.room.hostId).toBe('P2');
+    others[0]!.session.handle({ t: 'leave' });
+    expect(manager.get(code)).toBeUndefined();
+  });
+});
+
 describe('ルーム作成の上限', () => {
   it('1つの接続元は、決まった時間に決まった数までしかルームを作れない', () => {
     const limited = new RoomManager(OPTS, { roomsPerClient: 2, roomWindowMs: 60_000 });

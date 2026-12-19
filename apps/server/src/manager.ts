@@ -107,6 +107,18 @@ export class Session {
         if (!r.ok) this.error(r.error, r.detail);
         return;
       }
+      case 'addBot': {
+        if (!this.room || !this.token) return this.error('not_in_room');
+        const r = this.room.addBot(this.token);
+        if (!r.ok) this.error(r.error, r.detail);
+        return;
+      }
+      case 'removeBot': {
+        if (!this.room || !this.token) return this.error('not_in_room');
+        const r = this.room.removeBot(this.token, msg.playerId);
+        if (!r.ok) this.error(r.error, r.detail);
+        return;
+      }
       case 'action': {
         if (!this.room || !this.token) return this.error('not_in_room');
         const r = this.room.action(this.token, msg.action);

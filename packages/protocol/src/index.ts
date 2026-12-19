@@ -9,6 +9,16 @@ export const MIN_PLAYERS = 2;
 export const MAX_NAME_LENGTH = 12;
 
 /**
+ * ボット（CPU）の名前と性格。CPU対戦の席と、オンライン対戦でホストが足すCPUの席で同じものを使う。
+ * aggression は検問で妨害する確率、caution は検問でウイルスを足止めする確率。
+ */
+export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number; readonly caution: number }[] = [
+  { name: 'ハコスケ', aggression: 0.3, caution: 0.7 },
+  { name: 'ガムテ', aggression: 0.45, caution: 0.4 },
+  { name: 'クラフト', aggression: 0.2, caution: 0.9 },
+];
+
+/**
  * フェーズの時間（ミリ秒）。CPU対戦（web）とオンライン対戦（server）で同じ値を使う。
  * オンライン対戦では、サーバーがこの値で進め、残り時間を状態と一緒に配信する。
  */
@@ -49,6 +59,10 @@ export type ClientMessage =
   | { readonly t: 'resume'; readonly code: string; readonly token: string }
   /** ホストのみ。待機中に試合開始、終了後に再戦。 */
   | { readonly t: 'start' }
+  /** ホストのみ。試合をしていない間に、空いている席へCPUを足す */
+  | { readonly t: 'addBot' }
+  /** ホストのみ。試合をしていない間に、CPUの席を外す */
+  | { readonly t: 'removeBot'; readonly playerId: PlayerId }
   | { readonly t: 'action'; readonly action: ClientRaceAction }
   | { readonly t: 'leave' };
 
@@ -58,6 +72,8 @@ export interface MemberView {
   readonly playerId: PlayerId;
   readonly name: string;
   readonly connected: boolean;
+  /** サーバーが操作するCPUの席 */
+  readonly bot?: true;
 }
 
 export interface ExecutionView {

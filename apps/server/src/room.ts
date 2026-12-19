@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   closeRoutes,
   createStandardRace,
+  decideRaceBuild,
+  decideRaceRoute,
   executeRace,
   isFinished,
   packetOf,
@@ -16,6 +18,7 @@ import {
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
+  RACE_BOTS,
   TIMING,
   type ClientRaceAction,
   type ErrorCode,
@@ -61,6 +64,8 @@ export interface Member {
   readonly name: string;
   send: Sender | null;
   graceTimer: ReturnType<typeof setTimeout> | null;
+  /** CPUの席なら、その性格（サーバーが操作する。接続はない） */
+  readonly bot?: (typeof RACE_BOTS)[number];
 }
 
 interface Execution {
@@ -108,17 +113,66 @@ export class Room {
 
   join(name: string, send: Sender): RoomResult<Member> {
     if (this.game) return { ok: false, error: 'game_in_progress' };
-    const used = new Set(this.members.map((m) => m.playerId));
-    const playerId = SEAT_IDS.slice(0, MAX_PLAYERS).find((id) => !used.has(id));
+    const playerId = this.freeSeat();
     if (!playerId) return { ok: false, error: 'room_full' };
 
     const member: Member = { token: randomUUID(), playerId, name, send, graceTimer: null };
-    this.members.push(member);
-    this.members.sort((a, b) => a.playerId.localeCompare(b.playerId));
+    this.seat(member);
     this.hostToken ??= member.token;
     this.cancelEmptyTimer();
     this.broadcast();
     return { ok: true, value: member };
+  }
+
+  /** ホストが、空いている席へCPUを足す（試合をしていない間だけ） */
+  addBot(token: string): RoomResult<Member> {
+    const denied = this.checkLobbyHost(token);
+    if (denied) return denied;
+    const playerId = this.freeSeat();
+    if (!playerId) return { ok: false, error: 'room_full' };
+    const used = new Set(this.members.flatMap((m) => (m.bot ? [m.bot.name] : [])));
+    const bot = RACE_BOTS.find((b) => !used.has(b.name)) ?? RACE_BOTS[0]!;
+    const member: Member = { token: randomUUID(), playerId, name: bot.name, send: null, graceTimer: null, bot };
+    this.seat(member);
+    // 前の試合の結果が残っていれば片づけて、待機中に戻す（席が変わったので、同じ盤面では再戦できない）
+    this.game = null;
+    this.broadcast();
+    return { ok: true, value: member };
+  }
+
+  /** ホストが、CPUの席を外す（試合をしていない間だけ） */
+  removeBot(token: string, playerId: PlayerId): RoomResult<null> {
+    const denied = this.checkLobbyHost(token);
+    if (denied) return denied;
+    const member = this.members.find((m) => m.playerId === playerId && m.bot);
+    if (!member) return { ok: false, error: 'action_rejected', detail: 'not_a_bot' };
+    this.members = this.members.filter((m) => m !== member);
+    this.game = null;
+    this.broadcast();
+    return { ok: true, value: null };
+  }
+
+  /** 席の出入りができるのは、ホストが、試合をしていない間（待機中か試合の後）だけ */
+  private checkLobbyHost(token: string): RoomResult<never> | null {
+    if (!this.find(token)) return { ok: false, error: 'not_in_room' };
+    if (token !== this.hostToken) return { ok: false, error: 'not_host' };
+    if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'game_in_progress' };
+    return null;
+  }
+
+  private freeSeat(): PlayerId | undefined {
+    const used = new Set(this.members.map((m) => m.playerId));
+    return SEAT_IDS.slice(0, MAX_PLAYERS).find((id) => !used.has(id));
+  }
+
+  private seat(member: Member): void {
+    this.members.push(member);
+    this.members.sort((a, b) => a.playerId.localeCompare(b.playerId));
+  }
+
+  /** 人（CPUでない）のメンバー */
+  private humans(): Member[] {
+    return this.members.filter((m) => !m.bot);
   }
 
   /** 切断後の復帰。同じトークンで新しい接続に差し替える。 */
@@ -173,8 +227,9 @@ export class Room {
     if (!member) return;
     if (member.graceTimer) clearTimeout(member.graceTimer);
     this.members = this.members.filter((m) => m !== member);
-    if (this.hostToken === token) this.hostToken = this.members[0]?.token ?? null;
-    if (this.members.length === 0) {
+    if (this.hostToken === token) this.hostToken = this.humans()[0]?.token ?? null;
+    // 人がいなくなったら、CPUだけ残っていても破棄する
+    if (this.humans().length === 0) {
       this.dispose();
       return;
     }
@@ -242,7 +297,7 @@ export class Room {
     if (!game) return [];
     return this.members.filter((m) => {
       const packet = packetOf(game, m.playerId);
-      return m.send !== null && !!packet && !isFinished(packet, game);
+      return !m.bot && m.send !== null && !!packet && !isFinished(packet, game);
     });
   }
 
@@ -261,7 +316,28 @@ export class Room {
     const intro = game.phase === 'build' && game.turn === 1 ? this.opts.introMs : 0;
     const ms = (game.phase === 'build' ? this.opts.buildMs : this.opts.routeMs) + intro;
     this.setPhaseTimer(ms);
+    this.playBots();
     this.hurryIfIdle();
+  }
+
+  /**
+   * CPUの席は、フェーズの始めにすぐ決めて終える（人を待たせない）。
+   * 決めるときは、その席に見えてよい盤面（ほかの人の下書き・隠れた検問・乱数の種を除いたもの）だけを使う。
+   */
+  private playBots(): void {
+    for (const m of this.members) {
+      const game = this.game;
+      if (!m.bot || !game) continue;
+      const packet = packetOf(game, m.playerId);
+      if (!packet || isFinished(packet, game)) continue;
+      const seen = raceViewFor(game, m.playerId);
+      const result =
+        game.phase === 'build'
+          ? setBuild(game, m.playerId, decideRaceBuild(seen, m.playerId, { aggression: m.bot.aggression, caution: m.bot.caution }))
+          : setRoute(game, m.playerId, decideRaceRoute(seen, m.playerId));
+      if (result.ok) this.game = result.state;
+      this.done.add(m.playerId);
+    }
   }
 
   private setPhaseTimer(ms: number): void {
@@ -337,7 +413,9 @@ export class Room {
     return {
       code: this.code,
       hostId: host?.playerId ?? '',
-      members: this.members.map((m) => ({ playerId: m.playerId, name: m.name, connected: m.send !== null })),
+      members: this.members.map((m) =>
+        m.bot ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const } : { playerId: m.playerId, name: m.name, connected: m.send !== null },
+      ),
       game: this.execution ? raceViewFor(this.execution.base, viewer, true) : game && raceViewFor(game, viewer),
       execution: this.execution
         ? {

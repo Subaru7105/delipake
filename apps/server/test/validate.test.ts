@@ -6,6 +6,9 @@ describe('parseClientMessage', () => {
     expect(parseClientMessage('{"t":"create","name":"a"}')).toEqual({ t: 'create', name: 'a' });
     expect(parseClientMessage('{"t":"action","action":{"type":"done"}}')).toEqual({ t: 'action', action: { type: 'done' } });
     expect(parseClientMessage('{"t":"course","course":"wide"}')).toBeNull();
+    expect(parseClientMessage('{"t":"addBot"}')).toEqual({ t: 'addBot' });
+    expect(parseClientMessage('{"t":"removeBot","playerId":"P3"}')).toEqual({ t: 'removeBot', playerId: 'P3' });
+    expect(parseClientMessage('{"t":"removeBot"}')).toBeNull();
     expect(
       parseClientMessage('{"t":"action","action":{"type":"build","adds":[[{"x":0,"y":1},{"x":1,"y":1}]],"removes":[],"player":"P2"}}'),
     ).toEqual({ t: 'action', action: { type: 'build', adds: [[{ x: 0, y: 1 }, { x: 1, y: 1 }]] } });

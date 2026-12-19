@@ -765,6 +765,8 @@ input[type='text'], .field input, .code-input {
 
 .players.lobby li { grid-template-columns: 40px minmax(0, 1fr) auto; min-height: 52px; }
 .players.lobby li.offline { opacity: 0.5; }
-.players.lobby li.empty { grid-template-columns: 1fr; color: var(--muted); border: 1px dashed var(--line); background: transparent; }
+.players.lobby li.empty { grid-template-columns: minmax(0, 1fr) auto; color: var(--muted); border: 1px dashed var(--line); background: transparent; }
+.cpu-tag { margin-left: 6px; font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); vertical-align: middle; }
+button.small { min-height: 32px; padding: 4px 10px; font-size: 0.8rem; }
 .lobby-sprite { width: 36px; height: 36px; }
 fieldset .toggle { margin: 12px 0; }

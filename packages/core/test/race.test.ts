@@ -350,6 +350,23 @@ describe('viruses', () => {
     expect([...reach.entries()].sort()).toEqual([['0,0', 2], ['1,0', 1], ['2,0', 0], ['3,0', 1], ['4,0', 2]].sort());
   });
 
+  it('bots recycle their own line to put a nearby awake virus to sleep, depending on caution', () => {
+    let s = createRace({
+      config: { width: 6, height: 2 },
+      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(5, 0)] }],
+      initialEdges: row(0, 0, 5),
+      viruses: [p(3, 1)],
+    });
+    s = { ...s, edges: [...s.edges, { a: p(3, 0), b: p(3, 1), layers: ['A'] }] };
+    s = executeRace(closeRoutes(resolveBuilds(s))).state;
+    expect(s.viruses[0]!.state).toBe('active');
+    const careful = decideRaceBuild(s, 'A', { caution: 1, random: () => 0.5 });
+    expect(careful.removes).toContainEqual([p(3, 0), p(3, 1)]);
+    expect(resolveBuilds(setBuildOk(s, 'A', careful)).viruses[0]!.state).toBe('dormant');
+    const bold = decideRaceBuild(s, 'A', { caution: 0, random: () => 0.5 });
+    expect(bold.removes).not.toContainEqual([p(3, 0), p(3, 1)]);
+  });
+
   it.each(RACE_COURSE_IDS)('places standard viruses away from checkpoints, starts and initial lines (%s)', (course) => {
     const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course);
     const near = [...Object.values(s.checkpoints).flat(), ...Object.values(s.starts)];

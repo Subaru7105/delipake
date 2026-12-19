@@ -40,11 +40,11 @@ const AUTO_MS = 700;
 /** この端末のプレイヤー。残りの席はボットが操作する */
 export const ME: PlayerId = 'P1';
 
-/** ボットの名前と性格（トラップで妨害する確率） */
-export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number }[] = [
-  { name: 'ハコスケ', aggression: 0.3 },
-  { name: 'ガムテ', aggression: 0.45 },
-  { name: 'クラフト', aggression: 0.2 },
+/** ボットの名前と性格（検問で妨害する確率・目覚めたウイルスを眠らせる確率） */
+export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number; readonly caution: number }[] = [
+  { name: 'ハコスケ', aggression: 0.3, caution: 0.7 },
+  { name: 'ガムテ', aggression: 0.45, caution: 0.4 },
+  { name: 'クラフト', aggression: 0.2, caution: 0.9 },
 ];
 
 interface Execution {
@@ -120,7 +120,10 @@ export function useRaceGame() {
       const packet = packetOf(cur, id)!;
       if (isFinished(packet, cur)) return;
       const draft =
-        id === ME ? buildRef.current : decideRaceBuild(cur, id, { aggression: RACE_BOTS[seat - 1]?.aggression ?? 0.3 });
+        id === ME ? buildRef.current : decideRaceBuild(cur, id, {
+              aggression: RACE_BOTS[seat - 1]?.aggression ?? 0.3,
+              caution: RACE_BOTS[seat - 1]?.caution ?? 0.7,
+            });
       const r = setBuild(s, id, draft);
       if (r.ok) s = r.state;
     });

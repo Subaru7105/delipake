@@ -22,6 +22,7 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  *   現在地に近い順に足りない線をつなぐ。ストックが足りなければ、道に使わない自分の線を回収する。
  *   余ったら、道に使うほかの人の線（持ち主が回収するかもしれない）を重ね塗りして守る。
  *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（踏まれて見つかったら移す）。
+ *   caution の確率で、自分の道の近くで目覚めているウイルスが自分の線だけでつながっていれば、回収して眠らせる。
  * - 決定：今ある線だけで通れる範囲で、次の経由地点（さらにその先）へいちばん近づく道を選ぶ。
  *   見えているほかの人のトラップは、遠回りが短ければ避ける（見えていないトラップは知らない）。
  */
@@ -29,6 +30,8 @@ import type { EdgePair, PlayerId, Point } from './types.js';
 export interface RaceBotOptions {
   /** 0〜1。トラップで妨害する確率 */
   readonly aggression?: number;
+  /** 0〜1。自分の道の近くで目覚めたウイルスを、自分の線を回収して眠らせる確率（既定 0.7） */
+  readonly caution?: number;
   /** 0〜1 の乱数。テストで固定するために差し替えられる */
   readonly random?: () => number;
 }
@@ -154,9 +157,17 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   const adds: EdgePair[] = [];
   const removes: EdgePair[] = [];
 
+  // 安全：道の近くで目覚めているウイルスを、自分の線を回収して切り離す（眠らせる）
+  const calm = random() < (options.caution ?? 0.7) ? virusCutEdges(state, player, path, onPath) : [];
+  for (const e of calm) {
+    removes.push([e.a, e.b]);
+    stock += 1;
+  }
+  const calmed = new Set(calm.map((e) => edgeKey(e.a, e.b)));
+
   // 道に使わない自分の線は回収できる（先に要らない順＝遠い後ろの線から）
   const spare = state.edges
-    .filter((e) => hasOwnLayer(e, player) && !onPath.has(edgeKey(e.a, e.b)))
+    .filter((e) => hasOwnLayer(e, player) && !onPath.has(edgeKey(e.a, e.b)) && !calmed.has(edgeKey(e.a, e.b)))
     .sort((x, y) => Math.min(x.a.x, x.b.x) - Math.min(y.a.x, y.b.x));
   const recycle = () => {
     const e = spare.shift();
@@ -220,6 +231,42 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
     if (at) return { adds, removes, trap: at };
   }
   return { adds, removes };
+}
+
+/** 道の近く（回線で3歩以内）にいるウイルスのうち、この締め切りで目覚めているもの */
+const VIRUS_CALM_STEPS = 3;
+
+/**
+ * 回収すればウイルスを眠らせられる自分の線。対象は、この締め切りで目覚めている（休みが明ける）ウイルスで、
+ * 自分の道か現在地から回線で3歩以内にいて、つながっている線がすべて自分だけの線で、道に使っていないもの。
+ */
+function virusCutEdges(state: RaceState, player: PlayerId, path: readonly Point[], onPath: ReadonlySet<string>): RaceEdge[] {
+  const near = new Set(path.map(nodeKey));
+  const out: RaceEdge[] = [];
+  for (const v of state.viruses) {
+    const threat = v.state === 'active' || (v.state === 'resting' && v.restUntil < state.turn);
+    if (!threat) continue;
+    const touching = state.edges.filter((e) => samePoint(e.a, v.at) || samePoint(e.b, v.at));
+    if (touching.length === 0) continue;
+    if (!touching.every((e) => e.layers.length === 1 && e.layers[0] === player && !onPath.has(edgeKey(e.a, e.b)))) continue;
+    // 回線で3歩以内に、自分の道の点があるか
+    const queue: [Point, number][] = [[v.at, 0]];
+    const seen = new Set([nodeKey(v.at)]);
+    let close = false;
+    while (queue.length > 0 && !close) {
+      const [p, d] = queue.shift()!;
+      if (near.has(nodeKey(p))) close = true;
+      if (d >= VIRUS_CALM_STEPS) continue;
+      for (const e of state.edges) {
+        const q = samePoint(e.a, p) ? e.b : samePoint(e.b, p) ? e.a : null;
+        if (!q || seen.has(nodeKey(q))) continue;
+        seen.add(nodeKey(q));
+        queue.push([q, d + 1]);
+      }
+    }
+    if (close) out.push(...touching);
+  }
+  return out;
 }
 
 /** いちばん先を行く相手の計画上の道の、2〜5歩先の点（自分の道と、誰かの今いる点・経由地点は避ける） */

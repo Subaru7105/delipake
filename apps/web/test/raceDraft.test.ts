@@ -9,6 +9,7 @@ import {
   raceBubbleActions,
   recycleAllBuild,
   recycleBuild,
+  returnAllBuild,
   stepRoute,
   stepStroke,
   strokeBuild,
@@ -166,5 +167,16 @@ describe('one-stroke build', () => {
     const { path, noStock } = followStroke(s, 'A', EMPTY_BUILD, [p(0, 1)], { x: toPx(3), y: toPx(1) });
     expect(path).toEqual([p(0, 1), p(1, 1), p(2, 1)]);
     expect(noStock).toBe(true);
+  });
+});
+
+describe('return all lines', () => {
+  it('cancels the lines drawn this turn and recycles the ones already on the board', () => {
+    const s0 = race();
+    const placed = setBuild(s0, 'A', { adds: [[p(0, 1), p(1, 1)]], removes: [] });
+    const s = placed.ok ? { ...resolveBuilds(placed.state), phase: 'build' as const } : s0;
+    const r = returnAllBuild(s, 'A', { adds: [[p(2, 0), p(3, 0)]], removes: [] });
+    expect(r.ok && r.next.adds).toEqual([]);
+    expect(r.ok && r.next.removes).toEqual([[p(0, 1), p(1, 1)]]);
   });
 });

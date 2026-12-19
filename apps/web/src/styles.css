@@ -634,6 +634,8 @@ legend { color: var(--muted); padding: 0 6px; }
 .stock-text { color: var(--muted); font-size: 0.85rem; }
 .stock-text strong { font-size: 1.3rem; color: var(--text); margin-left: 2px; }
 .build-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.build-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+button.build-tool { min-height: 34px; padding: 3px 12px; font-size: 0.85rem; border-radius: 999px; white-space: nowrap; }
 .trap-status {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px;
   font-size: 0.8rem; color: var(--muted); border: 1px solid var(--line);

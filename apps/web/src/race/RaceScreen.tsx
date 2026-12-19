@@ -207,8 +207,14 @@ function PhasePanel(props: {
           {timer}
         </div>
         <div className="build-status">
-          <StockMeter race={race} me={me} ctl={ctl} />
-          <TrapStatus ctl={ctl} />
+          <div className="build-group">
+            <StockMeter race={race} me={me} ctl={ctl} />
+            <RecycleAllButton race={race} me={me} ctl={ctl} />
+          </div>
+          <div className="build-group">
+            <TrapRecycleButton ctl={ctl} />
+            <TrapStatus ctl={ctl} />
+          </div>
         </div>
         <button className="primary end-turn" onClick={ctl.ready} disabled={ctl.waiting}>
           {ctl.waiting ? 'ほかの人を待っています…' : '準備OK（締め切る）'}
@@ -271,6 +277,26 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
         手持ち <strong>{hand}</strong>
       </span>
     </div>
+  );
+}
+
+/** 線をすべて手持ちに戻す（つなぐ予定の線も、盤面の自分の線も） */
+function RecycleAllButton({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
+  const left = race.config.stock - stockAfter(race, me, ctl.build);
+  return (
+    <button type="button" className="build-tool" onClick={ctl.returnAll} disabled={left === 0}>
+      ♻ 全部回収{left > 0 ? ` +${left}` : ''}
+    </button>
+  );
+}
+
+/** 仕掛けている（仕掛ける予定の）検問を回収する */
+function TrapRecycleButton({ ctl }: { ctl: RaceController }) {
+  const at = draftTrap(ctl.race, ctl.me, ctl.build);
+  return (
+    <button type="button" className="build-tool" onClick={() => at && ctl.trap(at)} disabled={!at}>
+      🛡 検問を回収
+    </button>
   );
 }
 

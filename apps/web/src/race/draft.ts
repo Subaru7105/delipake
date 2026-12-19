@@ -80,6 +80,11 @@ export function recycleAllBuild(state: RaceState, player: PlayerId, build: RaceB
   return checked(state, player, { ...build, removes: [...build.removes, ...more.map((e): EdgePair => [e.a, e.b])] });
 }
 
+/** 線をすべて手持ちに戻す：この構築でつなぐ（重ね塗りする）予定の線を取りやめ、盤面の自分の線もすべて回収する */
+export function returnAllBuild(state: RaceState, player: PlayerId, build: RaceBuild): DraftResult {
+  return recycleAllBuild(state, player, { ...build, adds: [] });
+}
+
 /** この構築でつなぐ（重ね塗りする）予定の線をすべて取りやめる */
 export function cancelAddsBuild(build: RaceBuild): DraftResult {
   return { ok: true, next: { ...build, adds: [] } };

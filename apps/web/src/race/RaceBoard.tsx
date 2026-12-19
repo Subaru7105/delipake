@@ -675,14 +675,30 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               ))}
             </g>
 
-            {/* 経由地点とゴール：自分の分は大きく、ほかの人の分はその人の色で小さく薄く */}
+            {/* スタート・経由地点・ゴール：自分の分は大きく、ほかの人の分はその人の色で小さく薄く */}
             <g>
               {[...race.players].sort((x, y) => (x === me ? 1 : y === me ? -1 : 0)).map((id) => {
                 const packet = race.packets.find((p) => p.player === id);
                 const course = checkpointsOf(race, id);
                 const st = playerStyle(id);
                 const mine = id === me;
-                return course.map((c, i) => {
+                // スタート：どこから出たか（再送で戻る場所）が分かるよう、地点と同じ形で出す
+                const start = race.starts[id];
+                const sr = mine ? 32 : 22;
+                const startMark = start && (
+                  <g
+                    key={`${id}-start`}
+                    transform={`translate(${toPx(start.x)} ${toPx(start.y)})`}
+                    className={`checkpoint start ${mine ? 'mine' : 'other'}`}
+                    style={{ ['--cp' as string]: st.color }}
+                    pointerEvents="none"
+                  >
+                    <rect x={-sr} y={-sr} width={sr * 2} height={sr * 2} rx={10} className="checkpoint-box" />
+                    <text className="checkpoint-text">{mine ? 'START' : 'S'}</text>
+                    {!mine && <text className="checkpoint-owner" x={sr - 2} y={-sr + 2}>{st.symbol}</text>}
+                  </g>
+                );
+                return [startMark, ...course.map((c, i) => {
                   const passed = !!packet && packet.next > i;
                   const goal = i === course.length - 1;
                   const r = mine ? 32 : 22;
@@ -708,7 +724,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                       )}
                     </g>
                   );
-                });
+                })];
               })}
             </g>
 

@@ -595,6 +595,11 @@ legend { color: var(--muted); padding: 0 6px; }
 .board text.checkpoint-text { font-size: 28px; font-weight: 800; fill: var(--cp); }
 .checkpoint.mine .checkpoint-box { filter: drop-shadow(0 0 6px var(--cp)); }
 .checkpoint.mine.goal .checkpoint-text { font-size: 17px; letter-spacing: 0.05em; }
+/* スタート：地点と同じ箱。光らせず、少し控えめにする */
+.checkpoint.mine.start .checkpoint-box { filter: none; }
+.checkpoint.mine.start .checkpoint-text { font-size: 15px; letter-spacing: 0.04em; }
+.checkpoint.start { opacity: 0.8; }
+.checkpoint.other.start { opacity: 0.5; }
 .checkpoint.other { opacity: 0.55; }
 .checkpoint.other .checkpoint-box { stroke-width: 3; stroke-dasharray: 6 4; }
 .board .checkpoint.other text.checkpoint-text { font-size: 20px; }

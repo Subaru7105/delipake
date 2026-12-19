@@ -56,6 +56,16 @@ export function LayerCount({ count, color }: { count: number; color: string }) {
   );
 }
 
+/** 盾のマーク（コマの左上）。used は盾でウイルスを防いだところ（割れて消える） */
+export function ShieldBadge({ used = false }: { used?: boolean }) {
+  return (
+    <g transform="translate(-18 -26)" className={`shield-badge ${used ? 'used' : ''}`}>
+      <path d="M0 -13 L11 -8 L11 1 C11 8 6 12 0 14 C-6 12 -11 8 -11 1 L-11 -8 Z" fill="#0b0f1a" stroke="#38bdf8" strokeWidth={3} strokeLinejoin="round" />
+      <path d="M-5 0 L-1 4 L6 -4" fill="none" stroke="#38bdf8" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  );
+}
+
 export function Badge({ text, color }: { text: string; color: string }) {
   return (
     <g transform="translate(18 -26)">

@@ -101,6 +101,10 @@ export interface RaceVirusMove {
   readonly to: Point;
   /** この1歩でぶつかった荷物の持ち主 */
   readonly hits: readonly PlayerId[];
+  /** この1歩でぶつかったが、盾で防いだ荷物の持ち主（再送されず、そのターンはそこで止まる） */
+  readonly shielded?: readonly PlayerId[];
+  /** 盾にはじかれた点（ぶつかった点）。ウイルスはそこから to（1つ前に通った点）へ戻され、そのターンはもう動かない */
+  readonly bounce?: Point;
   /** この1歩で踏んだ検問（トラップ）の持ち主。踏んだらそのターンはそこで止まる */
   readonly trapped?: PlayerId;
 }
@@ -142,6 +146,11 @@ export interface RaceState {
    */
   readonly lastRoutes: Readonly<Record<PlayerId, readonly Point[]>>;
   readonly finishes: readonly RaceFinish[];
+  /**
+   * 盾を持っている人（全員に見せる）。ほかの人の検問に引っかかるともらえる（1つまで。使うまで持ち越す）。
+   * 盾を持ってウイルスにぶつかると、盾が消えて再送されない（そのターンはそこで止まり、ウイルスは1つ前に通った点へはじかれる）
+   */
+  readonly shields: readonly PlayerId[];
   /** phase === 'finished' のときのみ。同順位は同じ配列に入る */
   readonly ranking: readonly (readonly PlayerId[])[] | null;
 }
@@ -231,6 +240,7 @@ export function createRace(setup: RaceSetup): RaceState {
     builds: {},
     routes: {},
     lastRoutes: {},
+    shields: [],
     finishes: [],
     ranking: null,
   };
@@ -519,7 +529,8 @@ export function closeRoutes(state: RaceState): RaceState {
 /**
  * 全員が決めた道を最後まで同時に進む（パケット同士はぶつからない）。
  * 自分の次の経由地点に着いたら番号が進み（ほかの人の地点は素通り）、ゴールに着いたらそこで止まる。
- * ほかの人のトラップを踏んだら、そのターンはそこで止まり、トラップは全員に見えるようになる。
+ * ほかの人のトラップを踏んだら、そのターンはそこで止まり、トラップは全員に見えるようになる。踏んだ人は盾をもらう（1つまで）。
+ * ウイルスにぶつかったら最後に通った中継局へ再送。盾を持っていたら、盾が消えて再送されず、そのターンはそこで止まる（ウイルスははじかれる）。
  * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ全員の線とトラップを自動で回収して（初期線・ウイルスの線は残る）次のターンの構築へ。
  */
 export function executeRace(state: RaceState): { state: RaceState; frames: RaceFrame[] } {
@@ -556,16 +567,23 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   /** 検問で止まったウイルスと、踏まれた検問の持ち主 */
   const held = new Set<number>();
   const virusSprung = new Set<PlayerId>();
+  /** 盾を持っている人と、このターンに盾を使った人（使った実行の間は、もうぶつからない） */
+  const shields = new Set<PlayerId>(state.shields ?? []);
+  const shieldUsed = new Set<PlayerId>();
+  /** 盾で防いで、そこで止まった人と、その歩 */
+  const stopAt = new Map<PlayerId, number>();
   const frames: RaceFrame[] = [];
   const longest = Math.max(0, ...runs.map((r) => r.moves.length));
   for (let i = 0; i < longest; i++) {
     const moves: RaceMove[] = [];
     for (const r of runs) {
-      const m = hitAt.has(r.packet.player) ? undefined : r.moves[i];
+      const m = hitAt.has(r.packet.player) || stopAt.has(r.packet.player) ? undefined : r.moves[i];
       if (!m) continue;
       moves.push(m);
       positions.set(m.player, m.to);
       if (m.finished) done.add(m.player);
+      // ほかの人の検問に引っかかったら、その場から盾を持つ（1つまで）
+      if (m.trapped) shields.add(m.player);
     }
     const virusMoves: RaceVirusMove[] = [];
     for (const v of viruses) {
@@ -591,20 +609,48 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
         }
       }
       const hits: PlayerId[] = [];
+      const shielded: PlayerId[] = [];
       for (const r of runs) {
         const player = r.packet.player;
-        if (done.has(player) || hitAt.has(player)) continue;
+        if (done.has(player) || hitAt.has(player) || shieldUsed.has(player)) continue;
         const m = moves.find((x) => x.player === player);
         const crossed = !!m && samePoint(m.from, v.at) && samePoint(m.to, from);
-        if (samePoint(positions.get(player)!, v.at) || crossed) hits.push(player);
+        if (!samePoint(positions.get(player)!, v.at) && !crossed) continue;
+        if (shields.has(player)) {
+          shields.delete(player);
+          shieldUsed.add(player);
+          shielded.push(player);
+          stopAt.set(player, i);
+        } else hits.push(player);
       }
       for (const player of hits) hitAt.set(player, i);
+      let bounce: Point | undefined;
       if (hits.length > 0) {
         v.state = 'resting';
         v.restUntil = state.turn + 1;
+      } else if (shielded.some((player) => samePoint(positions.get(player)!, v.at))) {
+        // 盾にはじかれる：同じ点に重なったままだと次の歩でまたぶつかるので、1つ前に通った点へ戻し、このターンはもう動かない
+        const back = !samePoint(from, v.at) ? from : v.prev;
+        if (back) {
+          bounce = v.at;
+          v.prev = v.at;
+          v.at = back;
+        }
+        held.add(v.id);
+      } else if (shielded.length > 0) {
+        // すれ違いで防いだときは、もう離れているので、このターンはそこで止まるだけ
+        held.add(v.id);
       }
-      if (!samePoint(from, v.at) || hits.length > 0) {
-        virusMoves.push({ id: v.id, from, to: v.at, hits, ...(trapped ? { trapped } : {}) });
+      if (!samePoint(from, v.at) || hits.length > 0 || shielded.length > 0) {
+        virusMoves.push({
+          id: v.id,
+          from,
+          to: v.at,
+          hits,
+          ...(shielded.length > 0 ? { shielded } : {}),
+          ...(bounce ? { bounce } : {}),
+          ...(trapped ? { trapped } : {}),
+        });
       }
     }
     frames.push({ step: i + 1, moves, ...(virusMoves.length > 0 ? { viruses: virusMoves } : {}) });
@@ -615,7 +661,8 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   const results = runs.map((r) => {
     const player = r.packet.player;
     const hit = hitAt.get(player);
-    const moves = hit === undefined ? r.moves : r.moves.slice(0, hit + 1);
+    const stop = hit ?? stopAt.get(player);
+    const moves = stop === undefined ? r.moves : r.moves.slice(0, stop + 1);
     let position = moves.at(-1)?.to ?? r.packet.position;
     const next = r.packet.next + moves.filter((m) => m.checkpoint !== null).length;
     if (hit !== undefined) {
@@ -642,7 +689,7 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   const lastRoutes = Object.fromEntries(
     results.filter((r) => r.moves.length > 0).map((r) => [r.packet.player, [r.moves[0]!.from, ...r.moves.map((m) => m.to)]]),
   );
-  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {}, lastRoutes };
+  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {}, lastRoutes, shields: state.players.filter((p) => shields.has(p)) };
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }
@@ -730,13 +777,36 @@ export function virusesAfterFrames(viruses: readonly RaceVirus[], frames: readon
       if (!v) continue;
       out.set(m.id, {
         ...v,
-        prev: samePoint(m.from, m.to) ? v.prev : m.from,
+        prev: m.bounce ?? (samePoint(m.from, m.to) ? v.prev : m.from),
         at: m.to,
         ...(m.hits.length > 0 ? { state: 'resting' as const, restUntil: turn + 1 } : {}),
       });
     }
   }
   return [...out.values()];
+}
+
+/**
+ * 実行の途中までの盾：持っている人（検問に引っかかるともらい、ウイルスを防ぐと消える）と、防いだ人。
+ * 1歩の中では、荷物が動いて（検問）からウイルスが動く（executeRace と同じ順）。
+ */
+export function shieldsAfterFrames(
+  shields: readonly PlayerId[],
+  frames: readonly RaceFrame[],
+  played: number,
+): { shields: PlayerId[]; shielded: PlayerId[] } {
+  const holding = new Set(shields);
+  const shielded: PlayerId[] = [];
+  for (const f of frames.slice(0, played)) {
+    for (const m of f.moves) if (m.trapped) holding.add(m.player);
+    for (const v of f.viruses ?? []) {
+      for (const player of v.shielded ?? []) {
+        holding.delete(player);
+        shielded.push(player);
+      }
+    }
+  }
+  return { shields: [...holding], shielded };
 }
 
 /**

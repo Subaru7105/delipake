@@ -1,6 +1,7 @@
 import {
   isFinished,
   trapsAfterMoves,
+  shieldsAfterFrames,
   virusesAfterFrames,
   type PlayerId,
   type Point,
@@ -31,6 +32,10 @@ export interface RaceController {
   readonly infected: readonly PlayerId[];
   /** 実行中にウイルスを足止めした検問の持ち主 */
   readonly virusTrapped: readonly PlayerId[];
+  /** 盾を持っている人（実行中は、その歩まで） */
+  readonly shields: readonly PlayerId[];
+  /** 実行中に盾でウイルスを防いだ人 */
+  readonly shielded: readonly PlayerId[];
   /** 実行中に見せる全員の道 */
   readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
   readonly execution: { readonly played: number; readonly total: number } | null;
@@ -98,8 +103,9 @@ export function virusesAt(
   base: RaceState,
   frames: readonly RaceFrame[],
   played: number,
-): { viruses: RaceVirus[]; infected: PlayerId[]; virusTrapped: PlayerId[] } {
+): { viruses: RaceVirus[]; infected: PlayerId[]; virusTrapped: PlayerId[]; shields: PlayerId[]; shielded: PlayerId[] } {
   return {
+    ...shieldsAfterFrames(base.shields ?? [], frames, played),
     viruses: virusesAfterFrames(base.viruses, frames, played, base.turn),
     infected: frames.slice(0, played).flatMap((f) => (f.viruses ?? []).flatMap((v) => v.hits)),
     virusTrapped: frames.slice(0, played).flatMap((f) => (f.viruses ?? []).flatMap((v) => (v.trapped ? [v.trapped] : []))),

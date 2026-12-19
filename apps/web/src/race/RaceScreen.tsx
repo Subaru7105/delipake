@@ -72,7 +72,7 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
   const stepKey = `${race.turn}-${phase}`;
   useBuildFeel(ctl.build, stepKey);
   useRouteFeel(race, me, ctl.route, stepKey);
-  useExecutionFeel(race, me, ctl.packets, ctl.sprung, ctl.infected, executing ? `exec-${race.turn}` : null);
+  useExecutionFeel(race, me, ctl.packets, ctl.sprung, ctl.infected, ctl.shielded, executing ? `exec-${race.turn}` : null);
   // 自分の検問がウイルスを足止めしたら、ピコーン
   const myVirusCatches = ctl.virusTrapped.filter((o) => o === me).length;
   useOnce(myVirusCatches > 0, `vcatch-${race.turn}-${myVirusCatches}`, feelTrapCaught);
@@ -136,6 +136,8 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             viruses={ctl.viruses}
             danger={danger}
             infected={executing ? ctl.infected : []}
+            shields={ctl.shields}
+            shielded={executing ? ctl.shielded : []}
             onDraw={ctl.draw}
             onStroke={ctl.stroke}
             onStrokeEnd={ctl.strokeEnd}
@@ -202,7 +204,7 @@ function PhasePanel(props: {
         {ctl.sprung.map((x) => (
           <p key={x.player} className="trap-note">
             {x.player === me
-              ? `🛡 ${nameOf(x.owner)}の検問で足止め！`
+              ? `🛡 ${nameOf(x.owner)}の検問で足止め！ 代わりに盾をもらった`
               : x.owner === me
                 ? `🛡 ${nameOf(x.player)}があなたの検問で足止め！`
                 : `🛡 ${nameOf(x.player)}が${nameOf(x.owner)}の検問で足止め`}
@@ -216,6 +218,11 @@ function PhasePanel(props: {
         {ctl.infected.map((id) => (
           <p key={`virus-${id}`} className="trap-note virus-note">
             {id === me ? '👾 ウイルスでデータ破損！ 最後の中継局から再送' : `👾 ${nameOf(id)}の荷物がウイルスで破損 → 再送`}
+          </p>
+        ))}
+        {ctl.shielded.map((id) => (
+          <p key={`shield-${id}`} className="trap-note shield-note">
+            {id === me ? '✨ 盾でウイルスをはじいた！ 再送なし（このターンはここで停止）' : `✨ ${nameOf(id)}が盾でウイルスをはじいた`}
           </p>
         ))}
       </div>

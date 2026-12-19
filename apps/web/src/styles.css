@@ -355,6 +355,12 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .server-symbol { font-size: 30px; }
 .selection-symbol { font-size: 26px; font-weight: 700; }
 .badge-text { font-size: 16px; font-weight: 800; }
+/* 盾：持っている間はゆっくり光り、ウイルスを防いだら弾けて消える */
+.shield-badge { animation: shield-glow 1.6s ease-in-out infinite; }
+.shield-badge.used { animation: shield-break 0.7s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes shield-glow { 50% { opacity: 0.7; } }
+@keyframes shield-break { 0% { opacity: 1; scale: 1; } 30% { opacity: 1; scale: 1.5; } 100% { opacity: 0; scale: 1.8; } }
+@media (prefers-reduced-motion: reduce) { .shield-badge { animation: none; } .shield-badge.used { animation: none; opacity: 0.4; } }
 .goal-ring { animation: goal-ring 0.9s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes goal-ring { 50% { opacity: 0.25; transform: scale(1.15); } }
 .goal-callout { animation: bubble-in 0.25s ease-out; }
@@ -709,9 +715,10 @@ button.stock-pips.recall:active .recall-label { opacity: 1; background: rgba(4, 
   color: var(--trap); border: 2px solid var(--trap);
 }
 .trap-status.hand .trap-icon { background: var(--trap); color: #04121a; }
-/* 仕掛けた検問：押すと回収するボタン */
+/* 仕掛けた検問：押すと片づけるボタン */
 button.trap-status.recall { min-height: 30px; background: transparent; color: var(--text); font-weight: 700; }
 .trap-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }
+.trap-note.shield-note { color: #7dd3fc; }
 .exec-count { justify-self: end; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .route-info { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 1.6em; }
 .route-info strong { font-size: 1.3rem; color: var(--accent); }

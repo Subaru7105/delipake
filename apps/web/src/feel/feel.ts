@@ -270,6 +270,13 @@ export function feelTrapCaught(): void {
   haptic([20, 40, 40]);
 }
 
+/** 盾でウイルスをはじいた */
+export function feelShield(): void {
+  tone(880, { dur: 0.06, type: 'triangle', gain: 0.09 });
+  tone(1320, { at: 0.05, dur: 0.18, type: 'triangle', gain: 0.08, to: 1760 });
+  haptic([15, 30, 15]);
+}
+
 /** ウイルスが目覚めた */
 export function feelVirusWake(): void {
   tone(220, { dur: 0.12, type: 'sawtooth', gain: 0.06, to: 330 });

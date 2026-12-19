@@ -220,8 +220,11 @@ export function useRaceGame() {
     [race, execution, played],
   );
 
-  const { viruses, infected, virusTrapped } = useMemo(
-    () => (execution ? virusesAt(execution.base, execution.frames, played) : { viruses: [...(race?.viruses ?? [])], infected: [], virusTrapped: [] }),
+  const { viruses, infected, virusTrapped, shields, shielded } = useMemo(
+    () =>
+      execution
+        ? virusesAt(execution.base, execution.frames, played)
+        : { viruses: [...(race?.viruses ?? [])], infected: [], virusTrapped: [], shields: [...(race?.shields ?? [])], shielded: [] },
     [race, execution, played],
   );
 
@@ -239,6 +242,8 @@ export function useRaceGame() {
         viruses,
         infected,
         virusTrapped,
+        shields,
+        shielded,
         routes: execution?.routes ?? null,
         execution: execution ? { played, total: execution.frames.length } : null,
         remainingMs,

@@ -22,6 +22,7 @@ import {
   setRoute,
   stockAfter,
   trapOf,
+  virusesAfterFrames,
   virusReach,
   VIRUS_LAYER,
   type EdgePair,
@@ -413,6 +414,70 @@ describe('viruses', () => {
     // 休んでいるあいだは張らない
     const resting = resolveBuilds({ ...withLine, viruses: [{ ...withLine.viruses[0]!, state: 'resting', restUntil: 1 }] });
     expect(resting.edges.filter(isVirusLine)).toHaveLength(0);
+  });
+
+  it('gives a shield to a packet caught by a trap, and keeps it until used', () => {
+    let s = createRace({
+      config: { width: 7, height: 2 },
+      players: [
+        { id: 'A', start: p(0, 0), checkpoints: [p(6, 0)] },
+        { id: 'B', start: p(0, 1), checkpoints: [p(6, 1)] },
+      ],
+      initialEdges: [...row(0, 0, 6), ...row(1, 0, 6)],
+    });
+    s = { ...s, traps: [{ owner: 'B', at: p(2, 0), revealed: false }] };
+    s = resolveBuilds(s);
+    s = route(s, 'A', [p(0, 0), p(1, 0), p(2, 0), p(3, 0)]);
+    s = route(s, 'B', [p(0, 1), p(1, 1), p(2, 1)]);
+    const { state } = executeRace(closeRoutes(s));
+    expect(packetOf(state, 'A')!.position).toEqual(p(2, 0));
+    expect(state.shields).toEqual(['A']);
+    // 次のターンも持ち越す（検問は消えても盾は残る）
+    const next = executeRace(closeRoutes(resolveBuilds(state))).state;
+    expect(next.shields).toEqual(['A']);
+  });
+
+  it('a shield stops the packet instead of sending it back, and bounces the virus to the point it came from', () => {
+    let s = createRace({
+      config: { width: 9, height: 1 },
+      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(8, 0)] }],
+      initialEdges: row(0, 0, 8),
+      viruses: [p(7, 0)],
+    });
+    s = { ...resolveBuilds(s), shields: ['A'] };
+    s = route(s, 'A', [p(0, 0), p(1, 0), p(2, 0), p(3, 0), p(4, 0), p(5, 0)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    // 3歩で (4,0) に止まったウイルスへ、4歩目で A が入る → 盾で防ぎ、ウイルスは1つ前の (5,0) へはじかれる
+    expect(frames[3]!.viruses).toEqual([{ id: 0, from: p(4, 0), to: p(5, 0), hits: [], shielded: ['A'], bounce: p(4, 0) }]);
+    // A はそこで止まり（5歩目は動かない）、再送されない
+    expect(frames[4]!.moves).toEqual([]);
+    expect(frames.flatMap((f) => f.moves).some((m) => m.resend)).toBe(false);
+    expect(packetOf(state, 'A')!.position).toEqual(p(4, 0));
+    expect(state.shields).toEqual([]);
+    // ウイルスは休まず、次は A のいない向きへ動く
+    expect(state.viruses[0]).toMatchObject({ state: 'active', at: p(5, 0), prev: p(4, 0) });
+    expect(virusesAfterFrames(s.viruses, frames, frames.length, s.turn)[0]).toMatchObject({ at: p(5, 0), prev: p(4, 0) });
+  });
+
+  it('a virus walking into a waiting shielded packet is bounced back and stops for the turn', () => {
+    let s = createRace({
+      config: { width: 7, height: 2 },
+      players: [
+        { id: 'A', start: p(0, 1), checkpoints: [p(6, 1)] },
+        { id: 'B', start: p(0, 1), checkpoints: [p(6, 1)] },
+      ],
+      initialEdges: [...row(0, 0, 4), ...row(1, 0, 6)],
+      viruses: [p(4, 0)],
+    });
+    s = { ...s, packets: s.packets.map((x) => (x.player === 'A' ? { ...x, position: p(2, 0) } : x)), shields: ['A'] };
+    s = resolveBuilds(s);
+    s = route(s, 'B', [p(0, 1), p(1, 1), p(2, 1), p(3, 1), p(4, 1)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    // 1歩目 (3,0)、2歩目 (2,0) で待っていた A にぶつかる → (3,0) へはじかれて、このターンはもう動かない
+    expect(frames[1]!.viruses).toEqual([{ id: 0, from: p(3, 0), to: p(3, 0), hits: [], shielded: ['A'], bounce: p(2, 0) }]);
+    expect(frames[2]!.viruses).toBeUndefined();
+    expect(packetOf(state, 'A')!.position).toEqual(p(2, 0));
+    expect(state.viruses[0]).toMatchObject({ state: 'active', at: p(3, 0), prev: p(2, 0) });
   });
 
   it('shows the danger area within a few steps of awake viruses', () => {

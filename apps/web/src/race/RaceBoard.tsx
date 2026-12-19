@@ -7,7 +7,6 @@ import {
   nodeKey,
   raceOwner,
   samePoint,
-  type EdgePair,
   type PlayerId,
   type Point,
   type RaceBuild,
@@ -65,8 +64,6 @@ interface Props {
   route: readonly Point[] | null;
   /** 実行中に見せる全員の道 */
   routes?: ReadonlyMap<PlayerId, readonly Point[]> | null;
-  /** 構築の結果、持ち主が回収して消えた線（ルート決定中に知らせる） */
-  lost?: readonly EdgePair[] | null;
   /** 盤面のトラップ（省略なら race.traps）。me に見えるものだけを表示する */
   traps?: readonly RaceTrap[];
   /** ウイルス（省略なら race.viruses） */
@@ -624,17 +621,6 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                   filter="url(#glow)"
                 />
               ))}
-              {/* 持ち主が回収して消えた線 */}
-              {(props.lost ?? []).map(([a, b]) => (
-                <line
-                  key={`lost-${edgeKey(a, b)}`}
-                  className="edge-lost"
-                  x1={toPx(a.x)} y1={toPx(a.y)} x2={toPx(b.x)} y2={toPx(b.y)}
-                  stroke="#f87171"
-                  strokeWidth={6}
-                  strokeDasharray="8 8"
-                />
-              ))}
             </g>
 
             {/* 線の持ち主の記号と重なりの数 */}
@@ -680,9 +666,6 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
             ))}
             {draftRemoves.map((p) => (
               <DraftMark key={edgeKey(p[0], p[1])} pair={p} color="#94a3b8" text="♻" />
-            ))}
-            {(props.lost ?? []).map((p) => (
-              <DraftMark key={`lost-${edgeKey(p[0], p[1])}`} pair={p} color="#f87171" text="♻" />
             ))}
 
             {/* 危ない範囲：目覚めているウイルスから回線で数歩以内 */}

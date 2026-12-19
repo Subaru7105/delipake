@@ -4,13 +4,11 @@ import {
   createStandardRace,
   executeRace,
   isFinished,
-  lostEdges,
   packetOf,
   raceViewFor,
   resolveBuilds,
   setBuild,
   setRoute,
-  type EdgePair,
   type PlayerId,
   type RaceFrame,
   type RaceState,
@@ -86,7 +84,6 @@ export class Room {
   /** 今のフェーズを終えた人 */
   private done = new Set<PlayerId>();
   /** ルート決定中に知らせる、回収で消えた線（人ごと） */
-  private lost: Partial<Record<PlayerId, EdgePair[]>> = {};
   private phaseDeadline: number | null = null;
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
   private executionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -188,7 +185,6 @@ export class Room {
 
     this.game = createStandardRace(this.members.map((m) => m.playerId), undefined, Math.floor(Math.random() * 2 ** 31));
     this.execution = null;
-    this.lost = {};
     this.startPhase();
     this.broadcast();
     return { ok: true, value: null };
@@ -273,12 +269,10 @@ export class Room {
     if (!game) return;
     if (game.phase === 'build') {
       const next = resolveBuilds(game);
-      this.lost = Object.fromEntries(game.players.map((p) => [p, lostEdges(game, next, p)]));
       this.game = next;
       this.startPhase();
       this.broadcast();
     } else if (game.phase === 'route') {
-      this.lost = {};
       this.runExecution(closeRoutes(game));
     }
   }
@@ -322,7 +316,6 @@ export class Room {
       phaseRemainingMs: this.phaseDeadline === null ? null : Math.max(0, this.phaseDeadline - now),
       phaseMs,
       done: [...this.done],
-      lost: (viewer !== null && game?.phase === 'route' && !this.execution && this.lost[viewer]) || [],
       stepMs: this.opts.stepMs,
     };
   }

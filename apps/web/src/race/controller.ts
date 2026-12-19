@@ -2,7 +2,6 @@ import {
   isFinished,
   trapsAfterMoves,
   virusesAfterFrames,
-  type EdgePair,
   type PlayerId,
   type Point,
   type RaceBuild,
@@ -21,8 +20,6 @@ export interface RaceController {
   readonly names: ReadonlyMap<PlayerId, string>;
   readonly build: RaceBuild;
   readonly route: readonly Point[];
-  /** 構築の結果、持ち主が回収して消えた線 */
-  readonly lost: readonly EdgePair[];
   /** 盤面のトラップ（実行中は、踏まれた時点で見えるようになる） */
   readonly traps: readonly RaceTrap[];
   /** 実行中にトラップを踏んだ人と、そのトラップの持ち主 */

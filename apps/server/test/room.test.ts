@@ -243,7 +243,7 @@ describe('試合進行', () => {
     expect(others[0]!.room.execution?.base.routes.P1).toEqual([pt(0, 0), pt(1, 0)]);
   });
 
-  it('踏まれたトラップは、実行中に踏んだ点として全員に知らされ、その後は全員に見える', () => {
+  it('踏まれたトラップは、実行中に踏んだ点として全員に知らされ、ターンの終わりに自動で回収される', () => {
     const { host, others } = setupRoom(2);
     const guest = others[0]!;
     host.session.handle({ t: 'start' });
@@ -258,23 +258,25 @@ describe('試合進行', () => {
     expect(exec.frames).toHaveLength(1);
     expect(exec.frames[0]!.moves[0]).toMatchObject({ player: 'P2', to: pt(1, 5), trapped: 'P1' });
     vi.advanceTimersByTime(OPTS.stepMs + OPTS.settleMs);
-    expect(guest.room.game?.traps).toEqual([{ owner: 'P1', at: pt(1, 5), revealed: true }]);
+    expect(guest.room.game?.phase).toBe('build');
+    expect(guest.room.game?.traps).toEqual([]);
+    expect(host.room.game?.traps).toEqual([]);
   });
 
-  it('つないだ線は、実行が終わると自動で全部回収され、次のターンは手持ちが満タンに戻る', () => {
+  it('つないだ線と検問は、実行が終わると自動で全部回収され、次のターンは手持ちが満タンに戻る', () => {
     const { host, others } = setupRoom(2);
     const guest = others[0]!;
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [] } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [], trap: pt(3, 3) } });
     allDone([host, guest]);
     expect(guest.room.game?.edges.some((e) => e.layers.includes('P1'))).toBe(true);
+    expect(host.room.game?.traps).toHaveLength(1);
     allDone([host, guest]);
     vi.advanceTimersByTime(OPTS.settleMs);
     expect(host.room.game?.phase).toBe('build');
     expect(host.room.game?.turn).toBe(2);
     expect(guest.room.game?.edges.some((e) => e.layers.includes('P1'))).toBe(false);
-    expect(host.room.lost).toEqual([]);
-    expect(guest.room.lost).toEqual([]);
+    expect(host.room.game?.traps).toEqual([]);
   });
 
   it('切断した人は待たずに締め切れる', () => {

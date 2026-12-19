@@ -101,7 +101,6 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     names,
     build: draft.build,
     route: routePoints,
-    lost: view.lost,
     traps,
     sprung,
     packets,

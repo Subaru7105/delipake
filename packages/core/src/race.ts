@@ -10,7 +10,8 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  *   全員の線は、そのターンの実行が終わると自動ですべて回収され、次の構築ではストックが満タンに戻る
  *   （初期線とウイルスの線は残る）。前のターンと同じ所を通りたければ、もう一度つなぐ。
  *   点にトラップを1つ仕掛けられる（回収・移動できる）。仕掛けた本人にしか見えず、
- *   ほかの人が踏むとそのターンはそこで止まる。踏まれたトラップは全員に見えるようになり、その場に残る。
+ *   ほかの人が踏むとそのターンはそこで止まり、全員に見えるようになる。
+ *   トラップも線と同じく、そのターンの実行が終わると自動で回収される（次のターンは、また置き直す）。
  * - 決定：構築の結果を見て、自分のパケットが通る道を一筆書きで決める。
  * - 実行：全員が決めた道を最後まで同時に進む。自分の経由地点を順に通り、ゴールに着いた順に順位が決まる。
  */
@@ -538,8 +539,8 @@ export function closeRoutes(state: RaceState): RaceState {
 /**
  * 全員が決めた道を最後まで同時に進む（パケット同士はぶつからない）。
  * 自分の次の経由地点に着いたら番号が進み（ほかの人の地点は素通り）、ゴールに着いたらそこで止まる。
- * ほかの人のトラップを踏んだら、そのターンはそこで止まり、トラップは全員に見えるようになる（その場に残る）。
- * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ全員の線を自動で回収して（初期線・ウイルスの線は残る）次のターンの構築へ。
+ * ほかの人のトラップを踏んだら、そのターンはそこで止まり、トラップは全員に見えるようになる。
+ * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ全員の線とトラップを自動で回収して（初期線・ウイルスの線は残る）次のターンの構築へ。
  */
 export function executeRace(state: RaceState): { state: RaceState; frames: RaceFrame[] } {
   if (state.phase !== 'execute') return { state, frames: [] };
@@ -661,7 +662,7 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }
-    : { ...after, edges: withoutPlayerLines(after.edges), phase: 'build', turn: state.turn + 1 };
+    : { ...after, edges: withoutPlayerLines(after.edges), traps: [], phase: 'build', turn: state.turn + 1 };
   return { state: next, frames };
 }
 
@@ -806,12 +807,6 @@ export function raceViewFor(state: RaceState, viewer: PlayerId | null, allRoutes
     traps: knownTraps(state, viewer),
     seed: HIDDEN_SEED,
   };
-}
-
-/** 構築の反映で、player が見込んでいた線（盤面＋自分の下書き）のうち、ほかの人の回収で消えたもの */
-export function lostEdges(before: RaceState, after: RaceState, player: PlayerId): EdgePair[] {
-  const expected = edgesWithBuild(before, player, before.builds[player] ?? EMPTY_BUILD);
-  return expected.filter((e) => !findRaceEdge(after.edges, e.a, e.b)).map((e): EdgePair => [e.a, e.b]);
 }
 
 /**

@@ -109,7 +109,6 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             build={phase === 'build' ? ctl.build : null}
             route={phase === 'build' ? null : executing ? (ctl.routes?.get(me) ?? null) : ctl.route}
             routes={ctl.routes}
-            lost={phase === 'route' ? ctl.lost : null}
             traps={ctl.traps}
             viruses={ctl.viruses}
             danger={danger}
@@ -235,7 +234,6 @@ function PhasePanel(props: {
       {danger && (ctl.route ?? []).slice(1).some((p) => danger.has(nodeKey(p))) && (
         <p className="trap-note virus-note">👾 道が赤い範囲（ウイルスが2歩で届く所）を通っています。ぶつかるかもしれません</p>
       )}
-      {ctl.lost.length > 0 && <p className="lost-note">♻ {ctl.lost.length} 本の線が持ち主に回収されました（赤い点線）</p>}
       <p className="route-info">
         {steps === 0 ? (
           '自分のコマから、線の上をなぞって道を描こう'

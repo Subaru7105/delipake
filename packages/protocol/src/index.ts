@@ -88,8 +88,6 @@ export interface RoomView {
   readonly phaseMs: number;
   /** 今のフェーズを終えた（準備OK・決定を押した）人 */
   readonly done: readonly PlayerId[];
-  /** ルート決定中：持ち主の回収で、受け取るプレイヤーの見込みから消えた線 */
-  readonly lost: readonly EdgePair[];
   readonly stepMs: number;
 }
 

@@ -14,7 +14,6 @@ import {
   isFinished,
   isVirusLine,
   knownTraps,
-  lostEdges,
   raceViewFor,
   packetOf,
   raceStock,
@@ -159,7 +158,7 @@ describe('traps', () => {
     expect(s.traps).toEqual([]);
   });
 
-  it("stops someone else's packet on the trap, reveals it and leaves it there; the owner passes freely", () => {
+  it("stops someone else's packet on the trap and the owner passes freely; the trap is recalled when the turn ends", () => {
     let s = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 2) }));
     expect(knownTraps(s, 'B')).toEqual([]);
     expect(knownTraps(s, 'A')).toHaveLength(1);
@@ -168,8 +167,8 @@ describe('traps', () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]!.moves[0]!.trapped).toBe('A');
     expect(packetOf(state, 'B')!.position).toEqual(p(1, 2));
-    expect(state.traps).toEqual([{ owner: 'A', at: p(1, 2), revealed: true }]);
-    expect(knownTraps(state, 'B')).toHaveLength(1);
+    // 検問も線と同じく、実行が終わると自動で回収される
+    expect(state.traps).toEqual([]);
 
     // 仕掛けた本人は踏んでも止まらない
     let t = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 0) }));
@@ -177,10 +176,14 @@ describe('traps', () => {
     expect(executeRace(closeRoutes(t)).frames).toHaveLength(3);
   });
 
-  it('hides a trap again when it is moved', () => {
-    let s = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 2) }));
+  it('recalls every trap when the turn ends, found or not, so it is set again hidden', () => {
+    // A の検問は B に踏まれて見つかり、B の検問は誰にも踏まれない
+    let s = setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 2) });
+    s = resolveBuilds(setBuildOk(s, 'B', { adds: [], removes: [], trap: p(3, 0) }));
     s = executeRace(closeRoutes(route(s, 'B', [p(0, 2), p(1, 2)]))).state;
-    expect(s.traps[0]!.revealed).toBe(true);
+    expect(s.phase).toBe('build');
+    expect(s.traps).toEqual([]);
+    expect(checkBuild(s, 'A', { adds: [], removes: [], trap: null })).toBe('no_trap');
     s = resolveBuilds(setBuildOk(s, 'A', { adds: [], removes: [], trap: p(1, 0) }));
     expect(s.traps).toEqual([{ owner: 'A', at: p(1, 0), revealed: false }]);
   });
@@ -396,7 +399,7 @@ describe('viruses', () => {
     expect(frames[2]!.viruses).toBeUndefined();
     expect(frames[3]!.viruses).toBeUndefined();
     expect(state.viruses[0]!.at).toEqual(p(3, 0));
-    expect(state.traps).toEqual([{ owner: 'B', at: p(3, 0), revealed: true }]);
+    expect(state.traps).toEqual([]);
   });
 
   it('viruses add one line a turn, never into checkpoints, and nobody can recycle their lines', () => {
@@ -471,8 +474,8 @@ describe('viruses', () => {
   });
 });
 
-describe('lostEdges', () => {
-  it('reports only lines someone else recycled, never the lines viruses lay at the deadline', () => {
+describe('edgesWithBuild', () => {
+  it('previews your own draft without the lines viruses lay at the deadline', () => {
     for (let seed = 1; seed <= 40; seed++) {
       let s = createStandardRace(['P1', 'P2', 'P3', 'P4'], undefined, seed);
       while (s.phase !== 'finished') {
@@ -485,13 +488,7 @@ describe('lostEdges', () => {
         const preview = edgesWithBuild(s, 'P1', own);
         // 自分の画面の予想には、締め切りでウイルスが張る線を含めない
         expect(preview.filter(isVirusLine).length).toBe(s.edges.filter(isVirusLine).length);
-        const resolved = resolveBuilds(s);
-        for (const [a, b] of lostEdges(s, resolved, 'P1')) {
-          // 消えたと知らせる線には、必ず自分以外の人の重ね塗りがあった（その人が回収した）
-          const e = findRaceEdge(preview, a, b)!;
-          expect(e.layers.some((l) => l !== null && l !== 'P1' && l !== VIRUS_LAYER)).toBe(true);
-        }
-        s = resolved;
+        s = resolveBuilds(s);
         for (const id of s.players) {
           if (isFinished(packetOf(s, id)!, s)) continue;
           const r = setRoute(s, id, decideRaceRoute(s, id));

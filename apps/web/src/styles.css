@@ -611,7 +611,6 @@ legend { color: var(--muted); padding: 0 6px; }
 .route-start { animation: route-start 1s linear infinite; }
 @keyframes route-start { to { stroke-dashoffset: -28; } }
 .route.editing .route-head-ring { animation: pulse 1s ease-in-out infinite; }
-.edge-lost { animation: draft-blink 1s ease-in-out infinite; }
 /* ウイルスが張った線：とぎれ模様が少しずつ流れる */
 .edge-virus { animation: virus-line 1.6s linear infinite; }
 @keyframes virus-line { to { stroke-dashoffset: -34; } }
@@ -694,7 +693,6 @@ button.trap-status.recall { min-height: 30px; background: transparent; color: va
 button.trap-status.recall.found { color: #fca5a5; }
 .trap-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }
 .exec-count { justify-self: end; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
-.lost-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }
 .route-info { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 1.6em; }
 .route-info strong { font-size: 1.3rem; color: var(--accent); }
 .route-hit { padding: 1px 8px; border-radius: 999px; background: #fde04722; color: #fde047; font-size: 0.8rem; font-weight: 800; }
@@ -708,7 +706,7 @@ button.trap-status.recall.found { color: #fca5a5; }
   .demo-finger, .demo-stick-knob { transition: none; }
   .tutorial-btn, .aim-arrow, .goal-ring { animation: none; }
   .race-packet { transition: none; }
-  .checkpoint.next .checkpoint-box, .route-start, .route.editing .route-head-ring, .edge-lost, .edge-mine, .edge-virus { animation: none; }
+  .checkpoint.next .checkpoint-box, .route-start, .route.editing .route-head-ring, .edge-mine, .edge-virus { animation: none; }
 }
 
 /* ---------- オンライン ---------- */

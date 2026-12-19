@@ -5,12 +5,10 @@ import {
   decideRaceRoute,
   executeRace,
   isFinished,
-  lostEdges,
   packetOf,
   resolveBuilds,
   setBuild,
   setRoute,
-  type EdgePair,
   type PlayerId,
   type Point,
   type RaceFrame,
@@ -63,7 +61,6 @@ export function useRaceGame() {
   const [race, setRace] = useState<RaceState | null>(null);
   const [match, setMatch] = useState(0);
   const [route, setRouteDraft] = useState<Point[]>([]);
-  const [lost, setLost] = useState<EdgePair[]>([]);
   const [execution, setExecution] = useState<Execution | null>(null);
   const [played, setPlayed] = useState(0);
   const [timerEnabled, setTimerEnabled] = useState(true);
@@ -88,7 +85,6 @@ export function useRaceGame() {
       setMatch((m) => m + 1);
       setTimerEnabled(withTimer);
       setRouteDraft([]);
-      setLost([]);
       setExecution(null);
       setPause(false);
     },
@@ -125,7 +121,6 @@ export function useRaceGame() {
       if (r.ok) s = r.state;
     });
     const resolved = resolveBuilds(s);
-    setLost(lostEdges(s, resolved, ME));
     setRace(resolved);
     const me = packetOf(resolved, ME);
     setRouteDraft(me ? [me.position] : []);
@@ -149,7 +144,6 @@ export function useRaceGame() {
     const routes = new Map(Object.entries(closed.routes));
     setExecution({ key: `${match}-${cur.turn}`, base: closed, next, frames, routes });
     setPlayed(0);
-    setLost([]);
   }, [match]);
 
   const changeRoute = useCallback(
@@ -239,7 +233,6 @@ export function useRaceGame() {
         names,
         build: draft.build,
         route,
-        lost,
         traps,
         sprung,
         packets,

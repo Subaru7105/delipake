@@ -20,7 +20,7 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  * 一斉レースのボット。
  * - 構築：経由地点を順にたどる「安い道」（線のある所は安く、ない所は高い）を探し、
  *   現在地に近い順に、ストックの続くかぎり足りない線をつなぐ（線は毎ターン自動で全部回収されるので、回収・重ね塗りはしない）。
- *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（踏まれて見つかったら移す）。
+ *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（トラップも毎ターン自動で回収されるので、毎ターン置き直す）。
  *   道の近くでウイルスが動きそうなら、caution の確率で、ウイルスが踏みそうな点に検問を置いて足止めする
  *   （妨害よりこちらを先にする。自分の検問は自分のパケットを止めないので、自分の道の上でもよい）。
  * - 決定：今ある線だけで通れる範囲で、次の経由地点（さらにその先）へいちばん近づく道を選ぶ。
@@ -170,7 +170,7 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   const guard = virusTrapTarget(state, player, path, adds, removes, own);
   if (guard && random() < (options.caution ?? 0.7)) return { adds, removes, trap: guard };
 
-  // 妨害：トラップがなければ仕掛け、踏まれて見つかったトラップは移す
+  // 妨害：トラップは毎ターン自動で回収されるので、構築のたびに置き直す
   if ((!own || own.revealed) && random() < (options.aggression ?? 0)) {
     const at = trapTarget(state, player, new Set(path.map(nodeKey)));
     if (at) return { adds, removes, trap: at };

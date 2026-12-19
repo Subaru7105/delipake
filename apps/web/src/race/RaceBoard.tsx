@@ -1,5 +1,6 @@
 import {
   checkpointsOf,
+  EMPTY_BUILD,
   edgeKey,
   findRaceEdge,
   hasOwnLayer,
@@ -22,10 +23,8 @@ import { INITIAL_EDGE_COLOR, PLAYER_STYLES, playerStyle } from '../theme';
 import { PacketSprite } from '../components/PacketSprite';
 import { feelSnap } from '../feel/feel';
 import {
-  dragTarget,
   fitBubble,
   MOVE_TOL,
-  normalizeSlot,
   pressTarget,
   sameSlot,
   type BubbleSide,
@@ -37,6 +36,7 @@ import {
   bubbleSide,
   draftTrap,
   followPointer,
+  followStroke,
   raceBubbleActions,
   trapBubbleActions,
   truncateRoute,
@@ -77,6 +77,10 @@ interface Props {
   /** ウイルスにぶつかって再送になる人（実行中） */
   infected?: readonly PlayerId[];
   onDraw: (slot: Slot) => void;
+  /** 一筆書きの構築：なぞり始めの下書きに、なぞった点の列を反映する（なぞっている間、何度も呼ぶ） */
+  onStroke?: (base: RaceBuild, path: readonly Point[], noStock: boolean) => void;
+  /** 一筆書きの構築を終えた */
+  onStrokeEnd?: (base: RaceBuild) => void;
   onRecycle: (slot: Slot) => void;
   onRecycleAll: () => void;
   onCancelAdds: () => void;
@@ -122,6 +126,8 @@ const EDGE_DWELL_MS = 500;
 const EDGE_ZONE_PX = 56;
 /** 送る速さ（画面上の px／秒） */
 const EDGE_SCROLL_SPEED = 300;
+/** ホイールが行単位で届くときの1行の幅（px） */
+const WHEEL_LINE_PX = 40;
 
 type Selection = { readonly kind: 'slot'; readonly slot: Slot } | { readonly kind: 'node'; readonly at: Point };
 
@@ -140,6 +146,8 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const gesture = useRef<Gesture | null>(null);
   /** 道を描いている最中の道（親の再描画を待たずに続けられるよう、ここに持つ） */
   const drawing = useRef<Point[] | null>(null);
+  /** 一筆書きで線をつないでいる最中の、なぞり始めの下書きと、なぞった点の列 */
+  const stroke = useRef<{ base: RaceBuild; path: Point[] } | null>(null);
   /** 横スクロールの状態：左右にまだ続くか、見えている範囲（全体に対する割合） */
   const [more, setMore] = useState({ left: false, right: false, start: 0, size: 1 });
   const updateMore = () => {
@@ -211,6 +219,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const reset = () => {
     gesture.current = null;
     drawing.current = null;
+    stroke.current = null;
     pointer.current = null;
     if (edge.current) cancelAnimationFrame(edge.current.raf);
     edge.current = null;
@@ -225,6 +234,25 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   useEffect(() => setSelected(null), [draftKey, edgesKey]);
   useEffect(() => () => reset(), []);
 
+  // PC：盤面の上でマウスのホイールを回すと、盤面を横に送る（端まで来たら、ページのスクロールに任せる）
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || el.scrollWidth <= el.clientWidth) return;
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (d === 0) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if ((d < 0 && el.scrollLeft <= 0) || (d > 0 && el.scrollLeft >= max - 1)) return;
+      e.preventDefault();
+      stopTour();
+      // 行単位・ページ単位の環境（一部のマウス設定）では px に直す
+      el.scrollLeft += e.deltaMode === 1 ? d * WHEEL_LINE_PX : e.deltaMode === 2 ? d * el.clientWidth : d;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   const toSvg = (e: { clientX: number; clientY: number }) => {
     const ctm = svgRef.current?.getScreenCTM();
     if (!ctm) return null;
@@ -232,12 +260,12 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     return { x: p.x, y: p.y };
   };
 
-  // 道を描いている最中、矢印と指が見えている範囲の端にしばらくとどまったら、盤面をその向きへ送る
+  // 道や線をなぞっている最中、先端と指が見えている範囲の端にしばらくとどまったら、盤面をその向きへ送る
   const edgeSide = (): -1 | 1 | 0 => {
     const el = scrollRef.current;
     const svg = svgRef.current;
     const p = pointer.current;
-    const head = drawing.current?.at(-1);
+    const head = drawing.current?.at(-1) ?? stroke.current?.path.at(-1);
     if (!el || !svg || !p || !head || el.scrollWidth <= el.clientWidth) return 0;
     const box = el.getBoundingClientRect();
     const view = svg.getBoundingClientRect();
@@ -257,6 +285,23 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       onRoute(next);
     }
   };
+  /** 一筆書きの構築を指の位置までのばす（手持ちが尽きたら、そこで止まる） */
+  const extendStroke = (p: { clientX: number; clientY: number }) => {
+    const at = toSvg(p);
+    const st = stroke.current;
+    if (!at || !st || !me) return;
+    const { path, noStock } = followStroke(race, me, st.base, st.path, at);
+    const changed = path.length !== st.path.length || path.some((q, i) => nodeKey(q) !== nodeKey(st.path[i]!));
+    if (changed) {
+      // のばしたら、カチッ
+      if (path.length > st.path.length) feelSnap();
+      st.path = path;
+      props.onStroke?.(st.base, path, noStock);
+    } else if (noStock) props.onStroke?.(st.base, path, true);
+    const head = path.at(-1)!;
+    setDrag({ from: head, at, to: null });
+  };
+  const extend = (p: { clientX: number; clientY: number }) => (stroke.current ? extendStroke(p) : extendTo(p));
   const edgeTick = useRef<(now: number) => void>(() => {});
   edgeTick.current = (now) => {
     const st = edge.current;
@@ -276,7 +321,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
         el.scrollLeft += step;
         st.carry -= step;
         // 指の下を盤面が流れるので、矢印もついていく（線がなくて進めなければ、矢印が端から離れて止まる）
-        if (pointer.current) extendTo(pointer.current);
+        if (pointer.current) extend(pointer.current);
       }
     }
     st.raf = requestAnimationFrame((t) => edgeTick.current(t));
@@ -291,8 +336,8 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     edge.current = null;
   };
 
-  // 盤面は指やマウスで引っぱっても動かさない（横送りは下のスクロールバーと左右のボタン。
-  // 道を描いているときだけ、矢印が端に着いてしばらく押し続けると送る）
+  // 盤面は指やマウスで引っぱっても動かさない（横送りは下のスクロールバーと左右のボタン、PCならホイール。
+  // 道や線をなぞっているときだけ、先端が端に着いてしばらく押し続けると送る）
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (!e.isPrimary) return;
     stopTour();
@@ -326,20 +371,24 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       extendTo(pointer.current);
       return;
     }
+    if (stroke.current) {
+      pointer.current = { clientX: e.clientX, clientY: e.clientY };
+      extendStroke(pointer.current);
+      return;
+    }
     const g = gesture.current;
     if (!g) return;
     const at = toSvg(e);
     if (!at) return;
-    if (!drag && Math.hypot(at.x - g.start.x, at.y - g.start.y) < MOVE_TOL) return;
+    if (Math.hypot(at.x - g.start.x, at.y - g.start.y) < MOVE_TOL) return;
     setSelected(null);
-    if (!g.node) {
-      gesture.current = null;
-      return;
-    }
-    const to = dragTarget(race, g.node, at);
-    // なぞっている線が隣の点に吸い付いたら、カチッ
-    if (to && !(drag?.to && samePoint(drag.to, to))) feelSnap();
-    setDrag({ from: g.node, at, to });
+    gesture.current = null;
+    if (!g.node || !props.onStroke) return;
+    // 点からなぞり始めたら一筆書き：手持ちの線があるかぎり、線のない所に次々つなぐ
+    stroke.current = { base: props.build ?? EMPTY_BUILD, path: [g.node] };
+    pointer.current = { clientX: e.clientX, clientY: e.clientY };
+    startEdge();
+    extendStroke(pointer.current);
   };
 
   const onPointerUp = () => {
@@ -347,12 +396,15 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       reset();
       return;
     }
+    const st = stroke.current;
+    if (st) {
+      reset();
+      props.onStrokeEnd?.(st.base);
+      return;
+    }
     const g = gesture.current;
-    const done = drag?.to ? normalizeSlot(drag.from, drag.to) : null;
-    const tapped = g && !drag;
     reset();
-    if (done) onDraw(done);
-    else if (tapped) {
+    if (g) {
       // 点の近くなら点（トラップ）、そうでなければ線を選ぶ。同じものをもう一度押したら閉じる
       const nearNode =
         g.node && Math.hypot(g.start.x - toPx(g.node.x), g.start.y - toPx(g.node.y)) <= NODE_TAP_R ? g.node : null;

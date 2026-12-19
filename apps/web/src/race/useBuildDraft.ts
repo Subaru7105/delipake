@@ -1,11 +1,13 @@
-import { EMPTY_BUILD, type PlayerId, type Point, type RaceBuild, type RaceState } from '@delipake/core';
+import { EMPTY_BUILD, checkBuild, type PlayerId, type Point, type RaceBuild, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Slot } from '../geometry';
 import {
   cancelAddsBuild,
   drawBuild,
+  RACE_ERROR_TEXT,
   recycleAllBuild,
   recycleBuild,
+  strokeBuild,
   trapBuild,
   type DraftResult,
 } from './draft';
@@ -36,6 +38,7 @@ export function useBuildDraft(
   }, [resetKey]);
 
   const replace = useCallback((next: RaceBuild) => {
+    buildRef.current = next;
     setBuild(next);
     onChangeRef.current?.(next);
   }, []);
@@ -62,6 +65,28 @@ export function useBuildDraft(
   const cancelAdds = useCallback(() => apply((_, b) => cancelAddsBuild(b)), [apply]);
   const trap = useCallback((at: Point) => apply((r, b) => trapBuild(r, me, b, at)), [apply, me]);
 
+  /**
+   * 一筆書きの構築：なぞり始めの下書き（base）に、なぞった点の列を反映する。
+   * なぞっている間は何度も呼ばれる。履歴には、なぞり終えたとき（strokeEnd）に1手として残す。
+   */
+  const stroke = useCallback(
+    (base: RaceBuild, path: readonly Point[], noStock: boolean) => {
+      if (!race || !canBuild) return;
+      const next = strokeBuild(race, base, path);
+      const error = checkBuild(race, me, next);
+      if (error) {
+        setNotice(RACE_ERROR_TEXT[error]);
+        return;
+      }
+      setNotice(noStock ? RACE_ERROR_TEXT.no_stock : null);
+      if (next !== buildRef.current) replace(next);
+    },
+    [race, canBuild, me, replace],
+  );
+  const strokeEnd = useCallback((base: RaceBuild) => {
+    if (buildRef.current !== base) setHistory((h) => ({ past: [...h.past, base], future: [] }));
+  }, []);
+
   const undo =
     canBuild && history.past.length > 0
       ? () => {
@@ -77,5 +102,5 @@ export function useBuildDraft(
         }
       : null;
 
-  return { build, buildRef, notice, setNotice, draw, recycle, recycleAll, cancelAdds, trap, undo, redo };
+  return { build, buildRef, notice, setNotice, draw, stroke, strokeEnd, recycle, recycleAll, cancelAdds, trap, undo, redo };
 }

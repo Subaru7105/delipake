@@ -5,10 +5,13 @@ import {
   cancelAddsBuild,
   drawBuild,
   followPointer,
+  followStroke,
   raceBubbleActions,
   recycleAllBuild,
   recycleBuild,
   stepRoute,
+  stepStroke,
+  strokeBuild,
   trapBubbleActions,
   trapBuild,
   truncateRoute,
@@ -123,5 +126,45 @@ describe('route drawing', () => {
     expect(truncateRoute(route, p(1, 0))).toEqual([p(0, 0), p(1, 0)]);
     expect(truncateRoute(route, p(2, 1))).toEqual(route);
     expect(truncateRoute(route, p(3, 1))).toBeNull();
+  });
+});
+
+describe('one-stroke build', () => {
+  it('adds lines only where there are none, passing over existing lines for free', () => {
+    const s = race();
+    // (0,1) → (0,0) は空き、(0,0) → (1,0) → (2,0) は初期線、(2,0) → (3,0) は空き
+    const path = [p(0, 1), p(0, 0), p(1, 0), p(2, 0), p(3, 0)];
+    const b = strokeBuild(s, EMPTY_BUILD, path);
+    expect(b.adds.map(([a, c]) => `${a.x},${a.y}-${c.x},${c.y}`)).toEqual(['0,0-0,1', '2,0-3,0']);
+  });
+
+  it('stops when the stock runs out, and stepping back takes the last line off', () => {
+    const s = race(); // 手持ち 2本
+    let path: Point[] = [p(0, 1)];
+    for (const to of [p(1, 1), p(2, 1)]) {
+      const next = stepStroke(s, 'A', EMPTY_BUILD, path, to);
+      expect(Array.isArray(next)).toBe(true);
+      path = next as Point[];
+    }
+    // 3本目は線のない所なので進めない。(2,1) → (2,0) は初期線なので通れる
+    expect(stepStroke(s, 'A', EMPTY_BUILD, path, p(3, 1))).toBe('no_stock');
+    expect(stepStroke(s, 'A', EMPTY_BUILD, path, p(2, 0))).toHaveLength(4);
+    const back = stepStroke(s, 'A', EMPTY_BUILD, path, p(1, 1)) as Point[];
+    expect(strokeBuild(s, EMPTY_BUILD, back).adds).toHaveLength(1);
+  });
+
+  it('does not walk onto a line planned for recycling', () => {
+    const s0 = race();
+    const r = setBuild(s0, 'A', { adds: [[p(0, 1), p(1, 1)]], removes: [] });
+    const s = r.ok ? resolveBuilds(r.state) : s0;
+    const base = { adds: [], removes: [[p(0, 1), p(1, 1)]] as [Point, Point][] };
+    expect(stepStroke({ ...s, phase: 'build' }, 'A', base, [p(0, 1)], p(1, 1))).toBeNull();
+  });
+
+  it('follows a fast finger one cell at a time and reports running out of stock', () => {
+    const s = race();
+    const { path, noStock } = followStroke(s, 'A', EMPTY_BUILD, [p(0, 1)], { x: toPx(3), y: toPx(1) });
+    expect(path).toEqual([p(0, 1), p(1, 1), p(2, 1)]);
+    expect(noStock).toBe(true);
   });
 });

@@ -5,9 +5,11 @@ import {
   edgeKey,
   findRaceEdge,
   hasOwnLayer,
+  inBounds,
   isAdjacent,
   ownEdges,
   samePoint,
+  stockAfter,
   trapOf,
   type EdgePair,
   type PlayerId,
@@ -150,6 +152,81 @@ export function bubbleSide(state: RaceState, slot: Slot): BubbleSide {
   const horizontal = slot.a.y === slot.b.y;
   if (horizontal) return slot.a.y === 0 ? 'down' : 'up';
   return slot.a.x === state.config.width - 1 ? 'left' : 'right';
+}
+
+// ---------- 一筆書きの構築 ----------
+
+/**
+ * 一筆書きでなぞった点の列を、なぞり始めの下書き（base）に反映する。
+ * 線のない所にだけ線をつなぐ。すでにある線（誰のものでも）と下書き済みの線は、そのまま通る（重ね塗りはしない）。
+ */
+export function strokeBuild(state: RaceState, base: RaceBuild, path: readonly Point[]): RaceBuild {
+  const taken = new Set([...state.edges.map((e) => edgeKey(e.a, e.b)), ...base.adds.map(([a, b]) => edgeKey(a, b))]);
+  const adds = [...base.adds];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    const key = edgeKey(a, b);
+    if (taken.has(key)) continue;
+    taken.add(key);
+    adds.push(pairOf(normalizeSlotOf(a, b)));
+  }
+  return adds.length === base.adds.length ? base : { ...base, adds };
+}
+
+const normalizeSlotOf = (p: Point, q: Point): Slot => (p.x < q.x || p.y < q.y ? { a: p, b: q } : { a: q, b: p });
+
+/**
+ * 一筆書きの構築を1歩のばす・戻す。
+ * - 1つ前の点へ戻ると、最後の1歩を消す（その1歩でつないだ線も取りやめる）
+ * - 隣の点なら1歩のばす。回収する予定の線へは進まない
+ * - 線のない所へ進むのに手持ちの線が足りなければ 'no_stock'
+ * どれでもなければ null
+ */
+export function stepStroke(
+  state: RaceState,
+  player: PlayerId,
+  base: RaceBuild,
+  path: readonly Point[],
+  to: Point,
+): Point[] | 'no_stock' | null {
+  const last = path.at(-1);
+  if (!last || samePoint(last, to)) return null;
+  const prev = path.at(-2);
+  if (prev && samePoint(prev, to)) return path.slice(0, -1);
+  if (!isAdjacent(last, to) || !inBounds(state.config, to)) return null;
+  const key = edgeKey(last, to);
+  if (base.removes.some(([a, b]) => edgeKey(a, b) === key)) return null;
+  const next = [...path, to];
+  return stockAfter(state, player, strokeBuild(state, base, next)) < 0 ? 'no_stock' : next;
+}
+
+/**
+ * 指の位置（SVG 座標）まで一筆書きの構築をのばす。指が速く動いても1マスずつたどる。
+ * 手持ちが尽きて進めなかったら noStock が true。
+ */
+export function followStroke(
+  state: RaceState,
+  player: PlayerId,
+  base: RaceBuild,
+  path: readonly Point[],
+  at: { x: number; y: number },
+): { path: Point[]; noStock: boolean } {
+  let cur: Point[] = [...path];
+  for (let guard = 0; guard < 64; guard++) {
+    const last = cur.at(-1)!;
+    const dx = at.x - toPx(last.x);
+    const dy = at.y - toPx(last.y);
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < CELL * 0.5) break;
+    const to = Math.abs(dx) >= Math.abs(dy)
+      ? { x: last.x + Math.sign(dx), y: last.y }
+      : { x: last.x, y: last.y + Math.sign(dy) };
+    const next = stepStroke(state, player, base, cur, to);
+    if (next === 'no_stock') return { path: cur, noStock: true };
+    if (!next) break;
+    cur = next;
+  }
+  return { path: cur, noStock: false };
 }
 
 // ---------- 一筆書きの道 ----------

@@ -116,6 +116,8 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     finishedMe,
     waiting: done && (phase === 'build' || phase === 'route'),
     draw: draft.draw,
+    stroke: draft.stroke,
+    strokeEnd: draft.strokeEnd,
     recycle: draft.recycle,
     recycleAll: draft.recycleAll,
     cancelAdds: draft.cancelAdds,

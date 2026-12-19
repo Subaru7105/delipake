@@ -254,6 +254,8 @@ export function useRaceGame() {
         finishedMe,
         waiting: false,
         draw: draft.draw,
+        stroke: draft.stroke,
+        strokeEnd: draft.strokeEnd,
         recycle: draft.recycle,
         recycleAll: draft.recycleAll,
         cancelAdds: draft.cancelAdds,

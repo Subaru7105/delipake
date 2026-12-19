@@ -170,7 +170,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: '線をつなぐ',
-    text: `ルート構築では、点から隣の点へなぞると線をつなげます（点と点の間をタップして「＋ つなぐ」でも可）。線は1人${RACE_DEFAULTS.stock}本まで（手持ちの線）で、使っても増えません。まちがえたら上の「↶ 戻す」で取り消せます。盤面を横に動かすときは、下のスクロールバーか ‹ › を使います。`,
+    text: `ルート構築では、点からなぞると、手持ちの線があるかぎり一筆書きで線をつなげます（すでにある線の上は、線を使わずに通れます。点と点の間をタップして「＋ つなぐ」でも可）。なぞったまま1つ前の点へ戻ると、その1本を取りやめます。線は1人${RACE_DEFAULTS.stock}本まで（手持ちの線）で、使っても増えません。まちがえたら上の「↶ 戻す」で、ひとなぞり分を取り消せます。盤面を横に動かすときは、下のスクロールバーか ‹ ›、PCならマウスのホイールを使います。`,
     scenes: () => {
       const r = course([[P(0, 1), P(1, 1)]], 1);
       const pk = [at('P1', P(0, 1))];
@@ -183,18 +183,26 @@ const DEMOS: readonly Demo[] = [
           drag: { from, at: dragAt(1, 0.55), to: null },
         },
         {
-          ms: 600, race: r, packets: pk, mode: 'build', finger: { x: 1, y: 0, down: true },
-          drag: { from, at: dragAt(1, 0), to: P(1, 0) },
+          ms: 450, race: r, packets: pk, mode: 'build', finger: { x: 1, y: 0, down: true },
+          build: build([[P(1, 0), P(1, 1)]]), drag: { from: P(1, 0), at: dragAt(1, 0), to: null },
         },
         {
-          ms: 1800, race: r, packets: pk, mode: 'build', build: build([[P(1, 0), P(1, 1)]]),
-          finger: { x: 1.5, y: 0.6, down: false }, note: '手持ちの線を1本使う',
+          ms: 400, race: r, packets: pk, mode: 'build', finger: { x: 1.55, y: 0, down: true },
+          build: build([[P(1, 0), P(1, 1)]]), drag: { from: P(1, 0), at: dragAt(1.55, 0), to: null },
+        },
+        {
+          ms: 500, race: r, packets: pk, mode: 'build', finger: { x: 2, y: 0, down: true },
+          build: build([[P(1, 0), P(1, 1)], [P(1, 0), P(2, 0)]]), drag: { from: P(2, 0), at: dragAt(2, 0), to: null },
+        },
+        {
+          ms: 1800, race: r, packets: pk, mode: 'build', build: build([[P(1, 0), P(1, 1)], [P(1, 0), P(2, 0)]]),
+          finger: { x: 2.4, y: 0.6, down: false }, note: '一筆書きで2本（手持ちの線を2本使う）',
         },
       ];
     },
     practice: {
       mode: 'build',
-      task: '点から隣の点へなぞって、地点 1 まで線をつないでみよう',
+      task: '点からなぞって、一筆書きで地点 1 まで線をつないでみよう',
       success: 'できました！ 地点 1 までつながりました',
       race: () => course([[P(0, 1), P(1, 1)]], 1),
       done: (race, b) => reachable(race, b, P(0, 1), P(2, 0)),
@@ -492,6 +500,8 @@ function PracticeBoard({ practice }: { practice: Practice }) {
         build={practice.mode === 'build' ? draft.build : null}
         route={practice.mode === 'route' ? route : null}
         onDraw={draft.draw}
+        onStroke={draft.stroke}
+        onStrokeEnd={draft.strokeEnd}
         onRecycle={draft.recycle}
         onRecycleAll={draft.recycleAll}
         onCancelAdds={draft.cancelAdds}

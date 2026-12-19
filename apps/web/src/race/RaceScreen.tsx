@@ -114,6 +114,8 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             danger={danger}
             infected={executing ? ctl.infected : []}
             onDraw={ctl.draw}
+            onStroke={ctl.stroke}
+            onStrokeEnd={ctl.strokeEnd}
             onRecycle={ctl.recycle}
             onRecycleAll={ctl.recycleAll}
             onCancelAdds={ctl.cancelAdds}

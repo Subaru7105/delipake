@@ -45,6 +45,10 @@ export interface RaceController {
   /** 今のフェーズを終えて、ほかの人を待っている（オンライン対戦） */
   readonly waiting: boolean;
   draw(slot: Slot): void;
+  /** 一筆書きの構築：なぞり始めの下書きに、なぞった点の列を反映する */
+  stroke(base: RaceBuild, path: readonly Point[], noStock: boolean): void;
+  /** 一筆書きの構築を終える（1手として元に戻せるようにする） */
+  strokeEnd(base: RaceBuild): void;
   recycle(slot: Slot): void;
   recycleAll(): void;
   /** この構築でつなぐ予定の線をすべて取りやめる */

@@ -1,5 +1,6 @@
 import {
   checkBuild,
+  isCheckpointPoint,
   checkpointsOf,
   edgeKey,
   findRaceEdge,
@@ -35,6 +36,7 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   not_own: '回収できるのは自分の線だけです',
   already_own: '自分の線にはもう塗ってあります',
   no_trap: '片づける検問がありません',
+  trap_on_checkpoint: '中継局とゴールには検問を置けません',
   no_stock: '手持ちの線がありません。後ろの自分の線を回収すると使えます',
   bad_route: '線のある所だけを通れます',
 };
@@ -109,6 +111,8 @@ export interface RaceBubbleAction {
   readonly label: string;
   readonly tone: 'cut' | 'add' | 'undo';
   readonly kind: 'draw' | 'recycle' | 'recycleAll' | 'cancelAdds' | 'trap';
+  /** 押せない（理由を見せるだけ） */
+  readonly disabled?: true;
 }
 
 /** 構築中に選んだ場所（線か、線のない格子）の吹き出しのボタン */
@@ -137,6 +141,7 @@ export function raceBubbleActions(state: RaceState, player: PlayerId, build: Rac
 export function trapBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): RaceBubbleAction[] {
   const current = draftTrap(state, player, build);
   if (current && samePoint(current, at)) return [{ label: '🛡 検問を片づける', tone: 'undo', kind: 'trap' }];
+  if (isCheckpointPoint(state, at)) return [{ label: '中継局・ゴールには置けません', tone: 'undo', kind: 'trap', disabled: true }];
   return [{ label: current ? '🛡 検問をここへ移す' : '🛡 検問を置く', tone: 'cut', kind: 'trap' }];
 }
 

@@ -14,6 +14,7 @@ import {
   type RaceState,
   type RaceTrap,
   type RaceVirus,
+  VIRUS_LAYER,
 } from '@delipake/core';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
@@ -107,11 +108,16 @@ const ROUTE_SHIFT = [-7, -2, 3, 8];
 const SECTION_NAMES = ['1st', '2nd', '3rd', '4th', '5th'];
 /** 点をタップしたとみなす、点の中心からの距離（これより外なら線を選ぶ） */
 const NODE_TAP_R = 26;
+/** ウイルスが張った線の色と、とぎれとぎれの模様 */
+const VIRUS_LINE_COLOR = '#ff3b6b';
+const VIRUS_LINE_DASH = '18 6 4 6';
+/** 安全地帯（中継局・宛先）の枠の半分の大きさ。隣の点の枠とは重ならない */
+const SAFE_R = 43;
 /**
  * ルートを描きながら矢印が見えている範囲の端に着き、指がさらに先へ行こうとしているとき：
  * この時間とどまってから盤面を送り始める（反応が早すぎると誤操作になるので、わざと遅らせる）
  */
-const EDGE_DWELL_MS = 600;
+const EDGE_DWELL_MS = 500;
 /** 端とみなす幅（見えている盤面の左右の端から、画面上の px） */
 const EDGE_ZONE_PX = 56;
 /** 送る速さ（画面上の px／秒） */
@@ -511,12 +517,27 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               ))}
             </g>
 
+            {/* 安全地帯：中継局・宛先（誰のものでも）の点だけを区切る枠。ウイルスは入れず、検問も置けない */}
+            <g pointerEvents="none" aria-hidden="true">
+              {[...new Map(race.players.flatMap((id) => checkpointsOf(race, id)).map((c) => [nodeKey(c), c])).values()].map((c) => (
+                <g key={nodeKey(c)} className="safe-zone" transform={`translate(${toPx(c.x)} ${toPx(c.y)})`}>
+                  <rect className="safe-zone-tile" x={-SAFE_R} y={-SAFE_R} width={SAFE_R * 2} height={SAFE_R * 2} rx={14} />
+                  <rect className="safe-zone-inner" x={-SAFE_R + 6} y={-SAFE_R + 6} width={(SAFE_R - 6) * 2} height={(SAFE_R - 6) * 2} rx={9} />
+                  <g transform={`translate(${-SAFE_R + 2} ${-SAFE_R + 2})`}>
+                    <path className="safe-zone-shield" d="M0 -9 L8 -6 L8 0 C8 5 4 8 0 10 C-4 8 -8 5 -8 0 L-8 -6 Z" />
+                    <path className="safe-zone-check" d="M-3.5 0.5 L-1 3 L4 -2.5" />
+                  </g>
+                </g>
+              ))}
+            </g>
+
             {/* 線 */}
             <g strokeLinecap="round">
               {race.edges.map((e) => {
                 const key = edgeKey(e.a, e.b);
                 const owner = raceOwner(e);
-                const color = owner ? playerStyle(owner).color : INITIAL_EDGE_COLOR;
+                const viral = owner === VIRUS_LAYER;
+                const color = viral ? VIRUS_LINE_COLOR : owner ? playerStyle(owner).color : INITIAL_EDGE_COLOR;
                 const layers = e.layers.length;
                 const removing = removeKeys.has(key) && layers === 1;
                 const xy = { x1: toPx(e.a.x), y1: toPx(e.a.y), x2: toPx(e.b.x), y2: toPx(e.b.y) };
@@ -531,12 +552,13 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     )}
                     <line
                       {...xy}
-                      className={removing ? 'edge-removing' : undefined}
+                      className={removing ? 'edge-removing' : viral ? 'edge-virus' : undefined}
                       stroke={color}
-                      strokeWidth={owner ? 9 : 7}
+                      strokeWidth={viral ? 7 : owner ? 9 : 7}
+                      strokeLinecap={viral ? 'butt' : undefined}
                       opacity={removing ? 0.25 : dim ? 0.5 : 1}
-                      strokeDasharray={removing ? '10 8' : undefined}
-                      filter={owner && !removing ? 'url(#glow)' : undefined}
+                      strokeDasharray={removing ? '10 8' : viral ? VIRUS_LINE_DASH : undefined}
+                      filter={owner && !viral && !removing ? 'url(#glow)' : undefined}
                     />
                   </g>
                 );
@@ -567,7 +589,10 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
             {/* 線の持ち主の記号と重なりの数 */}
             <g>
               {race.edges
-                .filter((e) => (raceOwner(e) !== null || e.layers.length > 1) && !removeKeys.has(edgeKey(e.a, e.b)))
+                .filter(
+                  (e) =>
+                    (raceOwner(e) !== null || e.layers.length > 1) && raceOwner(e) !== VIRUS_LAYER && !removeKeys.has(edgeKey(e.a, e.b)),
+                )
                 .map((e) => {
                   const cx = (toPx(e.a.x) + toPx(e.b.x)) / 2;
                   const cy = (toPx(e.a.y) + toPx(e.b.y)) / 2;
@@ -756,9 +781,10 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                   key={a.label}
                   type="button"
                   className={a.tone}
+                  disabled={a.disabled}
                   tabIndex={interactive ? undefined : -1}
                   onClick={() => {
-                    if (!interactive) return;
+                    if (!interactive || a.disabled) return;
                     setSelected(null);
                     if (shownSelected.kind === 'node') onTrap(shownSelected.at);
                     else if (a.kind === 'draw') onDraw(shownSelected.slot);

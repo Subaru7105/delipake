@@ -66,7 +66,9 @@ export interface RaceTrap {
 
 /**
  * ウイルス（マルウェア）。眠っている点に回線がつながると目覚め、実行中に回線の上をランダムに動く。
+ * 目覚めているあいだは、構築の締め切りごとに、いる点から回線を1本勝手につなぐ（ウイルスの線）。
  * 荷物にぶつかると、その荷物は最後に通った中継局（なければスタート）へ戻される（再送）。
+ * 中継局・宛先は安全地帯で、ウイルスは入らず、線もつながない。
  */
 export type RaceVirusState = 'dormant' | 'active' | 'resting';
 
@@ -81,7 +83,16 @@ export interface RaceVirus {
 }
 
 /** ウイルスが1回の実行で動く歩数の上限 */
-export const VIRUS_STEPS = 6;
+export const VIRUS_STEPS = 2;
+
+/**
+ * ウイルスがつないだ線の持ち主（layers に入る）。誰でも通れるが、誰も回収できない（初期線と同じく残る）。
+ * ウイルスを目覚めさせたり起こし続けたりはしない（目覚め・眠りはプレイヤーの線と初期線だけで決まる）。
+ */
+export const VIRUS_LAYER: PlayerId = '#virus';
+
+/** ウイルスがつないだだけの線か（誰も重ね塗りしていない） */
+export const isVirusLine = (e: Pick<RaceEdge, 'layers'>): boolean => e.layers.every((l) => l === VIRUS_LAYER);
 
 export interface RaceVirusMove {
   readonly id: number;
@@ -144,6 +155,8 @@ export type RaceError =
   | 'already_own'
   /** 回収するトラップがない */
   | 'no_trap'
+  /** 経由地点（中継局・ゴール）にはトラップを置けない */
+  | 'trap_on_checkpoint'
   /** ストックが足りない */
   | 'no_stock'
   /** 道が現在地から始まっていない・線のない所を通る・長すぎる */
@@ -278,7 +291,8 @@ export const RACE_COURSES: Readonly<Record<RaceCourseId, RaceCourse>> = {
       // 第3区間（x 16〜24）
       ...v(21, 1, 2), ...h(3, 19, 21),
     ],
-    viruses: [{ x: 18, y: 3 }],
+    // 第1区間はなし、第2区間に1体、第3区間に2体（ボット4人の試算で、道筋にかかりやすい点を選んだ）
+    viruses: [{ x: 12, y: 1 }, { x: 18, y: 3 }, { x: 22, y: 1 }],
   },
   // 6行：中央の2行は誰の地点もない抜け道。各区間 左右8 + 上下3（合計 33、ふつうと同じ）
   wide: {
@@ -293,8 +307,8 @@ export const RACE_COURSES: Readonly<Record<RaceCourseId, RaceCourse>> = {
       ...v(10, 2, 3), ...h(0, 11, 13), ...h(5, 11, 13), ...h(1, 13, 14), ...h(4, 13, 14),
       ...v(21, 1, 2), ...v(21, 3, 4), ...h(3, 19, 21), ...h(2, 19, 21),
     ],
-    // まん中の抜け道（y = 2, 3）に、スタート寄りとゴール寄りに1体ずつ
-    viruses: [{ x: 3, y: 2 }, { x: 22, y: 3 }],
+    // 第1区間はなし、第2区間に1体、第3区間に2体（まん中の抜け道 y = 2, 3 の近く）
+    viruses: [{ x: 14, y: 2 }, { x: 18, y: 2 }, { x: 22, y: 3 }],
   },
 };
 
@@ -445,9 +459,15 @@ export function checkBuild(state: RaceState, player: PlayerId, build: RaceBuild)
   }
   if (build.trap === null && !trapOf(state, player)) return 'no_trap';
   if (build.trap && !inBounds(state.config, build.trap)) return 'out_of_bounds';
+  if (build.trap && isCheckpointPoint(state, build.trap)) return 'trap_on_checkpoint';
   // 途中でストックが0未満にならない順（回収してから使う）で数えれば、合計だけ見ればよい
   if (stockAfter(state, player, build) < 0) return 'no_stock';
   return null;
+}
+
+/** 誰かの経由地点（中継局・ゴール）の点か */
+export function isCheckpointPoint(state: Pick<RaceState, 'checkpoints'>, p: Point): boolean {
+  return Object.values(state.checkpoints).some((cps) => cps.some((q) => samePoint(q, p)));
 }
 
 /** 構築の下書きを丸ごと置き換える */
@@ -491,11 +511,30 @@ export function resolveBuilds(state: RaceState): RaceState {
     traps = traps.filter((t) => t.owner !== player);
     if (build.trap) traps = [...traps, { owner: player, at: build.trap, revealed: false }];
   }
+  // 目覚め・眠りは、プレイヤーの線と初期線だけで決まる（ウイルスの線では起きない）
   const viruses = state.viruses.map((v): RaceVirus => {
     if (v.state === 'resting' && state.turn <= v.restUntil) return v;
-    return { ...v, state: edges.some((e) => samePoint(e.a, v.at) || samePoint(e.b, v.at)) ? 'active' : 'dormant' };
+    const touched = edges.some((e) => !isVirusLine(e) && (samePoint(e.a, v.at) || samePoint(e.b, v.at)));
+    return { ...v, state: touched ? 'active' : 'dormant' };
   });
-  return { ...state, edges, traps, viruses, builds: {}, routes: {}, phase: 'route' };
+  // 目覚めているウイルスは、いる点から線のない隣へ1本つなぐ（中継局・宛先へはつながない）
+  const blocked = virusBlocked(state);
+  const linked = new Set(edges.map((e) => edgeKey(e.a, e.b)));
+  let seed = state.seed;
+  for (const v of viruses) {
+    if (v.state !== 'active') continue;
+    const options = DIRS4.map((d) => ({ x: v.at.x + d.x, y: v.at.y + d.y })).filter(
+      (q) => inBounds(state.config, q) && !blocked.has(nodeKey(q)) && !linked.has(edgeKey(v.at, q)),
+    );
+    if (options.length === 0) continue;
+    const [rand, next] = nextRandom(seed);
+    seed = next;
+    const q = options[Math.floor(rand * options.length)]!;
+    const line = { a: v.at, b: q, layers: [VIRUS_LAYER] };
+    linked.add(edgeKey(v.at, q));
+    edges.push(line);
+  }
+  return { ...state, edges, traps, viruses, seed, builds: {}, routes: {}, phase: 'route' };
 }
 
 // ---------- ルート決定フェーズ ----------
@@ -671,6 +710,13 @@ function nextRandom(seed: number): [number, number] {
 }
 
 /** ウイルスが入れない点（誰かの中継局・宛先） */
+const DIRS4: readonly Point[] = [
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+  { x: 0, y: -1 },
+];
+
 function virusBlocked(state: Pick<RaceState, 'checkpoints'>): Set<string> {
   return new Set(Object.values(state.checkpoints).flatMap((cps) => cps.map(nodeKey)));
 }
@@ -689,7 +735,7 @@ function linkedPoints(edges: readonly RaceEdge[], p: Point): Point[] {
  * 目覚めているウイルスから、回線で steps 歩以内に行ける点と、その歩数（危ない範囲の目安）。
  * ウイルスのいる点は 0。中継局・宛先には入らない。
  */
-export function virusReach(state: Pick<RaceState, 'edges' | 'viruses' | 'checkpoints'>, steps = 3): Map<string, number> {
+export function virusReach(state: Pick<RaceState, 'edges' | 'viruses' | 'checkpoints'>, steps = VIRUS_STEPS): Map<string, number> {
   const blocked = virusBlocked(state);
   const dist = new Map<string, number>();
   for (const v of state.viruses) {

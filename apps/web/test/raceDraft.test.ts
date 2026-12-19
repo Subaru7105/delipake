@@ -89,6 +89,9 @@ describe('build draft', () => {
     const b = placed.ok ? placed.next : EMPTY_BUILD;
     expect(trapBubbleActions(s, 'A', b, p(2, 1))[0]!.label).toContain('移す');
     expect(trapBubbleActions(s, 'A', b, p(1, 1))[0]!.label).toContain('片づける');
+    // 中継局・ゴール（相手のものも）には置けない
+    expect(trapBubbleActions(s, 'A', b, p(3, 1))[0]).toMatchObject({ disabled: true });
+    expect(trapBuild(s, 'A', b, p(3, 0))).toEqual({ ok: false, notice: '中継局とゴールには検問を置けません' });
     // 下書きのトラップをもう一度押すと、取りやめ（盤面には何もないので下書きから外れる）
     const undone = trapBuild(s, 'A', b, p(1, 1));
     expect(undone.ok && 'trap' in undone.next).toBe(false);

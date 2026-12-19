@@ -13,6 +13,7 @@ import {
   executeRace,
   findRaceEdge,
   isFinished,
+  isVirusLine,
   knownTraps,
   packetOf,
   raceStock,
@@ -22,6 +23,7 @@ import {
   stockAfter,
   trapOf,
   virusReach,
+  VIRUS_LAYER,
   type EdgePair,
   type Point,
   type RaceBuild,
@@ -129,6 +131,9 @@ describe('traps', () => {
   it('places, moves and recycles one trap per player', () => {
     let s = small();
     expect(checkBuild(s, 'A', { adds: [], removes: [], trap: null })).toBe('no_trap');
+    // 中継局・ゴール（誰のものでも）には置けない
+    expect(checkBuild(s, 'A', { adds: [], removes: [], trap: p(2, 1) })).toBe('trap_on_checkpoint');
+    expect(checkBuild(s, 'B', { adds: [], removes: [], trap: p(4, 1) })).toBe('trap_on_checkpoint');
     s = resolveBuilds(setBuildOk(s, 'A', { adds: [], removes: [], trap: p(1, 0) }));
     expect(trapOf(s, 'A')).toEqual({ owner: 'A', at: p(1, 0), revealed: false });
     s = resolveBuilds(setBuildOk({ ...s, phase: 'build' }, 'A', { adds: [], removes: [], trap: p(3, 0) }));
@@ -304,7 +309,7 @@ describe('viruses', () => {
     expect(asleep.viruses[0]!.state).toBe('dormant');
   });
 
-  it('hits a packet it crosses on a line, sends it back to the start, then rests a turn', () => {
+  it('moves at most two steps, hits a packet that walks into it, sends it back to the start, then rests a turn', () => {
     let s = createRace({
       config: { width: 7, height: 1 },
       players: [{ id: 'A', start: p(0, 0), checkpoints: [p(6, 0)] }],
@@ -315,13 +320,15 @@ describe('viruses', () => {
     expect(s.viruses[0]!.state).toBe('active');
     s = route(s, 'A', [p(0, 0), p(1, 0), p(2, 0), p(3, 0), p(4, 0)]);
     const { state, frames } = executeRace(closeRoutes(s));
-    // 1歩目：A(1,0) V(4,0)／2歩目：A(2,0) V(3,0)／3歩目：A(2→3) と V(3→2) がすれ違う
-    expect(frames[2]!.viruses).toEqual([{ id: 0, from: p(3, 0), to: p(2, 0), hits: ['A'] }]);
+    // ウイルスは右が宛先（入れない）なので左へ。1歩目：A(1,0) V(4,0)／2歩目：A(2,0) V(3,0)（2歩で止まる）
+    // 3歩目：止まっているウイルスの点に A が入る
+    expect(frames[1]!.viruses).toEqual([{ id: 0, from: p(4, 0), to: p(3, 0), hits: [] }]);
+    expect(frames[2]!.viruses).toEqual([{ id: 0, from: p(3, 0), to: p(3, 0), hits: ['A'] }]);
     expect(frames.at(-1)!.moves).toEqual([
       { player: 'A', from: p(3, 0), to: p(0, 0), checkpoint: null, finished: false, trapped: null, resend: true },
     ]);
     expect(packetOf(state, 'A')!.position).toEqual(p(0, 0));
-    expect(state.viruses[0]).toMatchObject({ state: 'resting', restUntil: 2, at: p(2, 0) });
+    expect(state.viruses[0]).toMatchObject({ state: 'resting', restUntil: 2, at: p(3, 0) });
     // 次のターンは休み、その次の締め切りで目覚め直す
     const t2 = resolveBuilds(state);
     expect(t2.viruses[0]!.state).toBe('resting');
@@ -371,6 +378,32 @@ describe('viruses', () => {
     expect(state.traps).toEqual([{ owner: 'B', at: p(3, 0), revealed: true }]);
   });
 
+  it('awake viruses add one line a turn, never into checkpoints, and their lines neither keep them awake nor can be recycled', () => {
+    let s = createRace({
+      config: { width: 5, height: 3 },
+      players: [{ id: 'A', start: p(0, 1), checkpoints: [p(2, 0), p(4, 1)] }],
+      initialEdges: [],
+      viruses: [p(2, 1)],
+    });
+    // A の線で目覚めさせる：左は A の線、上は中継局なので、右か下へ1本つなぐ
+    s = { ...s, edges: [{ a: p(1, 1), b: p(2, 1), layers: ['A'] }] };
+    const t = resolveBuilds(s);
+    expect(t.viruses[0]!.state).toBe('active');
+    const added = t.edges.filter(isVirusLine);
+    expect(added).toHaveLength(1);
+    expect(added[0]!.a).toEqual(p(2, 1));
+    expect([p(3, 1), p(2, 2)]).toContainEqual(added[0]!.b);
+    expect(added[0]!.layers).toEqual([VIRUS_LAYER]);
+    expect(t.seed).not.toBe(s.seed);
+    // 誰も回収できない
+    const back = { ...t, phase: 'build' as const };
+    expect(checkBuild(back, 'A', { adds: [], removes: [[added[0]!.a, added[0]!.b]] })).toBe('not_own');
+    // A が自分の線を回収すると、ウイルスの線が残っていても眠る（眠ったら線は増えない）
+    const slept = resolveBuilds(setBuildOk(back, 'A', { adds: [], removes: [[p(1, 1), p(2, 1)]] }));
+    expect(slept.viruses[0]!.state).toBe('dormant');
+    expect(slept.edges.filter(isVirusLine)).toHaveLength(1);
+  });
+
   it('shows the danger area within a few steps of awake viruses', () => {
     const s = createRace({
       config: { width: 6, height: 1 },
@@ -405,7 +438,8 @@ describe('viruses', () => {
       config: { width: 6, height: 2 },
       players: [
         { id: 'A', start: p(0, 0), checkpoints: [p(5, 0)] },
-        { id: 'B', start: p(0, 1), checkpoints: [p(5, 1)] },
+        // ウイルスの左右は B の中継局（安全地帯）なので、ウイルスは上へしか動けず、線もつながない
+        { id: 'B', start: p(0, 1), checkpoints: [p(2, 1), p(4, 1)] },
       ],
       initialEdges: row(0, 0, 5),
       viruses: [p(3, 1)],

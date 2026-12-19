@@ -5,11 +5,13 @@ import {
   findRaceEdge,
   hasOwnLayer,
   isFinished,
+  isVirusLine,
   knownTraps,
   packetOf,
   raceStock,
   trapOf,
   virusReach,
+  VIRUS_LAYER,
   VIRUS_STEPS,
   type RaceBuild,
   type RaceEdge,
@@ -216,7 +218,8 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   for (const [a, b] of pathPairs) {
     if (stock <= 0 || guards >= 2) break;
     const e = findRaceEdge(state.edges, a, b);
-    const removable = !!e && e.layers.every((l) => l !== null && l !== player);
+    // 初期線とウイルスの線は誰も回収できないので、守らなくてよい
+    const removable = !!e && e.layers.every((l) => l !== null && l !== player && l !== VIRUS_LAYER);
     if (!e || !removable || used.has(edgeKey(a, b))) {
       if (taken.has(edgeKey(a, b))) break;
       continue;
@@ -253,7 +256,8 @@ function virusCutEdges(state: RaceState, player: PlayerId, path: readonly Point[
   for (const v of state.viruses) {
     const threat = v.state === 'active' || (v.state === 'resting' && v.restUntil < state.turn);
     if (!threat) continue;
-    const touching = state.edges.filter((e) => samePoint(e.a, v.at) || samePoint(e.b, v.at));
+    // ウイルスの線は眠りに関係しないので、プレイヤーの線と初期線だけを見る
+    const touching = state.edges.filter((e) => !isVirusLine(e) && (samePoint(e.a, v.at) || samePoint(e.b, v.at)));
     if (touching.length === 0) continue;
     if (!touching.every((e) => e.layers.length === 1 && e.layers[0] === player && !onPath.has(edgeKey(e.a, e.b)))) continue;
     // 回線で3歩以内に、自分の道の点があるか
@@ -297,12 +301,12 @@ function virusTrapTarget(
   if (state.viruses.length === 0) return null;
   // この構築のあとの線（ほかの人の構築はわからないので、今の線に自分の分だけ足し引きする）
   const gone = new Set(removes.map(([a, b]) => edgeKey(a, b)));
-  const pairs: EdgePair[] = [
-    ...state.edges
-      .filter((e) => !(gone.has(edgeKey(e.a, e.b)) && e.layers.length === 1 && e.layers[0] === player))
-      .map((e) => [e.a, e.b] as const),
-    ...adds,
-  ];
+  const kept = state.edges.filter((e) => !(gone.has(edgeKey(e.a, e.b)) && e.layers.length === 1 && e.layers[0] === player));
+  const pairs: EdgePair[] = [...kept.map((e) => [e.a, e.b] as const), ...adds];
+  // ウイルスを起こすのは、プレイヤーの線と初期線だけ
+  const waking = new Set(
+    [...kept.filter((e) => !isVirusLine(e)).map((e) => [e.a, e.b] as const), ...adds].flatMap(([a, b]) => [nodeKey(a), nodeKey(b)]),
+  );
   const links = new Map<string, Point[]>();
   const link = (a: Point, b: Point) => {
     const k = nodeKey(a);
@@ -319,7 +323,7 @@ function virusTrapTarget(
 
   const catchAt = new Map<string, number>();
   for (const v of state.viruses) {
-    const touched = (links.get(nodeKey(v.at)) ?? []).length > 0;
+    const touched = waking.has(nodeKey(v.at));
     const moving =
       touched &&
       (v.state === 'active' || (v.state === 'resting' && v.restUntil < state.turn) || v.state === 'dormant');

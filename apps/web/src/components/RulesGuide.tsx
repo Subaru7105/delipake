@@ -4,6 +4,7 @@ import {
   edgesWithBuild,
   RACE_DEFAULTS,
   virusReach,
+  VIRUS_LAYER,
   samePoint,
   stockAfter,
   type EdgePair,
@@ -231,7 +232,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: '検問（ファイアウォール）',
-    text: 'ライバル便の通り道に、自社の検問をこっそり置けます。ルート構築中に点をタップして「🛡 検問を置く」（1人1つまで、線は使いません）。自分にしか見えず、ほかの人の荷物は検査でそのターンは足止め。自社の荷物は顔パスです。ウイルスも検問で足止めできます。引っかかると全員にバレて、その場に残ります。置いた点をもう一度タップで片づけ、別の点で移せます。',
+    text: 'ライバル便の通り道に、自社の検問をこっそり置けます。ルート構築中に点をタップして「🛡 検問を置く」（1人1つまで、線は使いません。中継局とゴールには置けません）。自分にしか見えず、ほかの人の荷物は検査でそのターンは足止め。自社の荷物は顔パスです。ウイルスも検問で足止めできます。引っかかると全員にバレて、その場に残ります。置いた点をもう一度タップで片づけ、別の点で移せます。',
     scenes: () => {
       const r = course([[P(0, 2), P(1, 2), 'P2'], [P(1, 2), P(2, 2), 'P2'], [P(0, 1), P(1, 1)]]);
       const trapAt = P(1, 2);
@@ -325,11 +326,11 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: 'ウイルス',
-    text: 'コースのところどころにウイルスが眠っています。誰かがその点に回線をつなぐと目覚め、実行中に回線の上をうろつきます（中継局と宛先には入らず、検問を踏むとそのターンは止まります）。荷物がぶつかると（すれ違いも）データ破損で、最後に通った中継局から再送。回線を全部外すと、また眠ります。',
+    text: 'コースのところどころにウイルスが眠っています。誰かがその点に回線をつなぐと目覚め、毎ターン勝手に回線を1本張り（赤いとぎれ線。誰も回収できません）、実行中は回線の上を2歩までうろつきます。中継局と宛先は安全地帯（緑の枠と盾のマーク）で、ウイルスは入れず、回線も張れません。検問を踏むと、そのターンは止まります。荷物がぶつかると（すれ違いも）データ破損で、最後に通った中継局から再送。みんなの回線を全部外すと、また眠ります（ウイルスの回線は残ります）。',
     scenes: () => {
       const VP = P(3, 1);
       const before = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1']], 1);
-      const lines = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), VP, 'P1']], 1);
+      const lines = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), VP, 'P1'], [VP, P(3, 2), VIRUS_LAYER]], 1);
       const mine = [P(0, 1), P(1, 1), P(2, 1)];
       const routes = new Map<PlayerId, readonly Point[]>([['P1', mine]]);
       const at1 = (p: Point) => [at('P1', p)];
@@ -338,7 +339,7 @@ const DEMOS: readonly Demo[] = [
           ms: 1500, race: withVirus(before, virus(VP, 'dormant')), packets: at1(P(0, 1)), mode: 'build',
           build: build([[P(2, 1), VP]]), reset: true, note: '眠っているウイルスに回線をつなぐと…',
         },
-        { ms: 1800, race: withVirus(lines, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'route', route: mine, danger: true, note: '目覚めた！ 赤い所は危ない範囲' },
+        { ms: 1800, race: withVirus(lines, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'route', route: mine, danger: true, note: '目覚めた！ 赤いとぎれ線はウイルスが張った回線、赤い所は危ない範囲' },
         { ms: 600, race: withVirus(lines, virus(P(2, 1), 'active')), packets: at1(P(1, 1)), route: mine.slice(1), routes, note: '実行：ウイルスも同時に動く' },
         {
           ms: 1600, race: withVirus(lines, virus(P(1, 1), 'resting')), packets: at1(P(2, 1)), routes, infected: ['P1'],

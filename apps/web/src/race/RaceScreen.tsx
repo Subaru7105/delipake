@@ -221,7 +221,9 @@ function PhasePanel(props: { ctl: RaceController; phase: string; color: string; 
         {timer}
       </div>
       {race.viruses.some((v) => v.state === 'active') && (
-        <p className="trap-note virus-note">👾 ウイルスが目覚めています。赤い範囲を通ると、ぶつかるかもしれません</p>
+        <p className="trap-note virus-note">
+          👾 ウイルスが目覚めています。赤い範囲を通ると、ぶつかるかもしれません（毎ターン、赤いとぎれ線の回線を1本張ります）
+        </p>
       )}
       {ctl.lost.length > 0 && <p className="lost-note">♻ {ctl.lost.length} 本の線が持ち主に回収されました（赤い点線）</p>}
       <p className="route-info">

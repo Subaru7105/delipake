@@ -137,6 +137,11 @@ export interface RaceState {
   readonly builds: Readonly<Record<PlayerId, RaceBuild>>;
   /** ルート決定フェーズで決めた道（現在地から始まる点列。本人以外には実行まで見せない） */
   readonly routes: Readonly<Record<PlayerId, readonly Point[]>>;
+  /**
+   * 前のターンの実行で、それぞれが実際に通った道（出発点から止まった点まで。動かなかった人は入らない）。
+   * 実行で全員に見えた道なので、全員に見せる。相手の次の動きを読む手がかりにする
+   */
+  readonly lastRoutes: Readonly<Record<PlayerId, readonly Point[]>>;
   readonly finishes: readonly RaceFinish[];
   /** phase === 'finished' のときのみ。同順位は同じ配列に入る */
   readonly ranking: readonly (readonly PlayerId[])[] | null;
@@ -229,6 +234,7 @@ export function createRace(setup: RaceSetup): RaceState {
     phase: 'build',
     builds: {},
     routes: {},
+    lastRoutes: {},
     finishes: [],
     ranking: null,
   };
@@ -658,7 +664,11 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   }
   const packets = results.map((r) => r.packet);
   const traps = state.traps.map((t) => (sprung.has(t.owner) && !t.revealed ? { ...t, revealed: true } : t));
-  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {} };
+  // 実際に通った道（再送で戻る1歩は含めない）
+  const lastRoutes = Object.fromEntries(
+    results.filter((r) => r.moves.length > 0).map((r) => [r.packet.player, [r.moves[0]!.from, ...r.moves.map((m) => m.to)]]),
+  );
+  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {}, lastRoutes };
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }

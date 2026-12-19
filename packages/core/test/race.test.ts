@@ -169,6 +169,9 @@ describe('traps', () => {
     expect(packetOf(state, 'B')!.position).toEqual(p(1, 2));
     // 検問も線と同じく、実行が終わると自動で回収される
     expect(state.traps).toEqual([]);
+    // 前のターンに実際に通った道（検問で止まった所まで）は、全員に見える
+    expect(state.lastRoutes).toEqual({ B: [p(0, 2), p(1, 2)] });
+    expect(raceViewFor(state, 'A').lastRoutes).toEqual({ B: [p(0, 2), p(1, 2)] });
 
     // 仕掛けた本人は踏んでも止まらない
     let t = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 0) }));

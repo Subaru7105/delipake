@@ -249,6 +249,8 @@ button.big { font-size: 1.25rem; padding: 16px; }
 @keyframes pulse { 0%, 100% { opacity: 0.9; } 50% { opacity: 0.25; } }
 
 .preview-path { animation: dash 0.8s linear infinite; }
+/* 相手が前のターンに通った道：うっすら点線で、盤面の邪魔にならない程度に */
+.last-path { opacity: 0.6; }
 @keyframes dash { to { stroke-dashoffset: -18; } }
 
 .hit { fill: transparent; cursor: pointer; }

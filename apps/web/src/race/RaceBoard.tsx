@@ -762,6 +762,27 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               })}
             </g>
 
+            {/* 構築・ルート決定中：相手が前のターンに通った道（次の動きを読む手がかり） */}
+            {!others && (race.phase === 'build' || race.phase === 'route') && (
+              <g className="last-paths" fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
+                {Object.entries(race.lastRoutes ?? {}).map(([player, points]) => {
+                  if (points.length < 2 || player === me) return null;
+                  const shift = ROUTE_SHIFT[PLAYER_STYLES.findIndex((p) => p.id === player)] ?? 0;
+                  const end = points.at(-1)!;
+                  return (
+                    <g key={player} className="last-path" stroke={playerStyle(player).color}>
+                      <polyline
+                        points={points.map((p) => `${toPx(p.x) + shift},${toPx(p.y) + shift}`).join(' ')}
+                        strokeWidth={4}
+                        strokeDasharray="3 8"
+                      />
+                      <circle cx={toPx(end.x) + shift} cy={toPx(end.y) + shift} r={6} strokeWidth={2} />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
             {/* 実行中：全員の道 */}
             {others && (
               <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">

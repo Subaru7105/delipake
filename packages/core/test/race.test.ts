@@ -14,6 +14,7 @@ import {
   isFinished,
   isVirusLine,
   knownTraps,
+  lostEdges,
   packetOf,
   raceStock,
   resolveBuilds,
@@ -449,6 +450,38 @@ describe('viruses', () => {
       for (const v of s.viruses) {
         expect(near.every((q) => Math.abs(q.x - v.at.x) + Math.abs(q.y - v.at.y) > 1)).toBe(true);
         expect(s.edges.some((x) => (x.a.x === v.at.x && x.a.y === v.at.y) || (x.b.x === v.at.x && x.b.y === v.at.y))).toBe(false);
+      }
+    }
+  });
+});
+
+describe('lostEdges', () => {
+  it('reports only lines someone else recycled, never the lines viruses lay at the deadline', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      let s = createStandardRace(['P1', 'P2', 'P3', 'P4'], undefined, seed);
+      while (s.phase !== 'finished') {
+        for (const id of s.players) {
+          if (isFinished(packetOf(s, id)!, s)) continue;
+          const r = setBuild(s, id, decideRaceBuild(s, id, { aggression: 0.3, caution: 0.7 }));
+          if (r.ok) s = r.state;
+        }
+        const own = s.builds.P1 ?? { adds: [], removes: [] };
+        const preview = edgesWithBuild(s, 'P1', own);
+        // 自分の画面の予想には、締め切りでウイルスが張る線を含めない
+        expect(preview.filter(isVirusLine).length).toBe(s.edges.filter(isVirusLine).length);
+        const resolved = resolveBuilds(s);
+        for (const [a, b] of lostEdges(s, resolved, 'P1')) {
+          // 消えたと知らせる線には、必ず自分以外の人の重ね塗りがあった（その人が回収した）
+          const e = findRaceEdge(preview, a, b)!;
+          expect(e.layers.some((l) => l !== null && l !== 'P1' && l !== VIRUS_LAYER)).toBe(true);
+        }
+        s = resolved;
+        for (const id of s.players) {
+          if (isFinished(packetOf(s, id)!, s)) continue;
+          const r = setRoute(s, id, decideRaceRoute(s, id));
+          if (r.ok) s = r.state;
+        }
+        s = executeRace(closeRoutes(s)).state;
       }
     }
   });

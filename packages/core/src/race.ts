@@ -444,6 +444,32 @@ export function setBuild(state: RaceState, player: PlayerId, build: RaceBuild): 
  */
 export function resolveBuilds(state: RaceState): RaceState {
   if (state.phase !== 'build') return state;
+  const { edges, traps } = applyBuilds(state);
+  // 休みが明けたウイルスは、また動き出す
+  const viruses = state.viruses.map((v): RaceVirus =>
+    v.state === 'resting' && state.turn > v.restUntil ? { ...v, state: 'active' } : v,
+  );
+  // 動いているウイルスは、いる点から線のない隣へ1本つなぐ（中継局・宛先へはつながない）
+  const blocked = virusBlocked(state);
+  const linked = new Set(edges.map((e) => edgeKey(e.a, e.b)));
+  let seed = state.seed;
+  for (const v of viruses) {
+    if (v.state !== 'active') continue;
+    const options = DIRS4.map((d) => ({ x: v.at.x + d.x, y: v.at.y + d.y })).filter(
+      (q) => inBounds(state.config, q) && !blocked.has(nodeKey(q)) && !linked.has(edgeKey(v.at, q)),
+    );
+    if (options.length === 0) continue;
+    const [rand, next] = nextRandom(seed);
+    seed = next;
+    const q = options[Math.floor(rand * options.length)]!;
+    linked.add(edgeKey(v.at, q));
+    edges.push({ a: v.at, b: q, layers: [VIRUS_LAYER] });
+  }
+  return { ...state, edges, traps, viruses, seed, builds: {}, routes: {}, phase: 'route' };
+}
+
+/** 全員の下書き（つなぐ → 回収 → トラップ）を盤面に反映した線とトラップ。ウイルスの線は含まない */
+function applyBuilds(state: RaceState): { edges: RaceEdge[]; traps: readonly RaceTrap[] } {
   const layers = new Map<string, { a: Point; b: Point; layers: (PlayerId | null)[] }>();
   for (const e of state.edges) layers.set(edgeKey(e.a, e.b), { a: e.a, b: e.b, layers: [...e.layers] });
 
@@ -470,28 +496,7 @@ export function resolveBuilds(state: RaceState): RaceState {
     traps = traps.filter((t) => t.owner !== player);
     if (build.trap) traps = [...traps, { owner: player, at: build.trap, revealed: false }];
   }
-  // 休みが明けたウイルスは、また動き出す
-  const viruses = state.viruses.map((v): RaceVirus =>
-    v.state === 'resting' && state.turn > v.restUntil ? { ...v, state: 'active' } : v,
-  );
-  // 動いているウイルスは、いる点から線のない隣へ1本つなぐ（中継局・宛先へはつながない）
-  const blocked = virusBlocked(state);
-  const linked = new Set(edges.map((e) => edgeKey(e.a, e.b)));
-  let seed = state.seed;
-  for (const v of viruses) {
-    if (v.state !== 'active') continue;
-    const options = DIRS4.map((d) => ({ x: v.at.x + d.x, y: v.at.y + d.y })).filter(
-      (q) => inBounds(state.config, q) && !blocked.has(nodeKey(q)) && !linked.has(edgeKey(v.at, q)),
-    );
-    if (options.length === 0) continue;
-    const [rand, next] = nextRandom(seed);
-    seed = next;
-    const q = options[Math.floor(rand * options.length)]!;
-    const line = { a: v.at, b: q, layers: [VIRUS_LAYER] };
-    linked.add(edgeKey(v.at, q));
-    edges.push(line);
-  }
-  return { ...state, edges, traps, viruses, seed, builds: {}, routes: {}, phase: 'route' };
+  return { edges, traps };
 }
 
 // ---------- ルート決定フェーズ ----------
@@ -666,7 +671,7 @@ function nextRandom(seed: number): [number, number] {
   return [((r ^ (r >>> 14)) >>> 0) / 4294967296, t];
 }
 
-/** ウイルスが入れない点（誰かの中継局・宛先） */
+/** 上下左右 */
 const DIRS4: readonly Point[] = [
   { x: 1, y: 0 },
   { x: 0, y: 1 },
@@ -674,6 +679,7 @@ const DIRS4: readonly Point[] = [
   { x: 0, y: -1 },
 ];
 
+/** ウイルスが入れない点（誰かの中継局・宛先） */
 function virusBlocked(state: Pick<RaceState, 'checkpoints'>): Set<string> {
   return new Set(Object.values(state.checkpoints).flatMap((cps) => cps.map(nodeKey)));
 }
@@ -757,10 +763,12 @@ export function raceRanking(state: RaceState): PlayerId[][] {
   return groups;
 }
 
-/** 下書きを反映した盤面（本人の画面用。他人の下書きは含めない） */
+/**
+ * 下書きを反映した盤面（本人の画面用。他人の下書きは含めない）。
+ * 締め切りでウイルスが張る線は、ほかの人の下書き次第で変わるので含めない。
+ */
 export function edgesWithBuild(state: RaceState, player: PlayerId, build: RaceBuild): RaceEdge[] {
-  const draft: RaceState = { ...state, phase: 'build', builds: { [player]: build } };
-  return resolveBuilds({ ...draft, players: [player] }).edges as RaceEdge[];
+  return applyBuilds({ ...state, players: [player], builds: { [player]: build } }).edges;
 }
 
 // ---------- 見せ方（オンライン対戦の配信・CPU対戦の表示で共通） ----------

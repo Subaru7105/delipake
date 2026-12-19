@@ -81,7 +81,7 @@ export class Room {
   private members: Member[] = [];
   private hostToken: string | null = null;
   private game: RaceState | null = null;
-  /** 次の試合のコース（ホストが選ぶ） */
+  /** 実行の演出中なら、その計算結果（演出が終わるまで次のターンへ進めない） */
   private execution: Execution | null = null;
   /** 今のフェーズを終えた人 */
   private done = new Set<PlayerId>();

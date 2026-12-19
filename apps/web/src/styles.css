@@ -621,6 +621,30 @@ legend { color: var(--muted); padding: 0 6px; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
 }
 .phase-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; }
+/* 段階の色：構築 青・決定 橙・実行 紫（プレイヤーの色と警告の赤を避ける）。枠線と、流れの目印の今の段階を染める */
+:root { --phase-build: #60a5fa; --phase-route: #fb923c; --phase-execute: #a78bfa; }
+.phase-panel.tone-build { --phase: var(--phase-build); }
+.phase-panel.tone-route { --phase: var(--phase-route); }
+.phase-panel.tone-execute { --phase: var(--phase-execute); }
+.phase-panel[class*='tone-'] {
+  border: 2px solid var(--phase);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--phase) 30%, transparent), inset 0 0 18px color-mix(in srgb, var(--phase) 8%, transparent);
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+.phase-steps { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.phase-steps li { display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; color: var(--muted); opacity: 0.7; }
+.phase-steps li + li::before { content: '›'; margin-right: 2px; color: var(--muted); opacity: 0.6; }
+.phase-steps .step-no {
+  width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.65rem; font-weight: 800; border: 1px solid currentColor;
+}
+.phase-steps .step-build { --step: var(--phase-build); }
+.phase-steps .step-route { --step: var(--phase-route); }
+.phase-steps .step-execute { --step: var(--phase-execute); }
+.phase-steps li.past { opacity: 0.45; }
+.phase-steps li.now { opacity: 1; color: var(--step); font-size: 1rem; font-weight: 800; }
+.phase-steps li.now .step-no { width: 20px; height: 20px; font-size: 0.75rem; background: var(--step); border-color: var(--step); color: #0b1020; }
+@media (prefers-reduced-motion: reduce) { .phase-panel[class*='tone-'] { transition: none; } }
 .phase-title { margin: 0; font-weight: 800; }
 .phase-panel .hint { margin: 0; font-size: 0.8rem; line-height: 1.5; }
 .phase-panel .end-turn { width: 100%; }

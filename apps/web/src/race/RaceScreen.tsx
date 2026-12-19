@@ -170,9 +170,9 @@ function PhasePanel(props: {
   }
   if (phase === 'execute') {
     return (
-      <div className="phase-panel">
+      <div className="phase-panel tone-execute">
         <div className="phase-row">
-          <p className="phase-title">実行</p>
+          <PhaseSteps now="execute" />
           <span className="exec-count">
             {ctl.execution?.played ?? 0}/{ctl.execution?.total ?? 0} 歩
           </span>
@@ -201,9 +201,9 @@ function PhasePanel(props: {
   }
   if (phase === 'build') {
     return (
-      <div className="phase-panel">
+      <div className="phase-panel tone-build">
         <div className="phase-row">
-          <p className="phase-title">ルート構築</p>
+          <PhaseSteps now="build" />
           {timer}
         </div>
         <div className="build-status">
@@ -221,9 +221,9 @@ function PhasePanel(props: {
   const hits = checkpointsOnRoute(race, me, ctl.route);
   const goalIndex = checkpointsOf(race, me).length - 1;
   return (
-    <div className="phase-panel">
+    <div className="phase-panel tone-route">
       <div className="phase-row">
-        <p className="phase-title">ルート決定</p>
+        <PhaseSteps now="route" />
         {timer}
       </div>
       {danger && (ctl.route ?? []).slice(1).some((p) => danger.has(nodeKey(p))) && (
@@ -251,6 +251,32 @@ function PhasePanel(props: {
         </button>
       </div>
     </div>
+  );
+}
+
+type StepId = 'build' | 'route' | 'execute';
+const STEPS: readonly { id: StepId; full: string; short: string }[] = [
+  { id: 'build', full: 'ルート構築', short: '構築' },
+  { id: 'route', full: 'ルート決定', short: '決定' },
+  { id: 'execute', full: '実行', short: '実行' },
+];
+
+/**
+ * ターンの流れ（① 構築 → ② 決定 → ③ 実行）の目印。今の段階だけ、段階の色で光らせて正式な名前を出す。
+ * 色は段階ごとに決まっていて（構築 青・決定 橙・実行 紫）、枠線も同じ色に染める。
+ * プレイヤーの色（水色・桃・黄・緑）や警告の赤と重ならない色を選び、番号でも区別できるようにしている。
+ */
+function PhaseSteps({ now }: { now: StepId }) {
+  const at = STEPS.findIndex((x) => x.id === now);
+  return (
+    <ol className="phase-steps" aria-label={`ターンの流れ：今は${STEPS[at]!.full}`}>
+      {STEPS.map((x, i) => (
+        <li key={x.id} className={`step-${x.id} ${i === at ? 'now' : i < at ? 'past' : 'next'}`} aria-current={i === at ? 'step' : undefined}>
+          <span className="step-no">{i + 1}</span>
+          {i === at ? x.full : x.short}
+        </li>
+      ))}
+    </ol>
   );
 }
 

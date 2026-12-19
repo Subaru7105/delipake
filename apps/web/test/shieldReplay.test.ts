@@ -1,4 +1,4 @@
-import { closeRoutes, createRace, executeRace, resolveBuilds, setRoute, type EdgePair, type Point, type RaceState } from '@delipake/core';
+import { closeRoutes, createRace, executeRace, isVirusLine, resolveBuilds, setRoute, type EdgePair, type Point, type RaceState } from '@delipake/core';
 import { describe, expect, it } from 'vitest';
 import { virusesAt } from '../src/race/controller';
 
@@ -26,6 +26,8 @@ describe('shield replay', () => {
     // A は (4,0) で B の検問に引っかかって盾をもらい、3歩目に動いてきたウイルスを盾で防ぐ
     s = { ...s, traps: [{ owner: 'B', at: p(4, 0), revealed: false }] };
     s = resolveBuilds(s);
+    // 締め切りでウイルスが張った線は外して、上の行だけを動かす
+    s = { ...s, edges: s.edges.filter((e) => !isVirusLine(e)) };
     s = route(s, 'A', [p(3, 0), p(4, 0), p(5, 0)]);
     s = route(s, 'B', [p(0, 1), p(1, 1), p(2, 1), p(3, 1), p(4, 1)]);
     const base = closeRoutes(s);

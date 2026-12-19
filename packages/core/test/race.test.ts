@@ -26,6 +26,7 @@ import {
   virusesAfterFrames,
   virusReach,
   VIRUS_LAYER,
+  VIRUS_LINES,
   type EdgePair,
   type Point,
   type RaceBuild,
@@ -406,22 +407,29 @@ describe('viruses', () => {
     expect(state.traps).toEqual([]);
   });
 
-  it('viruses add one line a turn, never into checkpoints, and nobody can link over their lines', () => {
+  it('viruses add up to two lines a turn, never into checkpoints, and nobody can link over their lines', () => {
     const s = createRace({
       config: { width: 5, height: 3 },
       players: [{ id: 'A', start: p(0, 1), checkpoints: [p(2, 0), p(4, 1)] }],
       initialEdges: [],
       viruses: [p(2, 1)],
     });
-    // 左は A の線、上は中継局なので、右か下へ1本つなぐ
+    // 左は A の線、上は中継局なので、空いている右と下の2本をつなぐ
     const withLine = { ...s, edges: [{ a: p(1, 1), b: p(2, 1), layers: ['A'] }] };
     const t = resolveBuilds(withLine);
     const added = t.edges.filter(isVirusLine);
-    expect(added).toHaveLength(1);
-    expect(added[0]!.a).toEqual(p(2, 1));
-    expect([p(3, 1), p(2, 2)]).toContainEqual(added[0]!.b);
-    expect(added[0]!.layers).toEqual([VIRUS_LAYER]);
+    expect(added).toHaveLength(VIRUS_LINES);
+    for (const e of added) {
+      expect(e.a).toEqual(p(2, 1));
+      expect(e.layers).toEqual([VIRUS_LAYER]);
+    }
+    expect(added.map((e) => e.b)).toEqual(expect.arrayContaining([p(3, 1), p(2, 2)]));
     expect(t.seed).not.toBe(withLine.seed);
+    // 空きが1本分しかなければ、1本だけ
+    const oneLeft = resolveBuilds({ ...withLine, edges: [...withLine.edges, { a: p(2, 1), b: p(2, 2), layers: [null] }] });
+    const single = oneLeft.edges.filter(isVirusLine);
+    expect(single).toHaveLength(1);
+    expect(single[0]!.b).toEqual(p(3, 1));
     // ウイルスの線の上にはつなげない（そのまま通れる）
     const back = { ...t, phase: 'build' as const };
     expect(checkBuild(back, 'A', { adds: [[added[0]!.a, added[0]!.b]] })).toBe('already_linked');
@@ -485,6 +493,8 @@ describe('viruses', () => {
     });
     s = { ...s, packets: s.packets.map((x) => (x.player === 'A' ? { ...x, position: p(2, 0) } : x)), shields: ['A'] };
     s = resolveBuilds(s);
+    // 締め切りでウイルスが張った線は外して、上の行だけを動かす
+    s = { ...s, edges: s.edges.filter((e) => !isVirusLine(e)) };
     s = route(s, 'B', [p(0, 1), p(1, 1), p(2, 1), p(3, 1), p(4, 1)]);
     const { state, frames } = executeRace(closeRoutes(s));
     // 1歩目 (3,0)、2歩目 (2,0) で待っていた A にぶつかる → (3,0) へはじかれて、このターンはもう動かない
@@ -511,7 +521,7 @@ describe('viruses', () => {
       config: { width: 6, height: 2 },
       players: [
         { id: 'A', start: p(0, 0), checkpoints: [p(5, 0)] },
-        // ウイルスの左右は B の中継局（安全地帯）なので、ウイルスは上へ1本つなぎ、上下にしか動けない
+        // ウイルスの左右は B の中継局（安全地帯）なので、ウイルスは上へしかつなげず、上下にしか動けない
         { id: 'B', start: p(0, 1), checkpoints: [p(2, 1), p(4, 1)] },
       ],
       initialEdges: row(0, 0, 5),

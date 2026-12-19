@@ -326,10 +326,10 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: 'ウイルス',
-    text: 'コースのところどころに、最初からウイルスがいます。ルート構築の締め切りごとに勝手に回線を1本張り（赤いとぎれ線。ターンが終わっても消えません）、実行中は回線の上を3歩までうろつきます。あなたの回線も通るので、近くに回線を敷くほど危なくなります。中継局と宛先は安全地帯（緑の枠と盾のマーク）で、ウイルスは入れず、回線も張れません。検問を踏むと、そのターンは止まります。荷物がぶつかると（すれ違いも）データ破損で、最後に通った中継局から再送。ぶつけたウイルスは1ターン休みます。盾を持っていれば、盾が消えて再送されず、そのターンはそこで止まります（ウイルスは1つ前の点へはじかれます）。',
+    text: 'コースのところどころに、最初からウイルスがいます。ルート構築の締め切りごとに勝手に回線を2本まで張り（赤いとぎれ線。ターンが終わっても消えません）、実行中は回線の上を3歩までうろつきます。あなたの回線も通るので、近くに回線を敷くほど危なくなります。中継局と宛先は安全地帯（緑の枠と盾のマーク）で、ウイルスは入れず、回線も張れません。検問を踏むと、そのターンは止まります。荷物がぶつかると（すれ違いも）データ破損で、最後に通った中継局から再送。ぶつけたウイルスは1ターン休みます。盾を持っていれば、盾が消えて再送されず、そのターンはそこで止まります（ウイルスは1つ前の点へはじかれます）。',
     scenes: () => {
       const VP = P(3, 1);
-      const before = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [VP, P(3, 2), VIRUS_LAYER]], 1);
+      const before = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1']], 1);
       const lines = course(
         [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), VP, 'P1'], [VP, P(3, 2), VIRUS_LAYER], [VP, P(3, 0), VIRUS_LAYER]],
         1,
@@ -342,7 +342,7 @@ const DEMOS: readonly Demo[] = [
           ms: 1700, race: withVirus(before, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'build',
           build: build([[P(2, 1), VP]]), reset: true, note: 'ウイルスの点に回線をつなぐと、ウイルスの通り道にもなる…',
         },
-        { ms: 1800, race: withVirus(lines, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'route', route: mine, danger: true, note: '締め切りでウイルスも回線を1本張る（赤いとぎれ線）。赤い所は危ない範囲' },
+        { ms: 1800, race: withVirus(lines, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'route', route: mine, danger: true, note: '締め切りでウイルスも回線を2本張る（赤いとぎれ線）。赤い所は危ない範囲' },
         { ms: 600, race: withVirus(lines, virus(P(2, 1), 'active')), packets: at1(P(1, 1)), route: mine.slice(1), routes, note: '実行：ウイルスも同時に動く' },
         {
           ms: 1600, race: withVirus(lines, virus(P(1, 1), 'resting')), packets: at1(P(2, 1)), routes, infected: ['P1'],

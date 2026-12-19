@@ -70,7 +70,7 @@ export interface RaceTrap {
 
 /**
  * ウイルス（マルウェア）。最初から目覚めていて、眠らない。
- * 構築の締め切りごとに、いる点から回線を1本勝手につなぎ（ウイルスの線）、実行中に回線の上をランダムに動く。
+ * 構築の締め切りごとに、いる点から回線を2本まで勝手につなぎ（ウイルスの線）、実行中に回線の上をランダムに動く。
  * 荷物にぶつかると、その荷物は最後に通った中継局（なければスタート）へ戻される（再送）。ぶつけたウイルスは1ターン休む。
  * 中継局・宛先は安全地帯で、ウイルスは入らず、線もつながない。
  */
@@ -88,6 +88,9 @@ export interface RaceVirus {
 
 /** ウイルスが1回の実行で動く歩数の上限 */
 export const VIRUS_STEPS = 3;
+
+/** ウイルスが構築の締め切りごとに張る回線の本数の上限（いる点から線のない隣へ。空きが足りなければ張れるだけ） */
+export const VIRUS_LINES = 2;
 
 /** ウイルスがつないだ線の持ち主（layers に入る）。誰でも通れるが、誰も回収できない（初期線と同じく残る） */
 export const VIRUS_LAYER: PlayerId = '#virus';
@@ -451,21 +454,23 @@ export function resolveBuilds(state: RaceState): RaceState {
   const viruses = state.viruses.map((v): RaceVirus =>
     v.state === 'resting' && state.turn > v.restUntil ? { ...v, state: 'active' } : v,
   );
-  // 動いているウイルスは、いる点から線のない隣へ1本つなぐ（中継局・宛先へはつながない）
+  // 動いているウイルスは、いる点から線のない隣へ VIRUS_LINES 本までつなぐ（中継局・宛先へはつながない）
   const blocked = virusBlocked(state);
   const linked = new Set(edges.map((e) => edgeKey(e.a, e.b)));
   let seed = state.seed;
   for (const v of viruses) {
     if (v.state !== 'active') continue;
-    const options = DIRS4.map((d) => ({ x: v.at.x + d.x, y: v.at.y + d.y })).filter(
-      (q) => inBounds(state.config, q) && !blocked.has(nodeKey(q)) && !linked.has(edgeKey(v.at, q)),
-    );
-    if (options.length === 0) continue;
-    const [rand, next] = nextRandom(seed);
-    seed = next;
-    const q = options[Math.floor(rand * options.length)]!;
-    linked.add(edgeKey(v.at, q));
-    edges.push({ a: v.at, b: q, layers: [VIRUS_LAYER] });
+    for (let n = 0; n < VIRUS_LINES; n++) {
+      const options = DIRS4.map((d) => ({ x: v.at.x + d.x, y: v.at.y + d.y })).filter(
+        (q) => inBounds(state.config, q) && !blocked.has(nodeKey(q)) && !linked.has(edgeKey(v.at, q)),
+      );
+      if (options.length === 0) break;
+      const [rand, next] = nextRandom(seed);
+      seed = next;
+      const q = options[Math.floor(rand * options.length)]!;
+      linked.add(edgeKey(v.at, q));
+      edges.push({ a: v.at, b: q, layers: [VIRUS_LAYER] });
+    }
   }
   return { ...state, edges, traps, viruses, seed, builds: {}, routes: {}, phase: 'route' };
 }

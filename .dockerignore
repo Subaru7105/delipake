@@ -1,0 +1,14 @@
+# コンテナのビルドに要らないもの（依存関係は中で入れ直し、ビルド結果も中で作る）
+**/node_modules
+**/dist
+**/dist-e2e
+**/dist-e2e-online
+**/test-results
+**/playwright-report
+**/coverage
+.git
+.github
+docs
+*.log
+.DS_Store
+.env*

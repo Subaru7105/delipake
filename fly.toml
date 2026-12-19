@@ -1,0 +1,42 @@
+# Fly.io の設定（DELIPAKE のゲームサーバー）。手順は README の「Fly.io への公開」。
+#
+# app は Fly.io で一意な名前にする（fly launch --no-deploy で作るときに決めて、ここを書き換える）。
+app = "delipake"
+primary_region = "nrt" # 東京
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  HOST = "0.0.0.0"
+  # Fly.io の入口（プロキシ）の後ろで動くので、接続元の IP は X-Forwarded-For から取る（ルーム作成の上限を数えるため）
+  TRUST_PROXY = "1"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # ルームはサーバーのメモリにだけあるので、マシンは1台で動かす（fly scale count 1）。
+  # 誰もつないでいないときは止めて料金を抑え、アクセスがあれば自動で起動する（起動に数秒かかる）。
+  # 止まるのは接続が1本もないときだけなので、遊んでいる途中のルームは消えない。
+  # 公開して起動の待ち時間をなくしたくなったら、min_machines_running = 1 にする。
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    # 1接続＝1人。測った重さ（1接続あたり約0.1MB）から、512MB のマシンで余裕を持たせた値
+    type = "connections"
+    soft_limit = 800
+    hard_limit = 1200
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

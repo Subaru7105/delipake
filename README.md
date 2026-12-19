@@ -80,4 +80,22 @@ Vercel では常駐する WebSocket サーバーを動かせないため、現�
 | `VITE_ONLINE` | `off` でオンライン対戦を無効化 |
 | `VITE_WS_URL` | ゲームサーバーの WebSocket URL（例：`wss://example.com/ws`）。未指定なら同じオリジンの `/ws` |
 
-将来オンライン対戦も公開する場合は、`apps/server` を常駐できるサービス（Render、Railway、Fly.io など）に置き、Vercel 側は `VITE_ONLINE` を外して `VITE_WS_URL` にそのサーバーを指定する。
+将来オンライン対戦も公開する場合は、`apps/server` を常駐できるサービス（下の Fly.io など）に置き、Vercel 側は `VITE_ONLINE` を外して `VITE_WS_URL` にそのサーバーを指定する。
+
+## Fly.io への公開（オンライン対戦のゲームサーバー）
+
+ゲームサーバーを Fly.io（東京リージョン `nrt`）で動かす。設定はリポジトリ直下の [Dockerfile](Dockerfile) と [fly.toml](fly.toml)。サーバーが WebSocket（`/ws`）と、オンライン対戦ありでビルドした Web クライアントを同じオリジンで配信するので、Fly.io の URL を開けばそのままオンライン対戦を試せる（Vercel の公開版はオンライン対戦を隠したまま）。
+
+初回：
+
+1. [flyctl](https://fly.io/docs/flyctl/install/) を入れて、`fly auth login` でログインする（支払い方法の登録が要る）。
+2. アプリを作る：`fly apps create <アプリ名>`（Fly.io で一意な名前）。[fly.toml](fly.toml) の `app` をその名前に書き換える。
+3. 公開する：`fly deploy --ha=false`。コンテナは Fly.io のリモートビルダーで作るので、手元に Docker は要らない。
+4. マシンが1台だけか確かめる：`fly scale count 1`（ルームはメモリにだけあるので、2台にすると同じルームの人が別のマシンに入ってしまう）。
+5. `https://<アプリ名>.fly.dev/` を開いて、オンライン対戦を試す。`https://<アプリ名>.fly.dev/healthz` で状態（ルーム数）が見られる。
+
+2回目からは `fly deploy` だけ。デプロイするとサーバーが再起動し、遊んでいる途中のルームは消える（身内で試す間はこれでよい）。
+
+- マシン：shared-cpu-1x・512MB。誰もつないでいないときは止まり、アクセスがあれば数秒で起動する（`auto_stop_machines`）。起動の待ち時間をなくすなら `min_machines_running = 1`。
+- 目安：このマシン1台で、1日に遊ぶ人が約5,000人まで（同時接続のピーク約400人）は余裕がある。手元の負荷試験（ボット400人・100ルーム）で、1接続あたりのメモリは約0.1MB、1試合（4人）のサーバーの CPU は約0.06秒だった。
+- ログ：`fly logs`。状態：`fly status`。

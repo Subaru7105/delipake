@@ -309,10 +309,11 @@ export function createStandardRace(
   if (playerIds.length < 1 || playerIds.length > course.rows.length) {
     throw new Error(`standard race supports 1-${course.rows.length} players`);
   }
+  const layout = randomRows(course, playerIds.length, seed >>> 0);
   return createRace({
     config: { ...config, width: course.width, height: course.height },
     players: playerIds.map((id, i) => {
-      const rows = course.rows[i]!;
+      const rows = layout.rows[i]!;
       return {
         id,
         start: { x: 0, y: rows[0]! },
@@ -321,8 +322,43 @@ export function createStandardRace(
     }),
     initialEdges: course.initialEdges(),
     viruses: course.viruses,
-    seed,
+    seed: layout.seed,
   });
+}
+
+/** 中継局・宛先までの縦の移動の合計（全員同じにする）の範囲 */
+const ROW_TOTAL_MIN = 5;
+const ROW_TOTAL_MAX = 9;
+
+/**
+ * 中継局・宛先の行を、試合ごとにランダムに決める（列とスタートの行はコースのまま）。
+ * 同じ列では人ごとに違う行にし、全員の縦の移動の合計が等しく（5〜9）なる並びだけを選ぶので、
+ * どの席も道のりの長さは同じ。見つからなければコースの決まった並びを使う。
+ */
+function randomRows(course: RaceCourse, players: number, seed: number): { rows: number[][]; seed: number } {
+  let state = seed;
+  const rand = () => {
+    const [value, next] = nextRandom(state);
+    state = next;
+    return value;
+  };
+  const starts = course.rows.slice(0, players).map((r) => r[0]!);
+  const all = Array.from({ length: course.height }, (_, y) => y);
+  for (let attempt = 0; attempt < 20_000; attempt++) {
+    const columns = course.sectionXs.map(() => {
+      const ys = [...all];
+      for (let i = ys.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [ys[i], ys[j]] = [ys[j]!, ys[i]!];
+      }
+      return ys.slice(0, players);
+    });
+    const rows = starts.map((start, i) => [start, ...columns.map((c) => c[i]!)]);
+    const totals = rows.map((r) => r.slice(1).reduce((t, y, k) => t + Math.abs(y - r[k]!), 0));
+    const total = totals[0]!;
+    if (total >= ROW_TOTAL_MIN && total <= ROW_TOTAL_MAX && totals.every((t) => t === total)) return { rows, seed: state };
+  }
+  return { rows: course.rows.slice(0, players).map((r) => [...r]), seed: state };
 }
 
 /** コースの大きさ（行数）から種類を求める */

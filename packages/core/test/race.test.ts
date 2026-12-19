@@ -206,18 +206,29 @@ describe('route and execution', () => {
 });
 
 describe('standard race', () => {
-  it.each(RACE_COURSE_IDS)('gives every seat its own checkpoints at the same distances (%s)', (course) => {
-    const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course);
-    expect(s.config.height).toBe(RACE_COURSES[course].height);
-    const legs = s.packets.map((x) => {
-      const course = [x.position, ...checkpointsOf(s, x.player)];
-      return course.slice(1).map((c, i) => Math.abs(c.x - course[i]!.x) + Math.abs(c.y - course[i]!.y)).join();
-    });
-    expect(new Set(legs).size).toBe(1);
-    // 同じ列の地点は、人ごとに違う行
-    for (let i = 0; i < 3; i++) {
-      expect(new Set(s.players.map((id) => checkpointsOf(s, id)[i]!.y)).size).toBe(4);
+  it.each(RACE_COURSE_IDS)('places checkpoints in random rows of fixed columns, at the same total distance for every seat (%s)', (course) => {
+    const layouts = new Set<string>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      for (const n of [2, 3, 4]) {
+        const ids = ['P1', 'P2', 'P3', 'P4'].slice(0, n);
+        const s = createStandardRace(ids, course, undefined, seed);
+        expect(s.config.height).toBe(RACE_COURSES[course].height);
+        const totals = s.packets.map((x) => {
+          const path = [x.position, ...checkpointsOf(s, x.player)];
+          return path.slice(1).reduce((t, c, i) => t + Math.abs(c.x - path[i]!.x) + Math.abs(c.y - path[i]!.y), 0);
+        });
+        expect(new Set(totals).size).toBe(1);
+        for (let i = 0; i < 3; i++) {
+          // 列はコースのまま、同じ列では人ごとに違う行
+          expect(s.players.every((id) => checkpointsOf(s, id)[i]!.x === RACE_COURSES[course].sectionXs[i])).toBe(true);
+          expect(new Set(s.players.map((id) => checkpointsOf(s, id)[i]!.y)).size).toBe(n);
+        }
+        if (n === 4) layouts.add(JSON.stringify(s.checkpoints));
+      }
     }
+    // 同じ種なら同じ並び、種が違えば並びも変わる
+    expect(createStandardRace(['P1', 'P2'], course, undefined, 9).checkpoints).toEqual(createStandardRace(['P1', 'P2'], course, undefined, 9).checkpoints);
+    expect(layouts.size).toBeGreaterThan(4);
   });
 
   it("passes over someone else's checkpoint without counting it", () => {
@@ -390,11 +401,13 @@ describe('viruses', () => {
   });
 
   it.each(RACE_COURSE_IDS)('places standard viruses away from checkpoints, starts and initial lines (%s)', (course) => {
-    const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course);
-    const near = [...Object.values(s.checkpoints).flat(), ...Object.values(s.starts)];
-    for (const v of s.viruses) {
-      expect(near.every((q) => Math.abs(q.x - v.at.x) + Math.abs(q.y - v.at.y) > 1)).toBe(true);
-      expect(s.edges.some((x) => (x.a.x === v.at.x && x.a.y === v.at.y) || (x.b.x === v.at.x && x.b.y === v.at.y))).toBe(false);
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course, undefined, seed);
+      const near = [...Object.values(s.checkpoints).flat(), ...Object.values(s.starts)];
+      for (const v of s.viruses) {
+        expect(near.every((q) => Math.abs(q.x - v.at.x) + Math.abs(q.y - v.at.y) > 1)).toBe(true);
+        expect(s.edges.some((x) => (x.a.x === v.at.x && x.a.y === v.at.y) || (x.b.x === v.at.x && x.b.y === v.at.y))).toBe(false);
+      }
     }
   });
 });

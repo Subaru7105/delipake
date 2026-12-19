@@ -29,7 +29,7 @@ export interface RaceConfig {
 
 export const RACE_DEFAULTS: Omit<RaceConfig, 'width' | 'height'> = {
   stock: 6,
-  maxTurns: 15,
+  maxTurns: 12,
   maxRouteSteps: 40,
 };
 

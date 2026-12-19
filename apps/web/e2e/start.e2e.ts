@@ -54,7 +54,7 @@ test('タイトルから開始して、構築 → ルート決定 → 実行 →
   await page.getByRole('button', { name: /ここで待つ|この道で決定/ }).click();
   // 実行が終わると、次のターンの構築に戻る
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByLabel('ターン 2/15')).toBeVisible();
+  await expect(page.getByLabel('ターン 2/12')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

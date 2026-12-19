@@ -107,6 +107,15 @@ const ROUTE_SHIFT = [-7, -2, 3, 8];
 const SECTION_NAMES = ['1st', '2nd', '3rd', '4th', '5th'];
 /** 点をタップしたとみなす、点の中心からの距離（これより外なら線を選ぶ） */
 const NODE_TAP_R = 26;
+/**
+ * ルートを描きながら矢印が見えている範囲の端に着き、指がさらに先へ行こうとしているとき：
+ * この時間とどまってから盤面を送り始める（反応が早すぎると誤操作になるので、わざと遅らせる）
+ */
+const EDGE_DWELL_MS = 600;
+/** 端とみなす幅（見えている盤面の左右の端から、画面上の px） */
+const EDGE_ZONE_PX = 56;
+/** 送る速さ（画面上の px／秒） */
+const EDGE_SCROLL_SPEED = 300;
 
 type Selection = { readonly kind: 'slot'; readonly slot: Slot } | { readonly kind: 'node'; readonly at: Point };
 
@@ -190,9 +199,15 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
 
   const [drag, setDrag] = useState<Drag | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
+  /** 道を描いている最中の指の位置と、端での自動送りの状態 */
+  const pointer = useRef<{ clientX: number; clientY: number } | null>(null);
+  const edge = useRef<{ raf: number; since: number | null; last: number; carry: number } | null>(null);
   const reset = () => {
     gesture.current = null;
     drawing.current = null;
+    pointer.current = null;
+    if (edge.current) cancelAnimationFrame(edge.current.raf);
+    edge.current = null;
     setDrag(null);
   };
   useEffect(() => {
@@ -204,14 +219,74 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   useEffect(() => setSelected(null), [draftKey, edgesKey]);
   useEffect(() => () => reset(), []);
 
-  const toSvg = (e: PointerEvent) => {
+  const toSvg = (e: { clientX: number; clientY: number }) => {
     const ctm = svgRef.current?.getScreenCTM();
     if (!ctm) return null;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
     return { x: p.x, y: p.y };
   };
 
-  // 盤面は指やマウスで引っぱっても、道を描いても動かさない（横送りは下のスクロールバーと左右のボタンで行う）
+  // 道を描いている最中、矢印と指が見えている範囲の端にしばらくとどまったら、盤面をその向きへ送る
+  const edgeSide = (): -1 | 1 | 0 => {
+    const el = scrollRef.current;
+    const svg = svgRef.current;
+    const p = pointer.current;
+    const head = drawing.current?.at(-1);
+    if (!el || !svg || !p || !head || el.scrollWidth <= el.clientWidth) return 0;
+    const box = el.getBoundingClientRect();
+    const view = svg.getBoundingClientRect();
+    const scale = view.width / width;
+    const hx = view.left + toPx(head.x) * scale;
+    const zone = EDGE_ZONE_PX + (toPx(1) - toPx(0)) * scale;
+    if (p.clientX >= box.right - EDGE_ZONE_PX && hx >= box.right - zone && el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return 1;
+    if (p.clientX <= box.left + EDGE_ZONE_PX && hx <= box.left + zone && el.scrollLeft > 1) return -1;
+    return 0;
+  };
+  const extendTo = (p: { clientX: number; clientY: number }) => {
+    const at = toSvg(p);
+    if (!at || !drawing.current) return;
+    const next = followPointer(race, drawing.current, at);
+    if (next.length !== drawing.current.length || next.some((q, i) => nodeKey(q) !== nodeKey(drawing.current![i]!))) {
+      drawing.current = next;
+      onRoute(next);
+    }
+  };
+  const edgeTick = useRef<(now: number) => void>(() => {});
+  edgeTick.current = (now) => {
+    const st = edge.current;
+    if (!st) return;
+    const dt = Math.min(50, now - st.last);
+    st.last = now;
+    const side = edgeSide();
+    if (side === 0) {
+      st.since = null;
+      st.carry = 0;
+    } else if (st.since === null) st.since = now;
+    else if (now - st.since >= EDGE_DWELL_MS) {
+      const el = scrollRef.current!;
+      st.carry += (side * EDGE_SCROLL_SPEED * dt) / 1000;
+      const step = Math.trunc(st.carry);
+      if (step !== 0) {
+        el.scrollLeft += step;
+        st.carry -= step;
+        // 指の下を盤面が流れるので、矢印もついていく（線がなくて進めなければ、矢印が端から離れて止まる）
+        if (pointer.current) extendTo(pointer.current);
+      }
+    }
+    st.raf = requestAnimationFrame((t) => edgeTick.current(t));
+  };
+  const startEdge = () => {
+    stopEdge();
+    const now = performance.now();
+    edge.current = { raf: requestAnimationFrame((t) => edgeTick.current(t)), since: null, last: now, carry: 0 };
+  };
+  const stopEdge = () => {
+    if (edge.current) cancelAnimationFrame(edge.current.raf);
+    edge.current = null;
+  };
+
+  // 盤面は指やマウスで引っぱっても動かさない（横送りは下のスクロールバーと左右のボタン。
+  // 道を描いているときだけ、矢印が端に着いてしばらく押し続けると送る）
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (!e.isPrimary) return;
     stopTour();
@@ -229,7 +304,9 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
       const from = node ? truncateRoute(route, node) : null;
       if (from) {
         drawing.current = from;
+        pointer.current = { clientX: e.clientX, clientY: e.clientY };
         if (from.length !== route.length) onRoute(from);
+        startEdge();
       }
       return;
     }
@@ -239,13 +316,8 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
     if (drawing.current) {
-      const at = toSvg(e);
-      if (!at) return;
-      const next = followPointer(race, drawing.current, at);
-      if (next.length !== drawing.current.length || next.some((p, i) => nodeKey(p) !== nodeKey(drawing.current![i]!))) {
-        drawing.current = next;
-        onRoute(next);
-      }
+      pointer.current = { clientX: e.clientX, clientY: e.clientY };
+      extendTo(pointer.current);
       return;
     }
     const g = gesture.current;

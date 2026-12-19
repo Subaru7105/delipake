@@ -400,6 +400,31 @@ describe('viruses', () => {
     expect(bold.removes).not.toContainEqual([p(3, 0), p(3, 1)]);
   });
 
+  it('bots set their checkpoint where an awake virus they cannot put to sleep will step, depending on caution', () => {
+    let s = createRace({
+      config: { width: 6, height: 2 },
+      players: [
+        { id: 'A', start: p(0, 0), checkpoints: [p(5, 0)] },
+        { id: 'B', start: p(0, 1), checkpoints: [p(5, 1)] },
+      ],
+      initialEdges: row(0, 0, 5),
+      viruses: [p(3, 1)],
+    });
+    // ウイルスにつながる線は B の線なので、A は回収して眠らせられない
+    s = { ...s, edges: [...s.edges, { a: p(3, 0), b: p(3, 1), layers: ['B'] }] };
+    s = executeRace(closeRoutes(resolveBuilds(s))).state;
+    expect(s.viruses[0]!.state).toBe('active');
+    const careful = decideRaceBuild(s, 'A', { caution: 1, aggression: 0, random: () => 0.5 });
+    expect(careful.trap).toEqual(p(3, 0));
+    const bold = decideRaceBuild(s, 'A', { caution: 0, aggression: 0, random: () => 0.5 });
+    expect(bold.trap).toBeUndefined();
+    // 置いた検問でウイルスがそのターン止まる
+    const t = route(resolveBuilds(setBuildOk(s, 'A', careful)), 'A', [p(0, 0), p(1, 0), p(2, 0)]);
+    const { state, frames } = executeRace(closeRoutes(t));
+    expect(frames.flatMap((f) => f.viruses ?? []).some((m) => m.trapped === 'A')).toBe(true);
+    expect(state.viruses[0]!.at).toEqual(p(3, 0));
+  });
+
   it.each(RACE_COURSE_IDS)('places standard viruses away from checkpoints, starts and initial lines (%s)', (course) => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course, undefined, seed);

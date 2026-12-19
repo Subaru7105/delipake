@@ -206,8 +206,8 @@ function PhasePanel(props: {
             {x.player === me
               ? `🛡 ${nameOf(x.owner)}の検問で足止め！ 代わりに盾をもらった`
               : x.owner === me
-                ? `🛡 ${nameOf(x.player)}があなたの検問で足止め！`
-                : `🛡 ${nameOf(x.player)}が${nameOf(x.owner)}の検問で足止め`}
+                ? `🛡 ${nameOf(x.player)}があなたの検問で足止め！（盾を獲得）`
+                : `🛡 ${nameOf(x.player)}が${nameOf(x.owner)}の検問で足止め（盾を獲得）`}
           </p>
         ))}
         {ctl.virusTrapped.map((owner, i) => (

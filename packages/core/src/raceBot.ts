@@ -21,7 +21,9 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  * - 構築：経由地点を順にたどる「安い道」（線のある所は安く、ない所は高い）を探し、
  *   現在地に近い順に、ストックの続くかぎり足りない線をつなぐ（線は毎ターン自動で全部回収されるので、回収・重ね塗りはしない）。
  *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（トラップも毎ターン自動で回収されるので、毎ターン置き直す）。
+ *   引っかかった相手は盾をもらうので、盾を持っている相手（盾が増えない）を先に狙う。
  *   道の近くでウイルスが動きそうなら、caution の確率で、ウイルスが踏みそうな点に検問を置いて足止めする
+ *   （自分が盾を持っていれば、ぶつかっても再送されないので、確率を下げ、ウイルスの近くを通ることもあまり嫌わない）
  *   （妨害よりこちらを先にする。自分の検問は自分のパケットを止めないので、自分の道の上でもよい）。
  * - 決定：今ある線だけで通れる範囲で、次の経由地点（さらにその先）へいちばん近づく道を選ぶ。
  *   見えているほかの人のトラップは、遠回りが短ければ避ける（見えていないトラップは知らない）。
@@ -44,6 +46,12 @@ const PATH_NOISE = 0.9;
 const TRAP_COST = 6;
 /** 目覚めているウイルスの近く（動ける3歩以内）を通る重み。ウイルスのいる点ほど重い */
 const VIRUS_NEAR_COST = [4, 3, 2, 1] as const;
+/** 盾を持っているときの重み（ぶつかっても再送されず、そのターン止まるだけなので軽い） */
+const VIRUS_NEAR_COST_SHIELDED = [2, 1.5, 1, 0.5] as const;
+/** 盾を持っているときに、ウイルスを検問で足止めしにいく確率の倍率 */
+const SHIELDED_CAUTION = 0.4;
+
+const hasShield = (state: RaceState, player: PlayerId): boolean => (state.shields ?? []).includes(player);
 
 const DIRS: readonly Point[] = [
   { x: 1, y: 0 },
@@ -131,12 +139,13 @@ export function plannedPath(
   return path;
 }
 
-/** 避けたい点の重み：その人に見えている、ほかの人のトラップと、ウイルスの近く */
+/** 避けたい点の重み：その人に見えている、ほかの人のトラップと、ウイルスの近く（盾を持っていれば軽く見る） */
 function hazardCosts(state: RaceState, player: PlayerId): Map<string, number> {
   const costs = new Map<string, number>();
   const add = (key: string, cost: number) => costs.set(key, Math.max(costs.get(key) ?? 0, cost));
   for (const t of knownTraps(state, player)) if (t.owner !== player) add(nodeKey(t.at), TRAP_COST);
-  for (const [key, d] of virusReach(state, VIRUS_NEAR_COST.length - 1)) add(key, VIRUS_NEAR_COST[d] ?? 0);
+  const near = hasShield(state, player) ? VIRUS_NEAR_COST_SHIELDED : VIRUS_NEAR_COST;
+  for (const [key, d] of virusReach(state, near.length - 1)) add(key, near[d] ?? 0);
   return costs;
 }
 
@@ -167,9 +176,13 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   // 守り（ウイルス）：道の近くで動きそうなウイルスが踏みそうな点に検問を置く
   const own = trapOf(state, player);
   const guard = virusTrapTarget(state, player, path, adds, own);
-  if (guard && random() < (options.caution ?? 0.7)) return { adds, trap: guard };
+  // 盾を持っていれば、ウイルスに当たっても再送されないので、守りに検問を使うことは減らす
+  const caution = (options.caution ?? 0.7) * (hasShield(state, player) ? SHIELDED_CAUTION : 1);
+  if (guard && random() < caution) return { adds, trap: guard };
 
-  // 妨害：トラップは毎ターン自動で回収されるので、構築のたびに置き直す
+  // 妨害：トラップは毎ターン自動で回収されるので、構築のたびに置き直す。
+  // 引っかかった相手は盾をもらうので、もう盾を持っている相手（盾が増えない）を先に狙う。
+  // 持っていない相手でもためらわない（試算では、ためらうと検問が減って損だった）
   if ((!own || own.revealed) && random() < (options.aggression ?? 0)) {
     const at = trapTarget(state, player, new Set(path.map(nodeKey)));
     if (at) return { adds, trap: at };
@@ -262,7 +275,10 @@ function closeTo(links: ReadonlyMap<string, Point[]>, from: Point, targets: Read
   return false;
 }
 
-/** いちばん先を行く相手の計画上の道の、2〜5歩先の点（自分の道と、誰かの今いる点・経由地点は避ける） */
+/**
+ * 先を行く相手の計画上の道の、2〜5歩先の点（自分の道と、誰かの今いる点・経由地点は避ける）。
+ * 盾を持っている相手（引っかけても盾が増えない）を先に、その中では先を行く順に狙う。
+ */
 function trapTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<string>): Point | null {
   const me = packetOf(state, player)!;
   const progress = (id: PlayerId) => {
@@ -271,7 +287,11 @@ function trapTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<string
   };
   const rivals = state.packets
     .filter((p) => p.player !== player && !isFinished(p, state) && progress(p.player) >= progress(me.player))
-    .sort((a, b) => progress(b.player) - progress(a.player));
+    .sort(
+      (a, b) =>
+        Number(hasShield(state, b.player)) - Number(hasShield(state, a.player)) ||
+        progress(b.player) - progress(a.player),
+    );
   const busy = new Set([
     ...state.packets.map((p) => nodeKey(p.position)),
     ...state.players.flatMap((id) => checkpointsOf(state, id).map(nodeKey)),

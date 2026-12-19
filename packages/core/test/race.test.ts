@@ -16,6 +16,7 @@ import {
   knownTraps,
   raceViewFor,
   packetOf,
+  plannedPath,
   raceStock,
   resolveBuilds,
   setBuild,
@@ -280,6 +281,19 @@ describe('standard race', () => {
       expect(s.finishes).toHaveLength(4);
       expect(s.turn).toBeLessThan(s.config.maxTurns);
     }
+  });
+
+  it('bots aim their traps at a rival who already has a shield (catching them gives no new shield)', () => {
+    const s = resolveBuilds(createStandardRace(['P1', 'P2', 'P3'], { maxTurns: 12 }, 5));
+    const build0 = { ...s, phase: 'build' as const };
+    const onPath = (state: RaceState, rival: string, at: Point | null | undefined) =>
+      !!at && plannedPath(state, rival).slice(2, 6).some((q) => q.x === at.x && q.y === at.y);
+    const opts = { aggression: 1, caution: 0, random: () => 0.5 };
+    // 盾がなければ、並んでいる相手のうち先の人（P2）を狙う
+    expect(onPath(build0, 'P2', decideRaceBuild(build0, 'P1', opts).trap)).toBe(true);
+    // P3 が盾を持っていれば、P3 を先に狙う
+    const shielded = { ...build0, shields: ['P3'] };
+    expect(onPath(shielded, 'P3', decideRaceBuild(shielded, 'P1', opts).trap)).toBe(true);
   });
 
   it('bot builds are always valid', () => {

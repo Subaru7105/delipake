@@ -9,6 +9,7 @@ import {
   packetOf,
   raceStock,
   trapOf,
+  virusReach,
   type RaceBuild,
   type RaceEdge,
   type RaceState,
@@ -38,6 +39,10 @@ const MISSING_COST = 3;
 const PATH_NOISE = 0.9;
 /** 見えているトラップの点を通る重み（避けられるなら避ける） */
 const TRAP_COST = 6;
+/** 目覚めているウイルスの近く（2歩以内）を通る重み。ウイルスのいる点ほど重い */
+const VIRUS_NEAR_COST = [4, 3, 2] as const;
+/** 眠っているウイルスの点（つなぐと目覚めさせる）を通る重み */
+const DORMANT_VIRUS_COST = 1;
 
 const DIRS: readonly Point[] = [
   { x: 1, y: 0 },
@@ -115,7 +120,7 @@ export function plannedPath(
         return weights.get(key)!;
       }
     : undefined;
-  const avoid = trapCosts(state, player, TRAP_COST);
+  const avoid = hazardCosts(state, player);
   let path: Point[] = [packet.position];
   for (const cp of checkpointsOf(state, player).slice(packet.next)) {
     const leg = cheapestPath(state, keys, path.at(-1)!, cp, MISSING_COST, noise, avoid);
@@ -125,9 +130,14 @@ export function plannedPath(
   return path;
 }
 
-/** その人に見えている、ほかの人のトラップの点 */
-function trapCosts(state: RaceState, player: PlayerId, cost: number): Map<string, number> {
-  return new Map(knownTraps(state, player).filter((t) => t.owner !== player).map((t) => [nodeKey(t.at), cost]));
+/** 避けたい点の重み：その人に見えている、ほかの人のトラップと、ウイルスの近く */
+function hazardCosts(state: RaceState, player: PlayerId): Map<string, number> {
+  const costs = new Map<string, number>();
+  const add = (key: string, cost: number) => costs.set(key, Math.max(costs.get(key) ?? 0, cost));
+  for (const t of knownTraps(state, player)) if (t.owner !== player) add(nodeKey(t.at), TRAP_COST);
+  for (const [key, d] of virusReach(state, VIRUS_NEAR_COST.length - 1)) add(key, VIRUS_NEAR_COST[d] ?? 0);
+  for (const v of state.viruses) if (v.state === 'dormant') add(nodeKey(v.at), DORMANT_VIRUS_COST);
+  return costs;
 }
 
 const pairsOf = (path: readonly Point[]): EdgePair[] => path.slice(1).map((p, i) => [path[i]!, p] as const);
@@ -243,7 +253,7 @@ export function decideRaceRoute(state: RaceState, player: PlayerId): Point[] {
   const packet = packetOf(state, player);
   if (!packet || state.phase !== 'route' || isFinished(packet, state)) return packet ? [packet.position] : [];
   const keys = new Set(state.edges.map((e) => edgeKey(e.a, e.b)));
-  const avoid = trapCosts(state, player, TRAP_COST);
+  const avoid = hazardCosts(state, player);
   let route: Point[] = [packet.position];
   const course = checkpointsOf(state, player);
   for (let next = packet.next; next < course.length; next++) {

@@ -13,6 +13,7 @@ import {
   type RaceBuild,
   type RaceState,
   type RaceTrap,
+  type RaceVirus,
 } from '@delipake/core';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { NODE_R, allSlots, boardSize, toPx, type Slot } from '../geometry';
@@ -68,6 +69,12 @@ interface Props {
   lost?: readonly EdgePair[] | null;
   /** 盤面のトラップ（省略なら race.traps）。me に見えるものだけを表示する */
   traps?: readonly RaceTrap[];
+  /** ウイルス（省略なら race.viruses） */
+  viruses?: readonly RaceVirus[];
+  /** 危ない範囲（ウイルスから回線で数歩以内の点と、その歩数）。ルート決定中に出す */
+  danger?: ReadonlyMap<string, number> | null;
+  /** ウイルスにぶつかって再送になる人（実行中） */
+  infected?: readonly PlayerId[];
   onDraw: (slot: Slot) => void;
   onRecycle: (slot: Slot) => void;
   onRecycleAll: () => void;
@@ -530,6 +537,16 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               <DraftMark key={`lost-${edgeKey(p[0], p[1])}`} pair={p} color="#f87171" text="♻" />
             ))}
 
+            {/* 危ない範囲：目覚めているウイルスから回線で数歩以内 */}
+            {props.danger && props.danger.size > 0 && (
+              <g pointerEvents="none" className="virus-danger">
+                {[...props.danger].map(([key, d]) => {
+                  const [x, y] = key.split(',').map(Number) as [number, number];
+                  return <circle key={key} cx={toPx(x)} cy={toPx(y)} r={30 - d * 4} opacity={0.32 - d * 0.07} />;
+                })}
+              </g>
+            )}
+
             {/* ノード */}
             <g fill="#cbd5e1">
               {Array.from({ length: race.config.height }, (_, y) =>
@@ -551,6 +568,13 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
             <g pointerEvents="none">
               {shownTraps.map((t) => (
                 <TrapMark key={t.owner} at={t.at} color={playerStyle(t.owner).color} draft={'draft' in t && t.draft} revealed={t.revealed} />
+              ))}
+            </g>
+
+            {/* ウイルス */}
+            <g pointerEvents="none">
+              {(props.viruses ?? race.viruses).map((v) => (
+                <VirusMark key={v.id} virus={v} />
               ))}
             </g>
 
@@ -636,6 +660,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     <PacketSprite tapeColor={st.color} pixel={3.5} />
                     {p.finished && <Badge text="✓" color="#4ade80" />}
                     {p.trapped && !p.finished && <Badge text="!" color="#f87171" />}
+                    {props.infected?.includes(p.player) && !p.finished && <Badge text="✕" color="#c026d3" />}
                   </g>
                 );
               })}
@@ -740,6 +765,42 @@ function BoardScrollbar(props: {
 }
 
 /** トラップの印：持ち主の色のとげのある円。下書きは点線、ほかの人に見つかったものは光らせる */
+/** ウイルスのドット絵（7×6）。1 が体、2 が目 */
+const VIRUS_PIXELS = [
+  '0101010',
+  '0011100',
+  '1112111',
+  '0111110',
+  '1011101',
+  '0100010',
+];
+const VIRUS_COLORS: Record<RaceVirus['state'], string> = { dormant: '#a3b1c9', active: '#f43f5e', resting: '#a78bfa' };
+
+/** ウイルス。眠り（灰色・Zzz）／目覚め（赤く震える）／休み（薄い紫） */
+function VirusMark({ virus }: { virus: RaceVirus }) {
+  const px = 5;
+  const color = VIRUS_COLORS[virus.state];
+  return (
+    <g
+      className={`virus ${virus.state}`}
+      style={{ transform: `translate(${toPx(virus.at.x)}px, ${toPx(virus.at.y)}px)` }}
+      aria-label={virus.state === 'dormant' ? '眠っているウイルス' : virus.state === 'active' ? '目覚めたウイルス' : '休んでいるウイルス'}
+    >
+      <circle r={22} fill="#0b0f1a" stroke={color} strokeWidth={2} strokeDasharray={virus.state === 'dormant' ? '4 4' : undefined} />
+      <g className="virus-body" transform={`translate(${-3.5 * px} ${-3 * px})`}>
+        {VIRUS_PIXELS.flatMap((row, y) =>
+          [...row].map((c, x) =>
+            c === '0' ? null : (
+              <rect key={`${x},${y}`} x={x * px} y={y * px} width={px} height={px} fill={c === '2' ? '#0b0f1a' : color} />
+            ),
+          ),
+        )}
+      </g>
+      {virus.state === 'dormant' && <text className="virus-zzz" x={16} y={-16}>z</text>}
+    </g>
+  );
+}
+
 function TrapMark({ at, color, draft, revealed }: { at: Point; color: string; draft: boolean; revealed: boolean }) {
   const spikes = Array.from({ length: 16 }, (_, i) => {
     const r = i % 2 === 0 ? 24 : 15;

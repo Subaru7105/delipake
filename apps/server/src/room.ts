@@ -188,7 +188,7 @@ export class Room {
     if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'cannot_start' };
     if (this.members.length < MIN_PLAYERS) return { ok: false, error: 'not_enough_players' };
 
-    this.game = createStandardRace(this.members.map((m) => m.playerId), this.course);
+    this.game = createStandardRace(this.members.map((m) => m.playerId), this.course, undefined, Math.floor(Math.random() * 2 ** 31));
     this.execution = null;
     this.lost = {};
     this.startPhase();

@@ -1,7 +1,7 @@
 import { isFinished, packetOf, type PlayerId, type Point, type RaceBuild } from '@delipake/core';
 import { TIMING } from '@delipake/protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { packetsAt, trapsAt, type RaceController } from '../race/controller';
+import { packetsAt, trapsAt, virusesAt, type RaceController } from '../race/controller';
 import { useBuildDraft } from '../race/useBuildDraft';
 import { useCountdown, usePlayback } from '../race/timing';
 import type { useConnection } from './connection';
@@ -82,6 +82,10 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     () => (!race ? [] : exec ? packetsAt(exec.base, exec.frames, played) : packetsAt(race, [], 0)),
     [race, exec, played],
   );
+  const { viruses, infected } = useMemo(
+    () => (exec ? virusesAt(exec.base, exec.frames, played) : { viruses: [...(race?.viruses ?? [])], infected: [] }),
+    [race, exec, played],
+  );
   const { sprung, traps } = useMemo(
     () => (exec ? trapsAt(exec.base, exec.frames, played) : { sprung: [], traps: [...(race?.traps ?? [])] }),
     [race, exec, played],
@@ -101,6 +105,8 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     traps,
     sprung,
     packets,
+    viruses,
+    infected,
     routes,
     execution: exec ? { played, total: exec.frames.length } : null,
     remainingMs,

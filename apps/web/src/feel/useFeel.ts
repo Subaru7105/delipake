@@ -15,6 +15,8 @@ import {
   feelTrapCaught,
   feelTrapped,
   feelTrapSet,
+  feelVirusHit,
+  feelVirusOther,
   getFeelSettings,
   subscribeFeel,
   type FeelSettings,
@@ -67,24 +69,26 @@ export function useExecutionFeel(
   me: PlayerId,
   packets: readonly RacePacketView[],
   sprung: readonly { readonly player: PlayerId; readonly owner: PlayerId }[],
+  infected: readonly PlayerId[],
   execKey: string | null,
 ): void {
   const mine = packets.find((p) => p.player === me);
-  const state = useRef<{ key: string | null; next: number; pos: Point | null; sprung: number }>({
+  const state = useRef<{ key: string | null; next: number; pos: Point | null; sprung: number; infected: number }>({
     key: null,
     next: 0,
     pos: null,
     sprung: 0,
+    infected: 0,
   });
   useEffect(() => {
     const s = state.current;
     if (execKey === null || !mine) {
-      state.current = { key: null, next: 0, pos: null, sprung: 0 };
+      state.current = { key: null, next: 0, pos: null, sprung: 0, infected: 0 };
       return;
     }
     if (s.key !== execKey) {
       // 実行の始まり：今の位置と、次に通る地点を覚える
-      state.current = { key: execKey, next: race.packets.find((p) => p.player === me)?.next ?? 0, pos: mine.position, sprung: sprung.length };
+      state.current = { key: execKey, next: race.packets.find((p) => p.player === me)?.next ?? 0, pos: mine.position, sprung: sprung.length, infected: infected.length };
       return;
     }
     if (sprung.length > s.sprung) {
@@ -93,8 +97,18 @@ export function useExecutionFeel(
       else if (fresh.some((x) => x.owner === me)) feelTrapCaught();
       s.sprung = sprung.length;
     }
+    let hitMe = false;
+    if (infected.length > s.infected) {
+      const fresh = infected.slice(s.infected);
+      hitMe = fresh.includes(me);
+      if (hitMe) feelVirusHit();
+      else feelVirusOther();
+      s.infected = infected.length;
+    }
     if (s.pos && samePoint(s.pos, mine.position)) return;
     s.pos = mine.position;
+    // 再送で中継局へ戻るときは鳴らさない（戻った中継局を通過したことにしない）
+    if (hitMe || infected.includes(me)) return;
     const course = checkpointsOf(race, me);
     const target = course[s.next];
     if (target && samePoint(target, mine.position)) {
@@ -102,5 +116,5 @@ export function useExecutionFeel(
       if (s.next >= course.length) feelFinish();
       else feelPassCheckpoint();
     } else if (!mine.trapped) feelMove();
-  }, [execKey, mine?.position.x, mine?.position.y, mine?.trapped, sprung.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [execKey, mine?.position.x, mine?.position.y, mine?.trapped, sprung.length, infected.length]); // eslint-disable-line react-hooks/exhaustive-deps
 }

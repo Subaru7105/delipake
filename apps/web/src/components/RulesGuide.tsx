@@ -3,6 +3,7 @@ import {
   edgeKey,
   edgesWithBuild,
   RACE_DEFAULTS,
+  virusReach,
   samePoint,
   stockAfter,
   type EdgePair,
@@ -10,6 +11,7 @@ import {
   type Point,
   type RaceBuild,
   type RaceState,
+  type RaceVirus,
 } from '@delipake/core';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { boardSize, toPx, type Slot } from '../geometry';
@@ -47,6 +49,10 @@ interface Scene {
   readonly selected?: Slot | null;
   /** 選んだ点（トラップの吹き出し） */
   readonly selectedNode?: Point | null;
+  /** ウイルスにぶつかった人（バッジを出す） */
+  readonly infected?: readonly PlayerId[];
+  /** 危ない範囲を出す */
+  readonly danger?: boolean;
   /** 盤面の下に出す短い説明 */
   readonly note?: string;
   /** ここから盤面を作り直す（パケットが逆戻りするアニメーションを出さない） */
@@ -92,6 +98,8 @@ function moved(race: RaceState, where: readonly [PlayerId, Point, number][]): Ra
 }
 
 const build = (adds: EdgePair[], removes: EdgePair[] = []): RaceBuild => ({ adds, removes });
+const virus = (at: Point, state: RaceVirus['state']): RaceVirus => ({ id: 0, at, prev: null, state, restUntil: 0 });
+const withVirus = (race: RaceState, v: RaceVirus): RaceState => ({ ...race, viruses: [v] });
 
 /** 下書きを反映した線で、from から to まで行けるか */
 function reachable(race: RaceState, b: RaceBuild, from: Point, to: Point): boolean {
@@ -316,6 +324,38 @@ const DEMOS: readonly Demo[] = [
     },
   },
   {
+    title: 'ウイルス',
+    text: 'コースのところどころにウイルスが眠っています。誰かがその点に回線をつなぐと目覚め、実行中に回線の上をうろつきます（中継局と宛先には入りません）。荷物がぶつかると（すれ違いも）データ破損で、最後に通った中継局から再送。回線を全部外すと、また眠ります。',
+    scenes: () => {
+      const VP = P(3, 1);
+      const before = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1']], 1);
+      const lines = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), VP, 'P1']], 1);
+      const mine = [P(0, 1), P(1, 1), P(2, 1)];
+      const routes = new Map<PlayerId, readonly Point[]>([['P1', mine]]);
+      const at1 = (p: Point) => [at('P1', p)];
+      return [
+        {
+          ms: 1500, race: withVirus(before, virus(VP, 'dormant')), packets: at1(P(0, 1)), mode: 'build',
+          build: build([[P(2, 1), VP]]), reset: true, note: '眠っているウイルスに回線をつなぐと…',
+        },
+        { ms: 1800, race: withVirus(lines, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'route', route: mine, danger: true, note: '目覚めた！ 赤い所は危ない範囲' },
+        { ms: 600, race: withVirus(lines, virus(P(2, 1), 'active')), packets: at1(P(1, 1)), route: mine.slice(1), routes, note: '実行：ウイルスも同時に動く' },
+        {
+          ms: 1600, race: withVirus(lines, virus(P(1, 1), 'resting')), packets: at1(P(2, 1)), routes, infected: ['P1'],
+          note: 'すれ違った！ データ破損',
+        },
+        { ms: 1800, race: withVirus(lines, virus(P(1, 1), 'resting')), packets: at1(P(0, 1)), note: '最後に通った中継局（なければスタート）から再送' },
+      ];
+    },
+    practice: {
+      mode: 'build',
+      task: '自分の線を回収して、目覚めたウイルスを回線から切り離そう',
+      success: 'できました！ 回線がなくなると、ウイルスは眠ります',
+      race: () => withVirus(course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), P(3, 1), 'P1']], 1), virus(P(3, 1), 'active')),
+      done: (race, b) => !edgesWithBuild(race, 'P1', b).some((x) => samePoint(x.a, P(3, 1)) || samePoint(x.b, P(3, 1))),
+    },
+  },
+  {
     title: '実行',
     text: `全員が決めた道を最後まで同時に進みます。コマどうしはぶつからず、同じ点にも入れます。ほかの人の中継局は素通りします。同じターンに届いたら少ない歩数の人が上。${RACE_DEFAULTS.maxTurns}ターンで決着しなければ、進み具合で順位が決まります。`,
     scenes: () => {
@@ -385,6 +425,8 @@ function DemoPlayer({ demo }: { demo: Demo }) {
           build={scene.build ?? null}
           route={scene.route ?? null}
           routes={scene.routes ?? null}
+          danger={scene.danger ? virusReach(scene.race) : null}
+          infected={scene.infected ?? []}
           onDraw={noop}
           onRecycle={noop}
           onRecycleAll={noop}

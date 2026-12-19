@@ -1,6 +1,7 @@
 import {
   isFinished,
   trapsAfterMoves,
+  virusesAfterFrames,
   type EdgePair,
   type PlayerId,
   type Point,
@@ -8,6 +9,7 @@ import {
   type RaceFrame,
   type RaceState,
   type RaceTrap,
+  type RaceVirus,
 } from '@delipake/core';
 import type { Slot } from '../geometry';
 import type { RacePacketView } from './RaceBoard';
@@ -26,6 +28,10 @@ export interface RaceController {
   /** 実行中にトラップを踏んだ人と、そのトラップの持ち主 */
   readonly sprung: readonly { readonly player: PlayerId; readonly owner: PlayerId }[];
   readonly packets: readonly RacePacketView[];
+  /** ウイルス（実行中は、その歩までの位置と状態） */
+  readonly viruses: readonly RaceVirus[];
+  /** 実行中にウイルスにぶつかって再送になった人 */
+  readonly infected: readonly PlayerId[];
   /** 実行中に見せる全員の道 */
   readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
   readonly execution: { readonly played: number; readonly total: number } | null;
@@ -82,5 +88,17 @@ export function trapsAt(
   return {
     sprung: moves.flatMap((m) => (m.trapped ? [{ player: m.player, owner: m.trapped }] : [])),
     traps: trapsAfterMoves(base.traps, moves),
+  };
+}
+
+/** 実行の再生途中のウイルスと、それまでにぶつかった人 */
+export function virusesAt(
+  base: RaceState,
+  frames: readonly RaceFrame[],
+  played: number,
+): { viruses: RaceVirus[]; infected: PlayerId[] } {
+  return {
+    viruses: virusesAfterFrames(base.viruses, frames, played, base.turn),
+    infected: frames.slice(0, played).flatMap((f) => (f.viruses ?? []).flatMap((v) => v.hits)),
   };
 }

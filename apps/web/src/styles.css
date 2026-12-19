@@ -564,6 +564,18 @@ legend { color: var(--muted); padding: 0 6px; }
 .node-selected { fill: none; stroke: #fff; stroke-width: 3; stroke-dasharray: 6 5; }
 .board text.trap-text { font-size: 22px; font-weight: 900; }
 .trap.draft { opacity: 0.75; }
+.virus { transition: transform 260ms ease-out; }
+.virus.dormant { opacity: 0.95; }
+.virus.resting { opacity: 0.55; }
+.virus.active .virus-body { animation: virus-glitch 0.5s steps(2) infinite; }
+.board text.virus-zzz { font-size: 16px; font-weight: 800; fill: #94a3b8; }
+.virus-danger circle { fill: #f43f5e; }
+@keyframes virus-glitch {
+  0% { transform: translate(-17.5px, -15px); }
+  25% { transform: translate(-15.5px, -16px); }
+  50% { transform: translate(-19px, -14px); }
+  75% { transform: translate(-17px, -13px); }
+}
 .trap.revealed polygon { stroke-width: 4; }
 .race-board.mode-build, .race-board.mode-route { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
 .race-board.mode-build { cursor: crosshair; }
@@ -629,7 +641,8 @@ legend { color: var(--muted); padding: 0 6px; }
 
 @media (prefers-reduced-motion: reduce) {
   html::before, body::before { animation: none; }
-  .packet, .timer-fill, .stick-knob { transition: none; }
+  .packet, .timer-fill, .stick-knob, .virus { transition: none; }
+  .virus.active .virus-body { animation: none; }
   .edge-draft { animation: none; }
   .preview-path, .active-ring, .mascots svg, .turn-order li.now .turn-order-sprite, .turn-order li.round-sep.moving, .timer.warn { animation: none; }
   .demo-finger, .demo-stick-knob { transition: none; }

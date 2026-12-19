@@ -21,7 +21,7 @@ import { TIMING } from '@delipake/protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PLAYER_STYLES } from '../theme';
 import { usePausableClock, useTicker } from '../cpu/clock';
-import { packetsAt, trapsAt, type RaceController } from './controller';
+import { packetsAt, trapsAt, virusesAt, type RaceController } from './controller';
 import { useBuildDraft } from './useBuildDraft';
 
 /** ルート構築フェーズの制限時間 */
@@ -86,7 +86,7 @@ export function useRaceGame() {
 
   const start = useCallback(
     (playerCount: number, withTimer: boolean, courseId: RaceCourseId) => {
-      setRace(createStandardRace(PLAYER_STYLES.slice(0, playerCount).map((p) => p.id), courseId));
+      setRace(createStandardRace(PLAYER_STYLES.slice(0, playerCount).map((p) => p.id), courseId, undefined, Math.floor(Math.random() * 2 ** 31)));
       setCourse(courseId);
       setMatch((m) => m + 1);
       setTimerEnabled(withTimer);
@@ -226,6 +226,11 @@ export function useRaceGame() {
     [race, execution, played],
   );
 
+  const { viruses, infected } = useMemo(
+    () => (execution ? virusesAt(execution.base, execution.frames, played) : { viruses: [...(race?.viruses ?? [])], infected: [] }),
+    [race, execution, played],
+  );
+
   const finished = race?.phase === 'finished' && !execution;
   const controller: RaceController | null = race
     ? {
@@ -238,6 +243,8 @@ export function useRaceGame() {
         traps,
         sprung,
         packets,
+        viruses,
+        infected,
         routes: execution?.routes ?? null,
         execution: execution ? { played, total: execution.frames.length } : null,
         remainingMs,

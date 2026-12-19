@@ -64,6 +64,33 @@ export interface RaceTrap {
   readonly revealed: boolean;
 }
 
+/**
+ * ウイルス（マルウェア）。眠っている点に回線がつながると目覚め、実行中に回線の上をランダムに動く。
+ * 荷物にぶつかると、その荷物は最後に通った中継局（なければスタート）へ戻される（再送）。
+ */
+export type RaceVirusState = 'dormant' | 'active' | 'resting';
+
+export interface RaceVirus {
+  readonly id: number;
+  readonly at: Point;
+  /** 直前にいた点（引き返しにくくする） */
+  readonly prev: Point | null;
+  readonly state: RaceVirusState;
+  /** 休み（resting）を続ける最後のターン */
+  readonly restUntil: number;
+}
+
+/** ウイルスが1回の実行で動く歩数の上限 */
+export const VIRUS_STEPS = 6;
+
+export interface RaceVirusMove {
+  readonly id: number;
+  readonly from: Point;
+  readonly to: Point;
+  /** この1歩でぶつかった荷物の持ち主 */
+  readonly hits: readonly PlayerId[];
+}
+
 export interface RaceFinish {
   readonly player: PlayerId;
   readonly turn: number;
@@ -82,6 +109,12 @@ export interface RaceState {
   readonly packets: readonly RacePacket[];
   /** 仕掛けられたトラップ（踏まれるまでは本人にしか見せない） */
   readonly traps: readonly RaceTrap[];
+  /** ウイルス（全員に見せる） */
+  readonly viruses: readonly RaceVirus[];
+  /** 人ごとのスタート（再送で戻る先） */
+  readonly starts: Readonly<Record<PlayerId, Point>>;
+  /** ウイルスの動きを決める乱数の状態（オンラインでも全員の画面がそろう） */
+  readonly seed: number;
   /** 1始まり */
   readonly turn: number;
   readonly phase: RacePhase;
@@ -128,12 +161,16 @@ export interface RaceMove {
   readonly finished: boolean;
   /** この1歩で踏んだトラップの持ち主（踏んだらそこで止まる） */
   readonly trapped: PlayerId | null;
+  /** ウイルスにぶつかって、最後に通った中継局（なければスタート）へ戻る1歩 */
+  readonly resend?: true;
 }
 
 export interface RaceFrame {
   /** 1始まり */
   readonly step: number;
   readonly moves: readonly RaceMove[];
+  /** この歩でのウイルスの動き（動いたか、ぶつかったものだけ） */
+  readonly viruses?: readonly RaceVirusMove[];
 }
 
 export const EMPTY_BUILD: RaceBuild = { adds: [], removes: [] };
@@ -144,6 +181,10 @@ export interface RaceSetup {
   readonly config?: Partial<RaceConfig> & Pick<RaceConfig, 'width' | 'height'>;
   readonly players: readonly { readonly id: PlayerId; readonly start: Point; readonly checkpoints: readonly Point[] }[];
   readonly initialEdges?: readonly EdgePair[];
+  /** ウイルスの最初の位置（眠った状態で置く） */
+  readonly viruses?: readonly Point[];
+  /** ウイルスの動きの乱数の種 */
+  readonly seed?: number;
 }
 
 export function createRace(setup: RaceSetup): RaceState {
@@ -164,6 +205,9 @@ export function createRace(setup: RaceSetup): RaceState {
     checkpoints: Object.fromEntries(setup.players.map((p) => [p.id, p.checkpoints])),
     packets: setup.players.map((p) => ({ player: p.id, position: p.start, next: 0 })),
     traps: [],
+    viruses: (setup.viruses ?? []).map((at, id) => ({ id, at, prev: null, state: 'dormant' as const, restUntil: 0 })),
+    starts: Object.fromEntries(setup.players.map((p) => [p.id, p.start])),
+    seed: (setup.seed ?? 1) >>> 0,
     turn: 1,
     phase: 'build',
     builds: {},
@@ -188,6 +232,8 @@ export interface RaceCourse {
   /** 席ごとの行：[スタート, 地点1, 地点2, ゴール] */
   readonly rows: readonly (readonly number[])[];
   readonly initialEdges: () => EdgePair[];
+  /** ウイルスの最初の位置。中継局・宛先・スタートとその隣、初期線の端には置かない */
+  readonly viruses: readonly Point[];
 }
 
 function h(y: number, x1: number, x2: number): EdgePair[] {
@@ -230,6 +276,7 @@ export const RACE_COURSES: Readonly<Record<RaceCourseId, RaceCourse>> = {
       // 第3区間（x 16〜24）
       ...v(21, 1, 2), ...h(3, 19, 21),
     ],
+    viruses: [{ x: 18, y: 3 }],
   },
   // 6行：中央の2行は誰の地点もない抜け道。各区間 左右8 + 上下3（合計 33、ふつうと同じ）
   wide: {
@@ -244,6 +291,8 @@ export const RACE_COURSES: Readonly<Record<RaceCourseId, RaceCourse>> = {
       ...v(10, 2, 3), ...h(0, 11, 13), ...h(5, 11, 13), ...h(1, 13, 14), ...h(4, 13, 14),
       ...v(21, 1, 2), ...v(21, 3, 4), ...h(3, 19, 21), ...h(2, 19, 21),
     ],
+    // まん中の抜け道（y = 2, 3）に、スタート寄りとゴール寄りに1体ずつ
+    viruses: [{ x: 3, y: 2 }, { x: 22, y: 3 }],
   },
 };
 
@@ -252,6 +301,7 @@ export function createStandardRace(
   playerIds: readonly PlayerId[],
   courseId: RaceCourseId = 'normal',
   config?: Partial<Omit<RaceConfig, 'width' | 'height'>>,
+  seed = 1,
 ): RaceState {
   const course = RACE_COURSES[courseId];
   if (playerIds.length < 1 || playerIds.length > course.rows.length) {
@@ -268,6 +318,8 @@ export function createStandardRace(
       };
     }),
     initialEdges: course.initialEdges(),
+    viruses: course.viruses,
+    seed,
   });
 }
 
@@ -401,7 +453,11 @@ export function resolveBuilds(state: RaceState): RaceState {
     traps = traps.filter((t) => t.owner !== player);
     if (build.trap) traps = [...traps, { owner: player, at: build.trap, revealed: false }];
   }
-  return { ...state, edges, traps, builds: {}, routes: {}, phase: 'route' };
+  const viruses = state.viruses.map((v): RaceVirus => {
+    if (v.state === 'resting' && state.turn <= v.restUntil) return v;
+    return { ...v, state: edges.some((e) => samePoint(e.a, v.at) || samePoint(e.b, v.at)) ? 'active' : 'dormant' };
+  });
+  return { ...state, edges, traps, viruses, builds: {}, routes: {}, phase: 'route' };
 }
 
 // ---------- ルート決定フェーズ ----------
@@ -444,7 +500,7 @@ export function closeRoutes(state: RaceState): RaceState {
  */
 export function executeRace(state: RaceState): { state: RaceState; frames: RaceFrame[] } {
   if (state.phase !== 'execute') return { state, frames: [] };
-  const sprung = new Set<PlayerId>();
+  // 1. 荷物ごとに、道をたどった歩（トラップを踏んだらそこまで）
   const runs = state.packets.map((packet) => {
     const moves: RaceMove[] = [];
     const course = checkpointsOf(state, packet.player);
@@ -461,33 +517,166 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
       const trap = state.traps.find((t) => t.owner !== packet.player && samePoint(t.at, to));
       moves.push({ player: packet.player, from: position, to, checkpoint, finished: next >= goal, trapped: trap?.owner ?? null });
       position = to;
-      if (trap) {
-        sprung.add(trap.owner);
-        break;
-      }
+      if (trap) break;
     }
-    return { moves, packet: { ...packet, position, next } };
+    return { packet, moves };
   });
 
+  // 2. 1歩ずつ進めながら、ウイルスを動かしてぶつかったか調べる
+  const blocked = virusBlocked(state);
+  let seed = state.seed;
+  const viruses = state.viruses.map((v) => ({ ...v }));
+  const positions = new Map(state.packets.map((p) => [p.player, p.position]));
+  const done = new Set(state.packets.filter((p) => isFinished(p, state)).map((p) => p.player));
+  const hitAt = new Map<PlayerId, number>();
   const frames: RaceFrame[] = [];
   const longest = Math.max(0, ...runs.map((r) => r.moves.length));
   for (let i = 0; i < longest; i++) {
-    frames.push({ step: i + 1, moves: runs.flatMap((r) => (r.moves[i] ? [r.moves[i]!] : [])) });
+    const moves: RaceMove[] = [];
+    for (const r of runs) {
+      const m = hitAt.has(r.packet.player) ? undefined : r.moves[i];
+      if (!m) continue;
+      moves.push(m);
+      positions.set(m.player, m.to);
+      if (m.finished) done.add(m.player);
+    }
+    const virusMoves: RaceVirusMove[] = [];
+    for (const v of viruses) {
+      if (v.state !== 'active') continue;
+      const from = v.at;
+      if (i < VIRUS_STEPS) {
+        const options = linkedPoints(state.edges, v.at).filter((q) => !blocked.has(nodeKey(q)));
+        const forward = options.filter((q) => !v.prev || !samePoint(q, v.prev));
+        const pool = forward.length > 0 ? forward : options;
+        if (pool.length > 0) {
+          const [rand, nextSeed] = nextRandom(seed);
+          seed = nextSeed;
+          v.prev = from;
+          v.at = pool[Math.floor(rand * pool.length)]!;
+        }
+      }
+      const hits: PlayerId[] = [];
+      for (const r of runs) {
+        const player = r.packet.player;
+        if (done.has(player) || hitAt.has(player)) continue;
+        const m = moves.find((x) => x.player === player);
+        const crossed = !!m && samePoint(m.from, v.at) && samePoint(m.to, from);
+        if (samePoint(positions.get(player)!, v.at) || crossed) hits.push(player);
+      }
+      for (const player of hits) hitAt.set(player, i);
+      if (hits.length > 0) {
+        v.state = 'resting';
+        v.restUntil = state.turn + 1;
+      }
+      if (!samePoint(from, v.at) || hits.length > 0) virusMoves.push({ id: v.id, from, to: v.at, hits });
+    }
+    frames.push({ step: i + 1, moves, ...(virusMoves.length > 0 ? { viruses: virusMoves } : {}) });
   }
 
+  // 3. ぶつかった荷物は、ぶつかった歩までで止まり、最後に通った中継局（なければスタート）へ戻る
+  const resends: RaceMove[] = [];
+  const results = runs.map((r) => {
+    const player = r.packet.player;
+    const hit = hitAt.get(player);
+    const moves = hit === undefined ? r.moves : r.moves.slice(0, hit + 1);
+    let position = moves.at(-1)?.to ?? r.packet.position;
+    const next = r.packet.next + moves.filter((m) => m.checkpoint !== null).length;
+    if (hit !== undefined) {
+      const back = next > 0 ? checkpointsOf(state, player)[next - 1]! : (state.starts[player] ?? r.packet.position);
+      if (!samePoint(back, position)) {
+        resends.push({ player, from: position, to: back, checkpoint: null, finished: false, trapped: null, resend: true });
+      }
+      position = back;
+    }
+    return { moves, packet: { ...r.packet, position, next } };
+  });
+  if (resends.length > 0) frames.push({ step: frames.length + 1, moves: resends });
+
   const finishes = [...state.finishes];
-  for (const r of runs) {
+  const sprung = new Set<PlayerId>();
+  for (const r of results) {
     const idx = r.moves.findIndex((m) => m.finished);
     if (idx >= 0) finishes.push({ player: r.packet.player, turn: state.turn, step: idx + 1 });
+    for (const m of r.moves) if (m.trapped) sprung.add(m.trapped);
   }
-  const packets = runs.map((r) => r.packet);
+  const packets = results.map((r) => r.packet);
   const traps = state.traps.map((t) => (sprung.has(t.owner) && !t.revealed ? { ...t, revealed: true } : t));
-  const after: RaceState = { ...state, packets, finishes, traps, routes: {} };
+  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {} };
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }
     : { ...after, phase: 'build', turn: state.turn + 1 };
   return { state: next, frames };
+}
+
+// ---------- ウイルス ----------
+
+/** 乱数（mulberry32）：[0, 1) の値と、次の状態 */
+function nextRandom(seed: number): [number, number] {
+  const t = (seed + 0x6d2b79f5) >>> 0;
+  let r = Math.imul(t ^ (t >>> 15), 1 | t);
+  r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+  return [((r ^ (r >>> 14)) >>> 0) / 4294967296, t];
+}
+
+/** ウイルスが入れない点（誰かの中継局・宛先） */
+function virusBlocked(state: Pick<RaceState, 'checkpoints'>): Set<string> {
+  return new Set(Object.values(state.checkpoints).flatMap((cps) => cps.map(nodeKey)));
+}
+
+/** 回線でつながった隣の点 */
+function linkedPoints(edges: readonly RaceEdge[], p: Point): Point[] {
+  const out: Point[] = [];
+  for (const e of edges) {
+    if (samePoint(e.a, p)) out.push(e.b);
+    else if (samePoint(e.b, p)) out.push(e.a);
+  }
+  return out;
+}
+
+/**
+ * 目覚めているウイルスから、回線で steps 歩以内に行ける点と、その歩数（危ない範囲の目安）。
+ * ウイルスのいる点は 0。中継局・宛先には入らない。
+ */
+export function virusReach(state: Pick<RaceState, 'edges' | 'viruses' | 'checkpoints'>, steps = 3): Map<string, number> {
+  const blocked = virusBlocked(state);
+  const dist = new Map<string, number>();
+  for (const v of state.viruses) {
+    if (v.state !== 'active') continue;
+    const queue: [Point, number][] = [[v.at, 0]];
+    const seen = new Set([nodeKey(v.at)]);
+    while (queue.length > 0) {
+      const [p, d] = queue.shift()!;
+      const key = nodeKey(p);
+      if ((dist.get(key) ?? Infinity) > d) dist.set(key, d);
+      if (d >= steps) continue;
+      for (const q of linkedPoints(state.edges, p)) {
+        const k = nodeKey(q);
+        if (seen.has(k) || blocked.has(k)) continue;
+        seen.add(k);
+        queue.push([q, d + 1]);
+      }
+    }
+  }
+  return dist;
+}
+
+/** 実行の再生途中のウイルス */
+export function virusesAfterFrames(viruses: readonly RaceVirus[], frames: readonly RaceFrame[], played: number, turn: number): RaceVirus[] {
+  const out = new Map(viruses.map((v) => [v.id, v]));
+  for (const f of frames.slice(0, played)) {
+    for (const m of f.viruses ?? []) {
+      const v = out.get(m.id);
+      if (!v) continue;
+      out.set(m.id, {
+        ...v,
+        prev: samePoint(m.from, m.to) ? v.prev : m.from,
+        at: m.to,
+        ...(m.hits.length > 0 ? { state: 'resting' as const, restUntil: turn + 1 } : {}),
+      });
+    }
+  }
+  return [...out.values()];
 }
 
 /**

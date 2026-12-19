@@ -21,6 +21,7 @@ import {
   setRoute,
   stockAfter,
   trapOf,
+  virusReach,
   type EdgePair,
   type Point,
   type RaceBuild,
@@ -271,6 +272,90 @@ describe('standard race', () => {
         if (!isFinished(packetOf(s, id)!, s)) s = route(s, id, decideRaceRoute(s, id));
       }
       s = executeRace(closeRoutes(s)).state;
+    }
+  });
+});
+
+describe('viruses', () => {
+  const row = (y: number, x1: number, x2: number): EdgePair[] =>
+    Array.from({ length: x2 - x1 }, (_, i) => e(x1 + i, y, x1 + i + 1, y));
+
+  it('wakes when a line touches it and sleeps when the lines are gone', () => {
+    const base = createRace({
+      config: { width: 5, height: 3, stock: 3 },
+      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(4, 0)] }],
+      viruses: [p(2, 2)],
+    });
+    expect(resolveBuilds(base).viruses[0]!.state).toBe('dormant');
+    const woke = resolveBuilds(build(base, 'A', [e(2, 1, 2, 2)]));
+    expect(woke.viruses[0]!.state).toBe('active');
+    const asleep = resolveBuilds({ ...build(base, 'A', []), edges: [], viruses: woke.viruses });
+    expect(asleep.viruses[0]!.state).toBe('dormant');
+  });
+
+  it('hits a packet it crosses on a line, sends it back to the start, then rests a turn', () => {
+    let s = createRace({
+      config: { width: 7, height: 1 },
+      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(6, 0)] }],
+      initialEdges: row(0, 0, 6),
+      viruses: [p(5, 0)],
+    });
+    s = resolveBuilds(s);
+    expect(s.viruses[0]!.state).toBe('active');
+    s = route(s, 'A', [p(0, 0), p(1, 0), p(2, 0), p(3, 0), p(4, 0)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    // 1歩目：A(1,0) V(4,0)／2歩目：A(2,0) V(3,0)／3歩目：A(2→3) と V(3→2) がすれ違う
+    expect(frames[2]!.viruses).toEqual([{ id: 0, from: p(3, 0), to: p(2, 0), hits: ['A'] }]);
+    expect(frames.at(-1)!.moves).toEqual([
+      { player: 'A', from: p(3, 0), to: p(0, 0), checkpoint: null, finished: false, trapped: null, resend: true },
+    ]);
+    expect(packetOf(state, 'A')!.position).toEqual(p(0, 0));
+    expect(state.viruses[0]).toMatchObject({ state: 'resting', restUntil: 2, at: p(2, 0) });
+    // 次のターンは休み、その次の締め切りで目覚め直す
+    const t2 = resolveBuilds(state);
+    expect(t2.viruses[0]!.state).toBe('resting');
+    const t3 = resolveBuilds({ ...t2, phase: 'build', turn: 3 });
+    expect(t3.viruses[0]!.state).toBe('active');
+  });
+
+  it('sends a packet back to the last checkpoint it passed, and stays out of checkpoints', () => {
+    let s = createRace({
+      config: { width: 7, height: 2 },
+      players: [
+        { id: 'A', start: p(0, 0), checkpoints: [p(1, 0), p(6, 0)] },
+        { id: 'B', start: p(0, 1), checkpoints: [p(6, 1)] },
+      ],
+      initialEdges: [...row(0, 0, 6), ...row(1, 0, 6)],
+      viruses: [p(5, 0)],
+    });
+    s = { ...s, packets: s.packets.map((x) => (x.player === 'A' ? { ...x, position: p(3, 0), next: 1 } : x)) };
+    s = resolveBuilds(s);
+    s = route(s, 'B', [p(0, 1), p(1, 1), p(2, 1)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    // ゴール (6,0) には入れないので (4,0) → (3,0) と進み、待っていた A にぶつかる
+    expect(frames[1]!.viruses?.[0]?.hits).toEqual(['A']);
+    expect(packetOf(state, 'A')).toMatchObject({ position: p(1, 0), next: 1 });
+    expect(packetOf(state, 'B')!.position).toEqual(p(2, 1));
+  });
+
+  it('shows the danger area within a few steps of awake viruses', () => {
+    const s = createRace({
+      config: { width: 6, height: 1 },
+      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(5, 0)] }],
+      initialEdges: row(0, 0, 5),
+      viruses: [p(2, 0)],
+    });
+    const awake = resolveBuilds(s);
+    const reach = virusReach(awake, 2);
+    expect([...reach.entries()].sort()).toEqual([['0,0', 2], ['1,0', 1], ['2,0', 0], ['3,0', 1], ['4,0', 2]].sort());
+  });
+
+  it.each(RACE_COURSE_IDS)('places standard viruses away from checkpoints, starts and initial lines (%s)', (course) => {
+    const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course);
+    const near = [...Object.values(s.checkpoints).flat(), ...Object.values(s.starts)];
+    for (const v of s.viruses) {
+      expect(near.every((q) => Math.abs(q.x - v.at.x) + Math.abs(q.y - v.at.y) > 1)).toBe(true);
+      expect(s.edges.some((x) => (x.a.x === v.at.x && x.a.y === v.at.y) || (x.b.x === v.at.x && x.b.y === v.at.y))).toBe(false);
     }
   });
 });

@@ -253,6 +253,26 @@ export function feelTrapCaught(): void {
   haptic([20, 40, 40]);
 }
 
+/** ウイルスが目覚めた */
+export function feelVirusWake(): void {
+  tone(220, { dur: 0.12, type: 'sawtooth', gain: 0.06, to: 330 });
+  tone(233, { at: 0.1, dur: 0.14, type: 'sawtooth', gain: 0.06, to: 175 });
+  haptic([25, 50, 25]);
+}
+
+/** 自分の荷物がウイルスにぶつかった（データ破損） */
+export function feelVirusHit(): void {
+  [0, 0.05, 0.1, 0.15].forEach((at, i) => tone(i % 2 ? 140 : 620, { at, dur: 0.05, type: 'square', gain: 0.09 }));
+  tone(300, { at: 0.2, dur: 0.35, type: 'sawtooth', gain: 0.08, to: 60 });
+  haptic([30, 30, 30, 30, 120]);
+}
+
+/** ほかの人の荷物がウイルスにぶつかった */
+export function feelVirusOther(): void {
+  tone(520, { dur: 0.06, type: 'square', gain: 0.05 });
+  tone(180, { at: 0.06, dur: 0.12, type: 'square', gain: 0.05 });
+}
+
 /** 残り時間がわずか */
 export function feelWarn(): void {
   tone(880, { dur: 0.1, type: 'square', gain: 0.05 });

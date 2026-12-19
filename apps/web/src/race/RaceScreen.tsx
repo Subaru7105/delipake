@@ -1,5 +1,6 @@
 import { checkpointsOf, nodeKey, stockAfter, trapOf, virusReach, type PlayerId, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ConfirmButton } from '../components/game/ConfirmButton';
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
@@ -210,9 +211,14 @@ function PhasePanel(props: {
           <StockMeter race={race} me={me} ctl={ctl} />
           <TrapStatus ctl={ctl} />
         </div>
-        <button className="primary end-turn" onClick={ctl.ready} disabled={ctl.waiting}>
-          {ctl.waiting ? 'ほかの人を待っています…' : '準備OK（締め切る）'}
-        </button>
+        {/* 押し間違えると構築がそこで終わるので、2回押しで締め切る */}
+        <ConfirmButton
+          className="primary end-turn"
+          label={ctl.waiting ? 'ほかの人を待っています…' : '準備OK（締め切る）'}
+          armedLabel="もう一度押して締め切る"
+          onConfirm={ctl.ready}
+          disabled={ctl.waiting}
+        />
       </div>
     );
   }

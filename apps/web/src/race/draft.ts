@@ -23,7 +23,7 @@ import type { BubbleSide } from '../components/board/hitTest';
 
 /**
  * 一斉レースの操作の決まり（画面に依存しない部分）。
- * - 構築：つなぐ（重ね塗り）・自分の線の回収・トラップの下書き。ストックの範囲で何本でも。
+ * - 構築：線のない所につなぐ・トラップの下書き。ストックの範囲で何本でも。線は毎ターン自動で全部回収される。
  * - 決定：一筆書きの道。離しても、道の先端（矢印）から続けて描ける。
  */
 
@@ -36,10 +36,10 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   edge_not_found: 'そこには線がありません',
   same_edge_twice: '同じ場所は1回だけ操作できます',
   not_own: '回収できるのは自分の線だけです',
-  already_own: '自分の線にはもう塗ってあります',
+  already_linked: 'もう線があります（そのまま通れます）',
   no_trap: '片づける検問がありません',
   trap_on_checkpoint: '中継局とゴールには検問を置けません',
-  no_stock: '手持ちの線がありません。後ろの自分の線を回収すると使えます',
+  no_stock: '手持ちの線がありません。つないだ線をやめると使えます',
   bad_route: '線のある所だけを通れます',
 };
 
@@ -53,7 +53,7 @@ function checked(state: RaceState, player: PlayerId, next: RaceBuild): DraftResu
   return error ? { ok: false, notice: RACE_ERROR_TEXT[error] } : { ok: true, next };
 }
 
-/** なぞった（または「＋ つなぐ」「重ね塗り」を押した）場所に線をつなぐ。下書き済みの場所なら取りやめる */
+/** なぞった（または「＋ つなぐ」を押した）場所に線をつなぐ。下書き済みの場所なら取りやめる */
 export function drawBuild(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): DraftResult {
   if (build.adds.some((p) => sameKey(p, slot))) {
     return { ok: true, next: { ...build, adds: build.adds.filter((p) => !sameKey(p, slot)) } };
@@ -80,12 +80,12 @@ export function recycleAllBuild(state: RaceState, player: PlayerId, build: RaceB
   return checked(state, player, { ...build, removes: [...build.removes, ...more.map((e): EdgePair => [e.a, e.b])] });
 }
 
-/** 線をすべて手持ちに戻す：この構築でつなぐ（重ね塗りする）予定の線を取りやめ、盤面の自分の線もすべて回収する */
+/** 線をすべて手持ちに戻す：この構築でつなぐ予定の線を取りやめる（盤面に自分の線が残っていれば、それも回収する） */
 export function returnAllBuild(state: RaceState, player: PlayerId, build: RaceBuild): DraftResult {
   return recycleAllBuild(state, player, { ...build, adds: [] });
 }
 
-/** この構築でつなぐ（重ね塗りする）予定の線をすべて取りやめる */
+/** この構築でつなぐ予定の線をすべて取りやめる */
 export function cancelAddsBuild(build: RaceBuild): DraftResult {
   return { ok: true, next: { ...build, adds: [] } };
 }
@@ -131,12 +131,13 @@ export function raceBubbleActions(state: RaceState, player: PlayerId, build: Rac
   }
   if (build.adds.some((p) => sameKey(p, slot))) {
     return [
-      { label: edge ? '重ね塗りをやめる' : 'つなぐのをやめる', tone: 'undo', kind: 'recycle' },
+      { label: 'つなぐのをやめる', tone: 'undo', kind: 'recycle' },
       ...(build.adds.length > 1 ? [{ label: `↺ 全部やめる +${build.adds.length}`, tone: 'cut', kind: 'cancelAdds' } as const] : []),
     ];
   }
   if (!edge) return [{ label: '＋ つなぐ', tone: 'add', kind: 'draw' }];
-  if (!own) return [{ label: '重ね塗り', tone: 'add', kind: 'draw' }];
+  // 重ね塗りはない：すでにある線はそのまま通れる
+  if (!own) return [{ label: 'もう線があります（そのまま通れます）', tone: 'undo', kind: 'draw', disabled: true }];
   const left = ownLeft(state, player, build);
   return [
     { label: '♻ 回収 +1', tone: 'undo', kind: 'recycle' },
@@ -163,7 +164,7 @@ export function bubbleSide(state: RaceState, slot: Slot): BubbleSide {
 
 /**
  * 一筆書きでなぞった点の列を、なぞり始めの下書き（base）に反映する。
- * 線のない所にだけ線をつなぐ。すでにある線（誰のものでも）と下書き済みの線は、そのまま通る（重ね塗りはしない）。
+ * 線のない所にだけ線をつなぐ。すでにある線（誰のものでも）と下書き済みの線は、そのまま通る。
  */
 export function strokeBuild(state: RaceState, base: RaceBuild, path: readonly Point[]): RaceBuild {
   const taken = new Set([...state.edges.map((e) => edgeKey(e.a, e.b)), ...base.adds.map(([a, b]) => edgeKey(a, b))]);

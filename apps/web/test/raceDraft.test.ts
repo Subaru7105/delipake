@@ -69,14 +69,15 @@ describe('build draft', () => {
     expect(r.ok).toBe(false);
   });
 
-  it('offers recycling for your own line and overpainting for others', () => {
+  it('offers recycling for your own line, and no overpainting on lines that are already there', () => {
     let s = resolveBuilds(
       (setBuild(race(), 'A', { adds: [[p(2, 0), p(3, 0)], [p(0, 1), p(1, 1)]], removes: [] }) as { state: RaceState }).state,
     );
     s = { ...s, phase: 'build' };
     const own = raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).map((a) => a.label);
     expect(own).toEqual(['♻ 回収 +1', '♻ 全部回収 +2']);
-    expect(raceBubbleActions(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).map((a) => a.label)).toEqual(['重ね塗り']);
+    expect(raceBubbleActions(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).map((a) => a.label)).toEqual(['もう線があります（そのまま通れます）']);
+    expect(raceBubbleActions(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) })[0]!.disabled).toBe(true);
     expect(raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(1, 1), b: p(2, 1) })[0]!.label).toContain('つなぐ');
     const one = recycleBuild(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) });
     expect(one.ok && one.next.removes).toHaveLength(1);

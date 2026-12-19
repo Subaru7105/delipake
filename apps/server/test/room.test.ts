@@ -261,18 +261,20 @@ describe('試合進行', () => {
     expect(guest.room.game?.traps).toEqual([{ owner: 'P1', at: pt(1, 5), revealed: true }]);
   });
 
-  it('持ち主の回収で消えた線を、見込んでいた人にルート決定中だけ知らせる', () => {
+  it('つないだ線は、実行が終わると自動で全部回収され、次のターンは手持ちが満タンに戻る', () => {
     const { host, others } = setupRoom(2);
     const guest = others[0]!;
     host.session.handle({ t: 'start' });
     host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [] } });
     allDone([host, guest]);
+    expect(guest.room.game?.edges.some((e) => e.layers.includes('P1'))).toBe(true);
     allDone([host, guest]);
     vi.advanceTimersByTime(OPTS.settleMs);
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [], removes: [line(0, 0, 1, 0)] } });
-    allDone([host, guest]);
-    expect(guest.room.lost).toEqual([line(0, 0, 1, 0)]);
+    expect(host.room.game?.phase).toBe('build');
+    expect(host.room.game?.turn).toBe(2);
+    expect(guest.room.game?.edges.some((e) => e.layers.includes('P1'))).toBe(false);
     expect(host.room.lost).toEqual([]);
+    expect(guest.room.lost).toEqual([]);
   });
 
   it('切断した人は待たずに締め切れる', () => {

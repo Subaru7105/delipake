@@ -3,14 +3,12 @@ import {
   checkpointsOf,
   EMPTY_BUILD,
   findRaceEdge,
-  hasOwnLayer,
   isFinished,
   knownTraps,
   packetOf,
   raceStock,
   trapOf,
   virusReach,
-  VIRUS_LAYER,
   VIRUS_STEPS,
   type RaceBuild,
   type RaceEdge,
@@ -21,8 +19,7 @@ import type { EdgePair, PlayerId, Point } from './types.js';
 /**
  * 一斉レースのボット。
  * - 構築：経由地点を順にたどる「安い道」（線のある所は安く、ない所は高い）を探し、
- *   現在地に近い順に足りない線をつなぐ。ストックが足りなければ、道に使わない自分の線を回収する。
- *   余ったら、道に使うほかの人の線（持ち主が回収するかもしれない）を重ね塗りして守る。
+ *   現在地に近い順に、ストックの続くかぎり足りない線をつなぐ（線は毎ターン自動で全部回収されるので、回収・重ね塗りはしない）。
  *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（踏まれて見つかったら移す）。
  *   道の近くでウイルスが動きそうなら、caution の確率で、ウイルスが踏みそうな点に検問を置いて足止めする
  *   （妨害よりこちらを先にする。自分の検問は自分のパケットを止めないので、自分の道の上でもよい）。
@@ -151,70 +148,21 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   const random = options.random ?? Math.random;
   const path = plannedPath(state, player, state.edges, random);
   const pathPairs = pairsOf(path);
-  const onPath = new Set(pathPairs.map(([a, b]) => edgeKey(a, b)));
 
+  // 線は毎ターン自動で全部回収されるので、構築の時点で盤面にあるのは初期線とウイルスの線だけ。
+  // 足りない線を現在地に近い順に、ストックの続くかぎりつなぐ
   let stock = raceStock(state, player);
   const adds: EdgePair[] = [];
   const removes: EdgePair[] = [];
-
-  // 道に使わない自分の線は回収できる（先に要らない順＝遠い後ろの線から）
-  const spare = state.edges
-    .filter((e) => hasOwnLayer(e, player) && !onPath.has(edgeKey(e.a, e.b)))
-    .sort((x, y) => Math.min(x.a.x, x.b.x) - Math.min(y.a.x, y.b.x));
-  const recycle = () => {
-    const e = spare.shift();
-    if (!e) return false;
-    removes.push([e.a, e.b]);
-    stock += 1;
-    return true;
-  };
-
-  // 足りない線を現在地に近い順に。回収できる線がなければ、道のずっと先に置いた自分の線を回収して手前に回す
-  const taken = new Set<string>();
-  const recycleAhead = (from: number) => {
-    for (let j = pathPairs.length - 1; j > from; j--) {
-      const [a, b] = pathPairs[j]!;
-      const e = findRaceEdge(state.edges, a, b);
-      if (!e || !hasOwnLayer(e, player) || taken.has(edgeKey(a, b))) continue;
-      taken.add(edgeKey(a, b));
-      removes.push([a, b]);
-      stock += 1;
-      return true;
-    }
-    return false;
-  };
   // 経由地点まで行って引き返す道では、同じ線が2回出てくる
   const adding = new Set<string>();
-  for (let i = 0; i < pathPairs.length; i++) {
-    const [a, b] = pathPairs[i]!;
+  for (const [a, b] of pathPairs) {
     const key = edgeKey(a, b);
-    if (adding.has(key)) continue;
-    if (findRaceEdge(state.edges, a, b)) {
-      if (taken.has(key)) break;
-      continue;
-    }
-    if (stock === 0 && !recycle() && !recycleAhead(i)) break;
+    if (adding.has(key) || findRaceEdge(state.edges, a, b)) continue;
+    if (stock === 0) break;
     adds.push([a, b]);
     adding.add(key);
     stock -= 1;
-  }
-
-  // 守り：道の手前の、ほかの人の線だけの線を重ね塗り（残りは次のターンへ取っておくため2本まで）
-  const used = new Set([...adds, ...removes].map(([a, b]) => edgeKey(a, b)));
-  let guards = 0;
-  for (const [a, b] of pathPairs) {
-    if (stock <= 0 || guards >= 2) break;
-    const e = findRaceEdge(state.edges, a, b);
-    // 初期線とウイルスの線は誰も回収できないので、守らなくてよい
-    const removable = !!e && e.layers.every((l) => l !== null && l !== player && l !== VIRUS_LAYER);
-    if (!e || !removable || used.has(edgeKey(a, b))) {
-      if (taken.has(edgeKey(a, b))) break;
-      continue;
-    }
-    adds.push([a, b]);
-    used.add(edgeKey(a, b));
-    stock -= 1;
-    guards += 1;
   }
 
   // 守り（ウイルス）：道の近くで動きそうなウイルスが踏みそうな点に検問を置く

@@ -2,7 +2,6 @@ import {
   checkpointsOf,
   EMPTY_BUILD,
   edgeKey,
-  findRaceEdge,
   hasOwnLayer,
   knownTraps,
   nodeKey,
@@ -670,13 +669,13 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               />
             )}
 
-            {/* 下書きの印：つなぐ ＋、重ね塗り 重、回収 ♻ */}
+            {/* 下書きの印：つなぐ ＋、回収 ♻ */}
             {draftAdds.map((p) => (
               <DraftMark
                 key={edgeKey(p[0], p[1])}
                 pair={p}
                 color={myColor}
-                text={findRaceEdge(race.edges, p[0], p[1]) ? '重' : '+'}
+                text="+"
               />
             ))}
             {draftRemoves.map((p) => (

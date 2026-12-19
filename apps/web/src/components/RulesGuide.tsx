@@ -34,7 +34,6 @@ const W = 5;
 /** 図解は3行の小さな盤面で十分に伝わるので、本番（6行）より小さくする */
 const H = 3;
 const P = (x: number, y: number): Point => ({ x, y });
-const slot = (a: Point, b: Point): Slot => ({ a, b });
 const at = (player: PlayerId, p: Point, finished = false): RacePacketView => ({ player, position: p, finished });
 
 /** 図解の1場面 */
@@ -122,7 +121,6 @@ function reachable(race: RaceState, b: RaceBuild, from: Point, to: Point): boole
   }
   return false;
 }
-const hasEdge = (list: readonly EdgePair[], a: Point, b: Point) => list.some(([x, y]) => edgeKey(x, y) === edgeKey(a, b));
 const dragAt = (x: number, y: number) => ({ x: toPx(x), y: toPx(y) });
 
 const DEMOS: readonly Demo[] = [
@@ -161,17 +159,18 @@ const DEMOS: readonly Demo[] = [
       const routes = new Map<PlayerId, readonly Point[]>([['P1', mine], ['P2', theirs]]);
       const packets = (i: number) => [at('P1', mine[Math.min(i, 3)]!), at('P2', theirs[Math.min(i, 2)]!)];
       return [
-        { ms: 1700, race: r, packets: packets(0), mode: 'build', build: b, reset: true, note: '① ルート構築：線をつなぐ・回収する' },
+        { ms: 1700, race: r, packets: packets(0), mode: 'build', build: b, reset: true, note: '① ルート構築：線をつなぐ' },
         { ms: 2000, race: built, packets: packets(0), mode: 'route', route: mine, note: '② ルート決定：みんなの線が見える。道を描く' },
         { ms: 500, race: built, packets: packets(1), route: mine.slice(1), routes, note: '③ 実行：全員が同時に進む' },
         { ms: 500, race: built, packets: packets(2), route: mine.slice(2), routes, note: '③ 実行：全員が同時に進む' },
-        { ms: 1600, race: built, packets: packets(3), route: mine.slice(3), routes, note: '③ 実行：全員が同時に進む' },
+        { ms: 1300, race: built, packets: packets(3), route: mine.slice(3), routes, note: '③ 実行：全員が同時に進む' },
+        { ms: 1700, race: r, packets: packets(3), note: '④ 線は全部手持ちに戻って、次のターンへ' },
       ];
     },
   },
   {
     title: '線をつなぐ',
-    text: `ルート構築では、点からなぞると、手持ちの線があるかぎり一筆書きで線をつなげます（すでにある線の上は、線を使わずに通れます。点と点の間をタップして「＋ つなぐ」でも可）。なぞったまま1つ前の点へ戻ると、その1本を取りやめます。線は1人${RACE_DEFAULTS.stock}本まで（手持ちの線）で、使っても増えません。まちがえたら上の「↶ 戻す」で、ひとなぞり分を取り消せます。盤面を横に動かすときは、下のスクロールバーか ‹ ›、PCならマウスのホイールを使います。`,
+    text: `ルート構築では、点からなぞると、手持ちの線があるかぎり一筆書きで線をつなげます（すでにある線の上は、線を使わずに通れます。点と点の間をタップして「＋ つなぐ」でも可）。なぞったまま1つ前の点へ戻ると、その1本を取りやめます。線は1人${RACE_DEFAULTS.stock}本（手持ちの線）です。まちがえたら上の「↶ 戻す」で、ひとなぞり分を取り消せます。盤面を横に動かすときは、下のスクロールバーか ‹ ›、PCならマウスのホイールを使います。`,
     scenes: () => {
       const r = course([[P(0, 1), P(1, 1)]], 1);
       const pk = [at('P1', P(0, 1))];
@@ -210,34 +209,18 @@ const DEMOS: readonly Demo[] = [
     },
   },
   {
-    title: '回収して使い回す',
-    text: 'ルート構築中は自分の線が光ります。自分の線をタップして「♻ 回収 +1」を押すと、手持ちの線が1本戻ります（「♻ 全部回収」でまとめて戻せます）。回収した線は締め切りで消えます。通り過ぎた後ろの線を、前に使い回そう。',
+    title: '線は毎ターン戻ってくる',
+    text: `つないだ線は、そのターンの実行が終わると、自動で全部手持ちに戻ります（誰の線も同じ。灰色の初期の線とウイルスの線は残ります）。次のターンは、また${RACE_DEFAULTS.stock}本で前へつなごう。前と同じ所を通りたいときは、もう一度つなぎます。構築中につないだ線をやめたいときは、その線をタップして「つなぐのをやめる」か、手持ちのメーターの「♻ 全部回収」で戻せます。`,
     scenes: () => {
-      const r = moved(course([[P(0, 1), P(1, 1), 'P1'], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P1']], 1), [
-        ['P1', P(2, 0), 1],
-      ]);
+      const done = moved(course([[P(0, 1), P(1, 1), 'P1'], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P1']], 1), [['P1', P(2, 0), 1]]);
+      const next = moved(course([], 1), [['P1', P(2, 0), 1]]);
       const pk = [at('P1', P(2, 0))];
-      const back = slot(P(0, 1), P(1, 1));
+      const ahead: EdgePair[] = [[P(2, 0), P(3, 0)], [P(3, 0), P(3, 1)], [P(3, 1), P(4, 1)]];
       return [
-        { ms: 900, race: r, packets: pk, mode: 'build', reset: true, note: '後ろに自分の線が残っている' },
-        { ms: 500, race: r, packets: pk, mode: 'build', finger: { x: 0.5, y: 1, down: true }, selected: back },
-        { ms: 1100, race: r, packets: pk, mode: 'build', finger: { x: 0.5, y: 1.1, down: false }, selected: back },
-        { ms: 1300, race: r, packets: pk, mode: 'build', build: build([], [[back.a, back.b]]), note: '♻ 回収：手持ち +1' },
-        {
-          ms: 1800, race: r, packets: pk, mode: 'build', build: build([[P(2, 0), P(3, 0)]], [[back.a, back.b]]),
-          note: '回収した1本を前に使う',
-        },
+        { ms: 1500, race: done, packets: pk, reset: true, note: '実行が終わった' },
+        { ms: 1700, race: next, packets: pk, mode: 'build', note: '次のターン：線は全部手持ちに戻る' },
+        { ms: 1900, race: next, packets: pk, mode: 'build', build: build(ahead), note: '戻った線で、また前へつなぐ' },
       ];
-    },
-    practice: {
-      mode: 'build',
-      task: '手持ちは1本だけ。後ろの線を回収して、ゴールまでつなごう',
-      success: 'できました！ 回収した線でゴールまでつながりました',
-      race: () => {
-        const r = moved(course([[P(0, 1), P(1, 1), 'P1'], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P1']], 1), [['P1', P(2, 0), 1]]);
-        return { ...r, config: { ...r.config, stock: 4 } };
-      },
-      done: (race, b) => reachable(race, b, P(2, 0), P(4, 1)),
     },
   },
   {
@@ -275,33 +258,37 @@ const DEMOS: readonly Demo[] = [
     },
   },
   {
-    title: '重ね塗り',
-    text: 'ほかの人の線は、持ち主が回収すると消えてしまいます。その線をタップして「重ね塗り」しておくと、回収されても線が残ります（手持ちの線を1本使います）。通りたい線の守りに。初期の線（灰色）は消えないので、重ね塗りはいりません。',
+    title: 'ほかの人の線も通れる',
+    text: 'つないだ線は、誰の線でも全員が通れます。ほかの人がつなぐ線は構築の締め切りまで見えませんが、ルート決定ではもう使えます。相手がどこにつなぎそうかを読んで、自分の線を節約したり、相手の線の先へつないだりしよう。すでに線がある所には、つなげません（そのまま通れます）。',
     scenes: () => {
-      const line = slot(P(1, 1), P(2, 1));
-      const r = course([[P(0, 1), P(1, 1)], [line.a, line.b, 'P2']]);
+      const base = course([[P(0, 1), P(1, 1)]]);
+      const shown = course([[P(0, 1), P(1, 1)], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P2'], [P(2, 0), P(3, 0), 'P2']]);
       const pk = [at('P1', P(0, 1)), at('P2', P(0, 2))];
-      const layered = course([[P(0, 1), P(1, 1)], [line.a, line.b, 'P2', 'P1']]);
-      const saved = course([[P(0, 1), P(1, 1)], [line.a, line.b, 'P1']]);
+      const way = [P(0, 1), P(1, 1), P(1, 0), P(2, 0)];
       return [
-        { ms: 800, race: r, packets: pk, mode: 'build', finger: { x: 1.5, y: 1.1, down: true }, selected: line, reset: true },
-        { ms: 1200, race: r, packets: pk, mode: 'build', finger: { x: 1.7, y: 0.6, down: false }, selected: line },
-        { ms: 1200, race: r, packets: pk, mode: 'build', build: build([[line.a, line.b]]), note: '重ね塗り' },
-        { ms: 1400, race: layered, packets: pk, note: '×2：2重になった' },
-        { ms: 1900, race: saved, packets: pk, note: '相手が回収しても、線は残る' },
+        {
+          ms: 1700, race: base, packets: pk, mode: 'build', build: build([[P(1, 1), P(1, 0)]]), reset: true,
+          note: '相手の線を当てにして、1本だけつなぐ',
+        },
+        { ms: 1600, race: shown, packets: pk, note: '締め切り：相手（ピンク）の線が見えた' },
+        { ms: 2000, race: shown, packets: pk, mode: 'route', route: way, note: '相手の線も通って地点 1 へ' },
       ];
     },
     practice: {
-      mode: 'build',
-      task: '相手（ピンク）の線をタップして「重ね塗り」してみよう',
-      success: 'できました！ 相手が回収しても、この線は残ります',
-      race: () => course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P2']]),
-      done: (_, b) => hasEdge(b.adds, P(1, 1), P(2, 1)),
+      mode: 'route',
+      task: '相手（ピンク）の線も通って、地点 1 を通ってゴールまで道を描こう',
+      success: 'できました！ 相手の線のおかげで、ゴールまで届きました',
+      race: () =>
+        course([
+          [P(0, 1), P(1, 1)], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P2'], [P(2, 0), P(3, 0), 'P2'],
+          [P(3, 0), P(3, 1), 'P2'], [P(3, 1), P(4, 1)],
+        ]),
+      done: (race, _, route) => checkpointsOnRoute(race, 'P1', route).includes(1),
     },
   },
   {
     title: 'ルートを描く',
-    text: 'ルート決定では、自分のコマから線の上をなぞって、一筆書きで道を描きます。途中で離しても、矢印の先から続けて描けます。道の途中の点を押すとそこまで戻せ、「けす」で描き直せます。持ち主に回収されて消えた線は、赤い点線で知らせます。',
+    text: 'ルート決定では、自分のコマから線の上をなぞって、一筆書きで道を描きます。途中で離しても、矢印の先から続けて描けます。道の途中の点を押すとそこまで戻せ、「けす」で描き直せます。',
     scenes: () => {
       const r = course([[P(0, 1), P(1, 1)], [P(1, 1), P(1, 0)], [P(1, 0), P(2, 0)], [P(2, 0), P(3, 0)], [P(3, 0), P(3, 1)], [P(3, 1), P(4, 1)]], 1);
       const pk = [at('P1', P(0, 1))];

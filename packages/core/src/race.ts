@@ -6,8 +6,9 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  * 横に長い1本のコースを3区間（経由地点2つ → ゴール）進む。経由地点とゴールは人ごとに違う。
  *
  * - 構築：持ち線（ストック）を使って線をつなぐ。他の人の操作は、構築が終わるまで見えない。
- *   ストックは回復しない。自分の線を回収すると1本戻る。他人の線は消せないが、持ち主が回収することはある。
- *   既にある他人の線・初期線に重ね塗りしておけば、持ち主が回収しても線は残る。
+ *   つなげるのは線のない所だけ（重ね塗りはない）。つないだ線は誰でも通れる。
+ *   全員の線は、そのターンの実行が終わると自動ですべて回収され、次の構築ではストックが満タンに戻る
+ *   （初期線とウイルスの線は残る）。前のターンと同じ所を通りたければ、もう一度つなぐ。
  *   点にトラップを1つ仕掛けられる（回収・移動できる）。仕掛けた本人にしか見えず、
  *   ほかの人が踏むとそのターンはそこで止まる。踏まれたトラップは全員に見えるようになり、その場に残る。
  * - 決定：構築の結果を見て、自分のパケットが通る道を一筆書きで決める。
@@ -48,7 +49,10 @@ export interface RacePacket {
   readonly next: number;
 }
 
-/** 構築フェーズの下書き。adds は空きならつなぐ、線があれば重ね塗り。removes は自分の線の回収 */
+/**
+ * 構築フェーズの下書き。adds は線のない所につなぐ。removes は自分の線の回収
+ * （構築の時点では自分の線は盤面に残っていないので、今は使われない。形だけ残している）
+ */
 export interface RaceBuild {
   readonly adds: readonly EdgePair[];
   readonly removes: readonly EdgePair[];
@@ -148,8 +152,8 @@ export type RaceError =
   | 'same_edge_twice'
   /** 回収できるのは自分の線だけ */
   | 'not_own'
-  /** 自分の線に重ね塗りはできない */
-  | 'already_own'
+  /** すでに線がある所にはつなげない（重ね塗りはない。そのまま通れる） */
+  | 'already_linked'
   /** 回収するトラップがない */
   | 'no_trap'
   /** 経由地点（中継局・ゴール）にはトラップを置けない */
@@ -414,7 +418,7 @@ export function checkBuild(state: RaceState, player: PlayerId, build: RaceBuild)
   }
   for (const [a, b] of build.adds) {
     const e = findRaceEdge(state.edges, a, b);
-    if (e && hasOwnLayer(e, player)) return 'already_own';
+    if (e) return 'already_linked';
   }
   if (build.trap === null && !trapOf(state, player)) return 'no_trap';
   if (build.trap && !inBounds(state.config, build.trap)) return 'out_of_bounds';
@@ -535,7 +539,7 @@ export function closeRoutes(state: RaceState): RaceState {
  * 全員が決めた道を最後まで同時に進む（パケット同士はぶつからない）。
  * 自分の次の経由地点に着いたら番号が進み（ほかの人の地点は素通り）、ゴールに着いたらそこで止まる。
  * ほかの人のトラップを踏んだら、そのターンはそこで止まり、トラップは全員に見えるようになる（その場に残る）。
- * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ次のターンの構築へ。
+ * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ全員の線を自動で回収して（初期線・ウイルスの線は残る）次のターンの構築へ。
  */
 export function executeRace(state: RaceState): { state: RaceState; frames: RaceFrame[] } {
   if (state.phase !== 'execute') return { state, frames: [] };
@@ -657,8 +661,19 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }
-    : { ...after, phase: 'build', turn: state.turn + 1 };
+    : { ...after, edges: withoutPlayerLines(after.edges), phase: 'build', turn: state.turn + 1 };
   return { state: next, frames };
+}
+
+/** 全員の線を自動で回収した盤面：初期線（null）とウイルスの線だけを残す */
+export function withoutPlayerLines(edges: readonly RaceEdge[]): RaceEdge[] {
+  const out: RaceEdge[] = [];
+  for (const e of edges) {
+    const layers = e.layers.filter((l) => l === null || l === VIRUS_LAYER);
+    if (layers.length === e.layers.length) out.push(e);
+    else if (layers.length > 0) out.push({ ...e, layers });
+  }
+  return out;
 }
 
 // ---------- ウイルス ----------

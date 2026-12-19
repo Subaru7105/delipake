@@ -46,7 +46,7 @@ export function DraftMark({ pair, color, text }: { pair: readonly [Point, Point]
   );
 }
 
-/** 重ね塗りの数（線の所有者記号の右上に出す） */
+/** 線の重なりの数（同じ所に2人以上が同時につないだとき。線の所有者記号の右上に出す） */
 export function LayerCount({ count, color }: { count: number; color: string }) {
   return (
     <g transform="translate(15 -13)" pointerEvents="none">

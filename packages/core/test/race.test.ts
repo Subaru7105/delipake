@@ -87,28 +87,44 @@ describe('stock', () => {
     expect(checkBuild(s, 'A', { adds: [e(0, 0, 0, 1)], removes: [e(2, 0, 3, 0)] })).toBeNull();
   });
 
-  it('rejects the same edge twice, removing lines that are not yours, and overpainting your own line', () => {
+  it('rejects the same edge twice, removing lines that are not yours, and linking where a line already is', () => {
     let s = small([e(1, 1, 2, 1)]);
     expect(checkBuild(s, 'A', { adds: [e(0, 0, 1, 0), e(1, 0, 0, 0)], removes: [] })).toBe('same_edge_twice');
     expect(checkBuild(s, 'A', { adds: [], removes: [e(0, 0, 1, 0)] })).toBe('edge_not_found');
     expect(checkBuild(s, 'A', { adds: [], removes: [e(1, 1, 2, 1)] })).toBe('not_own');
     expect(checkBuild(s, 'A', { adds: [e(0, 0, 2, 0)], removes: [] })).toBe('not_adjacent');
     s = { ...resolveBuilds(build(s, 'B', [e(0, 2, 1, 2)])), phase: 'build' };
-    expect(checkBuild(s, 'B', { adds: [e(0, 2, 1, 2)], removes: [] })).toBe('already_own');
+    expect(checkBuild(s, 'B', { adds: [e(0, 2, 1, 2)], removes: [] })).toBe('already_linked');
+    // 重ね塗りはない：ほかの人の線にも初期線にもつなげない
+    expect(checkBuild(s, 'A', { adds: [e(0, 2, 1, 2)], removes: [] })).toBe('already_linked');
+    expect(checkBuild(s, 'A', { adds: [e(1, 1, 2, 1)], removes: [] })).toBe('already_linked');
     expect(checkBuild(s, 'A', { adds: [], removes: [e(0, 2, 1, 2)] })).toBe('not_own');
   });
 });
 
 describe('simultaneous build', () => {
-  it('keeps a line you overpainted when its owner recycles it in the same turn', () => {
+  it('stacks both players when they link the same empty slot in the same turn', () => {
     let s = small();
-    s = { ...resolveBuilds(build(s, 'B', [e(1, 1, 2, 1)])), phase: 'build' };
-    s = build(s, 'A', [e(1, 1, 2, 1)]); // 重ね塗り
-    s = build(s, 'B', [], [e(1, 1, 2, 1)]); // 同時に持ち主が回収
+    s = build(s, 'A', [e(1, 1, 2, 1)]);
+    s = build(s, 'B', [e(1, 1, 2, 1)]);
     s = resolveBuilds(s);
-    expect(findRaceEdge(s.edges, p(1, 1), p(2, 1))?.layers).toEqual(['A']);
-    expect(raceStock(s, 'B')).toBe(3);
+    expect(findRaceEdge(s.edges, p(1, 1), p(2, 1))?.layers).toEqual(['A', 'B']);
     expect(raceStock(s, 'A')).toBe(2);
+    expect(raceStock(s, 'B')).toBe(2);
+  });
+
+  it('returns every player line to stock when the turn ends, keeping initial and virus lines', () => {
+    let s = small([e(1, 1, 2, 1)]);
+    s = build(s, 'A', [e(0, 0, 1, 0), e(1, 0, 2, 0)]);
+    s = build(s, 'B', [e(0, 2, 1, 2)]);
+    s = resolveBuilds(s);
+    s = { ...s, edges: [...s.edges, { a: p(3, 2), b: p(3, 1), layers: [VIRUS_LAYER] }] };
+    expect(raceStock(s, 'A')).toBe(1);
+    const next = executeRace(closeRoutes(s)).state;
+    expect(next.phase).toBe('build');
+    expect(raceStock(next, 'A')).toBe(3);
+    expect(raceStock(next, 'B')).toBe(3);
+    expect(next.edges.map((x) => x.layers)).toEqual([[null], [VIRUS_LAYER]]);
   });
 
   it('removes a line when its only owner recycles it', () => {
@@ -424,13 +440,12 @@ describe('viruses', () => {
       config: { width: 6, height: 2 },
       players: [
         { id: 'A', start: p(0, 0), checkpoints: [p(5, 0)] },
-        // ウイルスの左右は B の中継局（安全地帯）なので、ウイルスは上へしか動けず、線もつながない
+        // ウイルスの左右は B の中継局（安全地帯）なので、ウイルスは上へ1本つなぎ、上下にしか動けない
         { id: 'B', start: p(0, 1), checkpoints: [p(2, 1), p(4, 1)] },
       ],
       initialEdges: row(0, 0, 5),
       viruses: [p(3, 1)],
     });
-    s = { ...s, edges: [...s.edges, { a: p(3, 0), b: p(3, 1), layers: ['B'] }] };
     s = executeRace(closeRoutes(resolveBuilds(s))).state;
     expect(s.viruses[0]!.state).toBe('active');
     const careful = decideRaceBuild(s, 'A', { caution: 1, aggression: 0, random: () => 0.5 });

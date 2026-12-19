@@ -207,14 +207,8 @@ function PhasePanel(props: {
           {timer}
         </div>
         <div className="build-status">
-          <div className="build-group">
-            <StockMeter race={race} me={me} ctl={ctl} />
-            <RecycleAllButton race={race} me={me} ctl={ctl} />
-          </div>
-          <div className="build-group">
-            <TrapRecycleButton ctl={ctl} />
-            <TrapStatus ctl={ctl} />
-          </div>
+          <StockMeter race={race} me={me} ctl={ctl} />
+          <TrapStatus ctl={ctl} />
         </div>
         <button className="primary end-turn" onClick={ctl.ready} disabled={ctl.waiting}>
           {ctl.waiting ? 'ほかの人を待っています…' : '準備OK（締め切る）'}
@@ -260,19 +254,35 @@ function PhasePanel(props: {
   );
 }
 
-/** 線のストック：手持ち（明るい）・盤面に置いている（暗い）。下書きを反映して数える */
+/**
+ * 線のストック：手持ち（明るい）・盤面に置いている（暗い）。下書きを反映して数える。
+ * 手持ちに戻せる線があれば、メーターに「♻ 全部回収」を薄く重ね、押すと全部を手持ちに戻す。
+ */
 function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
   const total = race.config.stock;
   const hand = Math.max(0, Math.min(total, stockAfter(race, me, ctl.build)));
   const placed = total - hand;
-  const color = playerStyle(me).color;
+  const style = { ['--pip' as string]: playerStyle(me).color };
+  const pips = Array.from({ length: total }, (_, i) => <span key={i} className={`pip ${i < hand ? 'hand' : 'placed'}`} />);
   return (
     <div className="stock" aria-label={`線の手持ち ${hand}本、盤面 ${placed}本`}>
-      <span className="stock-pips" style={{ ['--pip' as string]: color }}>
-        {Array.from({ length: total }, (_, i) => (
-          <span key={i} className={`pip ${i < hand ? 'hand' : 'placed'}`} />
-        ))}
-      </span>
+      {placed > 0 ? (
+        <button
+          type="button"
+          className="stock-pips recall"
+          style={style}
+          onClick={ctl.returnAll}
+          aria-label={`線を全部回収（${placed}本を手持ちに戻す）`}
+          title="線を全部回収"
+        >
+          {pips}
+          <span className="recall-label" aria-hidden>♻ 全部回収</span>
+        </button>
+      ) : (
+        <span className="stock-pips" style={style}>
+          {pips}
+        </span>
+      )}
       <span className="stock-text">
         手持ち <strong>{hand}</strong>
       </span>
@@ -280,37 +290,35 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
   );
 }
 
-/** 線をすべて手持ちに戻す（つなぐ予定の線も、盤面の自分の線も） */
-function RecycleAllButton({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
-  const left = race.config.stock - stockAfter(race, me, ctl.build);
-  return (
-    <button type="button" className="build-tool" onClick={ctl.returnAll} disabled={left === 0}>
-      ♻ 全部回収{left > 0 ? ` +${left}` : ''}
-    </button>
-  );
-}
-
-/** 仕掛けている（仕掛ける予定の）検問を回収する */
-function TrapRecycleButton({ ctl }: { ctl: RaceController }) {
-  const at = draftTrap(ctl.race, ctl.me, ctl.build);
-  return (
-    <button type="button" className="build-tool" onClick={() => at && ctl.trap(at)} disabled={!at}>
-      🛡 検問を回収
-    </button>
-  );
-}
-
-/** トラップ：手持ち・仕掛け中（見えていない）・見つかった */
+/**
+ * トラップ：手持ちなら「検問 手持ち」の表示。仕掛けたら（下書きを含む）「検問を回収」のボタンに変わり、押すと片づける。
+ * 踏まれて見つかった検問は赤く表示する。
+ */
 function TrapStatus({ ctl }: { ctl: RaceController }) {
   const at = draftTrap(ctl.race, ctl.me, ctl.build);
   const placed = trapOf(ctl.race, ctl.me);
   const found = !!placed && !!at && placed.revealed && placed.at.x === at.x && placed.at.y === at.y;
-  const text = !at ? '手持ち' : found ? 'バレた' : '設置中';
+  const style = { ['--trap' as string]: playerStyle(ctl.me).color };
+  const icon = <span className="trap-icon" aria-hidden>!</span>;
+  if (!at) {
+    return (
+      <span className="trap-status hand" style={style}>
+        {icon}
+        検問 手持ち
+      </span>
+    );
+  }
   return (
-    <span className={`trap-status ${!at ? 'hand' : found ? 'found' : 'set'}`} style={{ ['--trap' as string]: playerStyle(ctl.me).color }}>
-      <span className="trap-icon" aria-hidden>!</span>
-      検問 {text}
-    </span>
+    <button
+      type="button"
+      className={`trap-status recall ${found ? 'found' : 'set'}`}
+      style={style}
+      onClick={() => ctl.trap(at)}
+      aria-label={found ? '見つかった検問を回収' : '検問を回収'}
+    >
+      {icon}
+      検問を回収
+    </button>
   );
 }
 

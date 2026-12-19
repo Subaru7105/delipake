@@ -628,14 +628,24 @@ legend { color: var(--muted); padding: 0 6px; }
 .phase-buttons button { white-space: nowrap; padding-inline: 8px; }
 .stock { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .stock-pips { display: flex; gap: 4px; }
+/* 手持ちに戻せる線があるとき、メーターそのものが「全部回収」のボタンになる（文字は薄く重ねる） */
+button.stock-pips.recall {
+  position: relative; min-height: 0; padding: 4px; margin: -4px; border: 0; border-radius: 8px; background: transparent;
+}
+.recall-label {
+  position: absolute; inset: 0; display: grid; place-items: center; border-radius: 8px; pointer-events: none;
+  font-size: 0.72rem; font-weight: 700; white-space: nowrap; color: var(--text);
+  background: rgba(4, 18, 26, 0.45); opacity: 0.7; transition: opacity 0.15s;
+}
+button.stock-pips.recall:hover .recall-label,
+button.stock-pips.recall:focus-visible .recall-label { opacity: 1; }
+button.stock-pips.recall:active .recall-label { opacity: 1; background: rgba(4, 18, 26, 0.65); }
 .pip { width: 16px; height: 24px; border-radius: 4px; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
 .pip.hand { background: var(--pip); box-shadow: 0 0 8px var(--pip); }
 .pip.placed { border: 2px solid var(--pip); opacity: 0.45; }
 .stock-text { color: var(--muted); font-size: 0.85rem; }
 .stock-text strong { font-size: 1.3rem; color: var(--text); margin-left: 2px; }
 .build-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.build-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-button.build-tool { min-height: 34px; padding: 3px 12px; font-size: 0.85rem; border-radius: 999px; white-space: nowrap; }
 .trap-status {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px;
   font-size: 0.8rem; color: var(--muted); border: 1px solid var(--line);
@@ -646,6 +656,9 @@ button.build-tool { min-height: 34px; padding: 3px 12px; font-size: 0.85rem; bor
 }
 .trap-status.hand .trap-icon { background: var(--trap); color: #04121a; }
 .trap-status.found { color: #fca5a5; border-color: #f8717166; }
+/* 仕掛けた検問：押すと回収するボタン */
+button.trap-status.recall { min-height: 30px; background: transparent; color: var(--text); font-weight: 700; }
+button.trap-status.recall.found { color: #fca5a5; }
 .trap-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }
 .exec-count { justify-self: end; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .lost-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }

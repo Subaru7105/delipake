@@ -153,7 +153,6 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   // 足りない線を現在地に近い順に、ストックの続くかぎりつなぐ
   let stock = raceStock(state, player);
   const adds: EdgePair[] = [];
-  const removes: EdgePair[] = [];
   // 経由地点まで行って引き返す道では、同じ線が2回出てくる
   const adding = new Set<string>();
   for (const [a, b] of pathPairs) {
@@ -167,15 +166,15 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
 
   // 守り（ウイルス）：道の近くで動きそうなウイルスが踏みそうな点に検問を置く
   const own = trapOf(state, player);
-  const guard = virusTrapTarget(state, player, path, adds, removes, own);
-  if (guard && random() < (options.caution ?? 0.7)) return { adds, removes, trap: guard };
+  const guard = virusTrapTarget(state, player, path, adds, own);
+  if (guard && random() < (options.caution ?? 0.7)) return { adds, trap: guard };
 
   // 妨害：トラップは毎ターン自動で回収されるので、構築のたびに置き直す
   if ((!own || own.revealed) && random() < (options.aggression ?? 0)) {
     const at = trapTarget(state, player, new Set(path.map(nodeKey)));
-    if (at) return { adds, removes, trap: at };
+    if (at) return { adds, trap: at };
   }
-  return { adds, removes };
+  return { adds };
 }
 
 /** 検問で足止めしにいくのは、自分の道から回線でこの歩数以内にいるウイルス */
@@ -196,14 +195,11 @@ function virusTrapTarget(
   player: PlayerId,
   path: readonly Point[],
   adds: readonly EdgePair[],
-  removes: readonly EdgePair[],
   own: ReturnType<typeof trapOf>,
 ): Point | null {
   if (state.viruses.length === 0) return null;
-  // この構築のあとの線（ほかの人の構築はわからないので、今の線に自分の分だけ足し引きする）
-  const gone = new Set(removes.map(([a, b]) => edgeKey(a, b)));
-  const kept = state.edges.filter((e) => !(gone.has(edgeKey(e.a, e.b)) && e.layers.length === 1 && e.layers[0] === player));
-  const pairs: EdgePair[] = [...kept.map((e) => [e.a, e.b] as const), ...adds];
+  // この構築のあとの線（ほかの人の構築はわからないので、今の線に自分の分だけ足す）
+  const pairs: EdgePair[] = [...state.edges.map((e) => [e.a, e.b] as const), ...adds];
   const links = new Map<string, Point[]>();
   const link = (a: Point, b: Point) => {
     const k = nodeKey(a);

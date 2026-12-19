@@ -45,8 +45,8 @@ function small(initial: EdgePair[] = []): RaceState {
   });
 }
 
-function build(s: RaceState, player: string, adds: EdgePair[], removes: EdgePair[] = []): RaceState {
-  const r = setBuild(s, player, { adds, removes });
+function build(s: RaceState, player: string, adds: EdgePair[]): RaceState {
+  const r = setBuild(s, player, { adds });
   if (!r.ok) throw new Error(r.error);
   return r.state;
 }
@@ -72,32 +72,24 @@ describe('stock', () => {
     expect(raceStock(s, 'A')).toBe(2);
 
     s = { ...s, phase: 'build' };
-    expect(stockAfter(s, 'A', { adds: [], removes: [e(0, 0, 1, 0)] })).toBe(3);
-    s = resolveBuilds(build(s, 'A', [], [e(0, 0, 1, 0)]));
-    expect(s.edges).toHaveLength(1);
-    expect(raceStock(s, 'A')).toBe(3);
+    expect(stockAfter(s, 'A', { adds: [e(0, 1, 1, 1)] })).toBe(1);
   });
 
-  it('rejects a build beyond the stock, but recycling makes room in the same turn', () => {
-    let s = small();
-    s = resolveBuilds(build(s, 'A', [e(0, 0, 1, 0), e(1, 0, 2, 0), e(2, 0, 3, 0)]));
-    s = { ...s, phase: 'build' };
-    expect(checkBuild(s, 'A', { adds: [e(0, 0, 0, 1)], removes: [] })).toBe('no_stock');
-    expect(checkBuild(s, 'A', { adds: [e(0, 0, 0, 1)], removes: [e(2, 0, 3, 0)] })).toBeNull();
+  it('rejects a build beyond the stock', () => {
+    const s = small();
+    expect(checkBuild(s, 'A', { adds: [e(0, 0, 1, 0), e(1, 0, 2, 0), e(2, 0, 3, 0)] })).toBeNull();
+    expect(checkBuild(s, 'A', { adds: [e(0, 0, 1, 0), e(1, 0, 2, 0), e(2, 0, 3, 0), e(0, 0, 0, 1)] })).toBe('no_stock');
   });
 
-  it('rejects the same edge twice, removing lines that are not yours, and linking where a line already is', () => {
+  it('rejects the same edge twice, non-adjacent points, and linking where a line already is', () => {
     let s = small([e(1, 1, 2, 1)]);
-    expect(checkBuild(s, 'A', { adds: [e(0, 0, 1, 0), e(1, 0, 0, 0)], removes: [] })).toBe('same_edge_twice');
-    expect(checkBuild(s, 'A', { adds: [], removes: [e(0, 0, 1, 0)] })).toBe('edge_not_found');
-    expect(checkBuild(s, 'A', { adds: [], removes: [e(1, 1, 2, 1)] })).toBe('not_own');
-    expect(checkBuild(s, 'A', { adds: [e(0, 0, 2, 0)], removes: [] })).toBe('not_adjacent');
+    expect(checkBuild(s, 'A', { adds: [e(0, 0, 1, 0), e(1, 0, 0, 0)] })).toBe('same_edge_twice');
+    expect(checkBuild(s, 'A', { adds: [e(0, 0, 2, 0)] })).toBe('not_adjacent');
     s = { ...resolveBuilds(build(s, 'B', [e(0, 2, 1, 2)])), phase: 'build' };
-    expect(checkBuild(s, 'B', { adds: [e(0, 2, 1, 2)], removes: [] })).toBe('already_linked');
+    expect(checkBuild(s, 'B', { adds: [e(0, 2, 1, 2)] })).toBe('already_linked');
     // 重ね塗りはない：ほかの人の線にも初期線にもつなげない
-    expect(checkBuild(s, 'A', { adds: [e(0, 2, 1, 2)], removes: [] })).toBe('already_linked');
-    expect(checkBuild(s, 'A', { adds: [e(1, 1, 2, 1)], removes: [] })).toBe('already_linked');
-    expect(checkBuild(s, 'A', { adds: [], removes: [e(0, 2, 1, 2)] })).toBe('not_own');
+    expect(checkBuild(s, 'A', { adds: [e(0, 2, 1, 2)] })).toBe('already_linked');
+    expect(checkBuild(s, 'A', { adds: [e(1, 1, 2, 1)] })).toBe('already_linked');
   });
 });
 
@@ -126,17 +118,10 @@ describe('simultaneous build', () => {
     expect(next.edges.map((x) => x.layers)).toEqual([[null], [VIRUS_LAYER]]);
   });
 
-  it('removes a line when its only owner recycles it', () => {
-    let s = small();
-    s = { ...resolveBuilds(build(s, 'B', [e(1, 1, 2, 1)])), phase: 'build' };
-    s = resolveBuilds(build(s, 'B', [], [e(1, 1, 2, 1)]));
-    expect(s.edges).toHaveLength(0);
-  });
-
   it('shows your own draft only', () => {
     let s = small();
     s = build(s, 'B', [e(0, 2, 1, 2)]);
-    const mine = edgesWithBuild(s, 'A', { adds: [e(0, 0, 1, 0)], removes: [] });
+    const mine = edgesWithBuild(s, 'A', { adds: [e(0, 0, 1, 0)] });
     expect(mine.map((x) => x.layers)).toEqual([['A']]);
   });
 });
@@ -146,20 +131,20 @@ describe('traps', () => {
 
   it('places, moves and recycles one trap per player', () => {
     let s = small();
-    expect(checkBuild(s, 'A', { adds: [], removes: [], trap: null })).toBe('no_trap');
+    expect(checkBuild(s, 'A', { adds: [], trap: null })).toBe('no_trap');
     // 中継局・ゴール（誰のものでも）には置けない
-    expect(checkBuild(s, 'A', { adds: [], removes: [], trap: p(2, 1) })).toBe('trap_on_checkpoint');
-    expect(checkBuild(s, 'B', { adds: [], removes: [], trap: p(4, 1) })).toBe('trap_on_checkpoint');
-    s = resolveBuilds(setBuildOk(s, 'A', { adds: [], removes: [], trap: p(1, 0) }));
+    expect(checkBuild(s, 'A', { adds: [], trap: p(2, 1) })).toBe('trap_on_checkpoint');
+    expect(checkBuild(s, 'B', { adds: [], trap: p(4, 1) })).toBe('trap_on_checkpoint');
+    s = resolveBuilds(setBuildOk(s, 'A', { adds: [], trap: p(1, 0) }));
     expect(trapOf(s, 'A')).toEqual({ owner: 'A', at: p(1, 0), revealed: false });
-    s = resolveBuilds(setBuildOk({ ...s, phase: 'build' }, 'A', { adds: [], removes: [], trap: p(3, 0) }));
+    s = resolveBuilds(setBuildOk({ ...s, phase: 'build' }, 'A', { adds: [], trap: p(3, 0) }));
     expect(s.traps).toEqual([{ owner: 'A', at: p(3, 0), revealed: false }]);
-    s = resolveBuilds(setBuildOk({ ...s, phase: 'build' }, 'A', { adds: [], removes: [], trap: null }));
+    s = resolveBuilds(setBuildOk({ ...s, phase: 'build' }, 'A', { adds: [], trap: null }));
     expect(s.traps).toEqual([]);
   });
 
   it("stops someone else's packet on the trap and the owner passes freely; the trap is recalled when the turn ends", () => {
-    let s = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 2) }));
+    let s = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], trap: p(1, 2) }));
     expect(knownTraps(s, 'B')).toEqual([]);
     expect(knownTraps(s, 'A')).toHaveLength(1);
     s = route(s, 'B', [p(0, 2), p(1, 2), p(2, 2), p(2, 1)]);
@@ -174,20 +159,20 @@ describe('traps', () => {
     expect(raceViewFor(state, 'A').lastRoutes).toEqual({ B: [p(0, 2), p(1, 2)] });
 
     // 仕掛けた本人は踏んでも止まらない
-    let t = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 0) }));
+    let t = resolveBuilds(setBuildOk(small(lines), 'A', { adds: [], trap: p(1, 0) }));
     t = route(t, 'A', [p(0, 0), p(1, 0), p(2, 0), p(2, 1)]);
     expect(executeRace(closeRoutes(t)).frames).toHaveLength(3);
   });
 
   it('recalls every trap when the turn ends, found or not, so it is set again hidden', () => {
     // A の検問は B に踏まれて見つかり、B の検問は誰にも踏まれない
-    let s = setBuildOk(small(lines), 'A', { adds: [], removes: [], trap: p(1, 2) });
-    s = resolveBuilds(setBuildOk(s, 'B', { adds: [], removes: [], trap: p(3, 0) }));
+    let s = setBuildOk(small(lines), 'A', { adds: [], trap: p(1, 2) });
+    s = resolveBuilds(setBuildOk(s, 'B', { adds: [], trap: p(3, 0) }));
     s = executeRace(closeRoutes(route(s, 'B', [p(0, 2), p(1, 2)]))).state;
     expect(s.phase).toBe('build');
     expect(s.traps).toEqual([]);
-    expect(checkBuild(s, 'A', { adds: [], removes: [], trap: null })).toBe('no_trap');
-    s = resolveBuilds(setBuildOk(s, 'A', { adds: [], removes: [], trap: p(1, 0) }));
+    expect(checkBuild(s, 'A', { adds: [], trap: null })).toBe('no_trap');
+    s = resolveBuilds(setBuildOk(s, 'A', { adds: [], trap: p(1, 0) }));
     expect(s.traps).toEqual([{ owner: 'A', at: p(1, 0), revealed: false }]);
   });
 });
@@ -405,7 +390,7 @@ describe('viruses', () => {
     expect(state.traps).toEqual([]);
   });
 
-  it('viruses add one line a turn, never into checkpoints, and nobody can recycle their lines', () => {
+  it('viruses add one line a turn, never into checkpoints, and nobody can link over their lines', () => {
     const s = createRace({
       config: { width: 5, height: 3 },
       players: [{ id: 'A', start: p(0, 1), checkpoints: [p(2, 0), p(4, 1)] }],
@@ -421,9 +406,9 @@ describe('viruses', () => {
     expect([p(3, 1), p(2, 2)]).toContainEqual(added[0]!.b);
     expect(added[0]!.layers).toEqual([VIRUS_LAYER]);
     expect(t.seed).not.toBe(withLine.seed);
-    // 誰も回収できない
+    // ウイルスの線の上にはつなげない（そのまま通れる）
     const back = { ...t, phase: 'build' as const };
-    expect(checkBuild(back, 'A', { adds: [], removes: [[added[0]!.a, added[0]!.b]] })).toBe('not_own');
+    expect(checkBuild(back, 'A', { adds: [[added[0]!.a, added[0]!.b]] })).toBe('already_linked');
     // 休んでいるあいだは張らない
     const resting = resolveBuilds({ ...withLine, viruses: [{ ...withLine.viruses[0]!, state: 'resting', restUntil: 1 }] });
     expect(resting.edges.filter(isVirusLine)).toHaveLength(0);
@@ -487,7 +472,7 @@ describe('edgesWithBuild', () => {
           const r = setBuild(s, id, decideRaceBuild(s, id, { aggression: 0.3, caution: 0.7 }));
           if (r.ok) s = r.state;
         }
-        const own = s.builds.P1 ?? { adds: [], removes: [] };
+        const own = s.builds.P1 ?? { adds: [] };
         const preview = edgesWithBuild(s, 'P1', own);
         // 自分の画面の予想には、締め切りでウイルスが張る線を含めない
         expect(preview.filter(isVirusLine).length).toBe(s.edges.filter(isVirusLine).length);

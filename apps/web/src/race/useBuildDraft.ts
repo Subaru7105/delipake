@@ -5,9 +5,6 @@ import {
   cancelAddsBuild,
   drawBuild,
   RACE_ERROR_TEXT,
-  recycleAllBuild,
-  recycleBuild,
-  returnAllBuild,
   strokeBuild,
   trapBuild,
   type DraftResult,
@@ -61,9 +58,6 @@ export function useBuildDraft(
   );
 
   const draw = useCallback((slot: Slot) => apply((r, b) => drawBuild(r, me, b, slot)), [apply, me]);
-  const recycle = useCallback((slot: Slot) => apply((r, b) => recycleBuild(r, me, b, slot)), [apply, me]);
-  const recycleAll = useCallback(() => apply((r, b) => recycleAllBuild(r, me, b)), [apply, me]);
-  const returnAll = useCallback(() => apply((r, b) => returnAllBuild(r, me, b)), [apply, me]);
   const cancelAdds = useCallback(() => apply((_, b) => cancelAddsBuild(b)), [apply]);
   const trap = useCallback((at: Point) => apply((r, b) => trapBuild(r, me, b, at)), [apply, me]);
 
@@ -104,5 +98,5 @@ export function useBuildDraft(
         }
       : null;
 
-  return { build, buildRef, notice, setNotice, draw, stroke, strokeEnd, recycle, returnAll, recycleAll, cancelAdds, trap, undo, redo };
+  return { build, buildRef, notice, setNotice, draw, stroke, strokeEnd, cancelAdds, trap, undo, redo };
 }

@@ -99,7 +99,7 @@ function moved(race: RaceState, where: readonly [PlayerId, Point, number][]): Ra
   return { ...race, packets: where.map(([player, position, next]) => ({ player, position, next })) };
 }
 
-const build = (adds: EdgePair[], removes: EdgePair[] = []): RaceBuild => ({ adds, removes });
+const build = (adds: EdgePair[]): RaceBuild => ({ adds });
 const virus = (at: Point, state: RaceVirus['state']): RaceVirus => ({ id: 0, at, prev: null, state, restUntil: 0 });
 const withVirus = (race: RaceState, v: RaceVirus): RaceState => ({ ...race, viruses: [v] });
 
@@ -242,7 +242,7 @@ const DEMOS: readonly Demo[] = [
         { ms: 500, race: r, packets: pk(P(0, 2)), mode: 'build', finger: { x: 1, y: 2, down: true }, selectedNode: trapAt },
         { ms: 1200, race: r, packets: pk(P(0, 2)), mode: 'build', finger: { x: 1.3, y: 1.6, down: false }, selectedNode: trapAt },
         {
-          ms: 1300, race: r, packets: pk(P(0, 2)), mode: 'build', build: { adds: [], removes: [], trap: trapAt },
+          ms: 1300, race: r, packets: pk(P(0, 2)), mode: 'build', build: { adds: [], trap: trapAt },
           note: '置いた（自分にしか見えない）',
         },
         { ms: 700, race: set, packets: pk(P(0, 2)), routes, note: '実行：相手が進む' },
@@ -433,8 +433,6 @@ function DemoPlayer({ demo }: { demo: Demo }) {
           danger={scene.danger ? virusReach(scene.race) : null}
           infected={scene.infected ?? []}
           onDraw={noop}
-          onRecycle={noop}
-          onRecycleAll={noop}
           onCancelAdds={noop}
           onTrap={noop}
           onRoute={noop}
@@ -490,8 +488,6 @@ function PracticeBoard({ practice }: { practice: Practice }) {
         onDraw={draft.draw}
         onStroke={draft.stroke}
         onStrokeEnd={draft.strokeEnd}
-        onRecycle={draft.recycle}
-        onRecycleAll={draft.recycleAll}
         onCancelAdds={draft.cancelAdds}
         onTrap={draft.trap}
         onRoute={setRoute}

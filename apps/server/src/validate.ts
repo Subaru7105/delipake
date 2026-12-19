@@ -50,14 +50,13 @@ function parseAction(v: unknown): ClientRaceAction | null {
     return { type: 'route', route };
   }
   if (v.type !== 'build') return null;
-  // つなぐ線・回収する線は配列（ストックの上限は core が検証する）
+  // つなぐ線は配列（ストックの上限は core が検証する）。知らない項目（以前の removes など）は無視する
   const adds = parsePairs(v.adds);
-  const removes = parsePairs(v.removes);
-  if (!adds || !removes) return null;
-  if (v.trap === undefined) return { type: 'build', adds, removes };
-  if (v.trap === null) return { type: 'build', adds, removes, trap: null };
+  if (!adds) return null;
+  if (v.trap === undefined) return { type: 'build', adds };
+  if (v.trap === null) return { type: 'build', adds, trap: null };
   const trap = parsePoint(v.trap);
-  return trap ? { type: 'build', adds, removes, trap } : null;
+  return trap ? { type: 'build', adds, trap } : null;
 }
 
 /** つなぐ・回収できる線の数の上限（全部回収しても盤面の線の数まで） */

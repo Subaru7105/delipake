@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * 一時停止できる時計。止めている間は進まない（再開すると止めた時刻から続く）。
- * 手番の残り時間・交代の待機の期限はこの時計で測る。
+ * CPU対戦の時間（構築・ルート決定の残り時間など）はこの時計で測る。
  */
 export function usePausableClock() {
   const [paused, setPaused] = useState(false);

@@ -35,7 +35,7 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     (b: RaceBuild) =>
       send({
         t: 'action',
-        action: { type: 'build', adds: b.adds, removes: b.removes, ...(b.trap !== undefined ? { trap: b.trap } : {}) },
+        action: { type: 'build', adds: b.adds, ...(b.trap !== undefined ? { trap: b.trap } : {}) },
       }),
     [send],
   );
@@ -117,9 +117,6 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     draw: draft.draw,
     stroke: draft.stroke,
     strokeEnd: draft.strokeEnd,
-    recycle: draft.recycle,
-    recycleAll: draft.recycleAll,
-    returnAll: draft.returnAll,
     cancelAdds: draft.cancelAdds,
     trap: draft.trap,
     undo: draft.undo,

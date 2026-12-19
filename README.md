@@ -40,15 +40,16 @@ CPU対戦（あなた以外はボット）だけならゲームサーバーは�
 npm test
 npm run typecheck
 npm run lint       # ESLint
-npm run check      # ビルド・ESLint・型チェック・テストをまとめて（GitHub Actions と同じ内容）
+npm run check      # ビルド・ESLint・型チェック・テストをまとめて
+npm run e2e        # 本物のブラウザで、ゲームを開始して1ターン進める（Playwright。手元では Google Chrome を使う）
 ```
 
-GitHub に push すると、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを自動で実行する。
+GitHub に push すると、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックと E2E テストを自動で実行する。
 
 - `packages/core`：一斉レースのルール（`race.ts`）とボット（`raceBot.ts`）。全員同時に構築 → ルート → 実行。くわしくは spec.md の0章
   - CPU対戦とオンライン対戦で同じルールを使う。以前の順番制のルールと画面は削除した
 - `apps/server`：ルーム・接続・入力の検証
-- `apps/web`：画面の操作の決まり（下書きのつなぐ／切る、盤面の当たり判定、操作の案内の進み方、ボットの手番の予定）。画面の部品そのものはテストせず、決まりを純粋な関数に分けてテストする
+- `apps/web`：画面の操作の決まり（構築の下書き・一筆書き・道の描き方・次の地点までの目安、盤面の当たり判定、効果音の音階）。画面の部品そのものは単体テストせず、決まりを純粋な関数に分けてテストする。画面全体は E2E テスト（`apps/web/e2e`）で確かめる
 
 ## 本番ビルドと起動
 

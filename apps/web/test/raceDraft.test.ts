@@ -8,9 +8,6 @@ import {
   followStroke,
   planToNextCheckpoint,
   raceBubbleActions,
-  recycleAllBuild,
-  recycleBuild,
-  returnAllBuild,
   stepRoute,
   stepStroke,
   strokeBuild,
@@ -70,21 +67,17 @@ describe('build draft', () => {
     expect(r.ok).toBe(false);
   });
 
-  it('offers recycling for your own line, and no overpainting on lines that are already there', () => {
-    let s = resolveBuilds(
-      (setBuild(race(), 'A', { adds: [[p(2, 0), p(3, 0)], [p(0, 1), p(1, 1)]], removes: [] }) as { state: RaceState }).state,
-    );
-    s = { ...s, phase: 'build' };
-    const own = raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).map((a) => a.label);
-    expect(own).toEqual(['♻ 回収 +1', '♻ 全部回収 +2']);
-    expect(raceBubbleActions(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).map((a) => a.label)).toEqual(['もう線があります（そのまま通れます）']);
-    expect(raceBubbleActions(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) })[0]!.disabled).toBe(true);
-    expect(raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(1, 1), b: p(2, 1) })[0]!.label).toContain('つなぐ');
-    const one = recycleBuild(s, 'A', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) });
-    expect(one.ok && one.next.removes).toHaveLength(1);
-    expect(recycleBuild(s, 'B', EMPTY_BUILD, { a: p(2, 0), b: p(3, 0) }).ok).toBe(false);
-    const all = recycleAllBuild(s, 'A', one.ok ? one.next : EMPTY_BUILD);
-    expect(all.ok && all.next.removes).toHaveLength(2);
+  it('offers linking on empty slots, undoing on draft lines, and nothing on lines that are already there', () => {
+    const s = race();
+    expect(raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(1, 1), b: p(2, 1) }).map((a) => a.label)).toEqual(['＋ つなぐ']);
+    const existing = raceBubbleActions(s, 'A', EMPTY_BUILD, { a: p(0, 0), b: p(1, 0) });
+    expect(existing.map((a) => a.label)).toEqual(['もう線があります（そのまま通れます）']);
+    expect(existing[0]!.disabled).toBe(true);
+    const two = { adds: [[p(1, 1), p(2, 1)], [p(2, 1), p(3, 1)]] as [Point, Point][] };
+    expect(raceBubbleActions(s, 'A', two, { a: p(1, 1), b: p(2, 1) }).map((a) => a.label)).toEqual(['つなぐのをやめる', '↺ 全部やめる +2']);
+    // 「つなぐのをやめる」は、同じ所にもう一度つなぐ操作（取りやめになる）
+    const undone = drawBuild(s, 'A', two, { a: p(1, 1), b: p(2, 1) });
+    expect(undone.ok && undone.next.adds).toEqual([[p(2, 1), p(3, 1)]]);
   });
 
   it('places, moves and recycles the trap by tapping points', () => {
@@ -156,14 +149,6 @@ describe('one-stroke build', () => {
     expect(strokeBuild(s, EMPTY_BUILD, back).adds).toHaveLength(1);
   });
 
-  it('does not walk onto a line planned for recycling', () => {
-    const s0 = race();
-    const r = setBuild(s0, 'A', { adds: [[p(0, 1), p(1, 1)]], removes: [] });
-    const s = r.ok ? resolveBuilds(r.state) : s0;
-    const base = { adds: [], removes: [[p(0, 1), p(1, 1)]] as [Point, Point][] };
-    expect(stepStroke({ ...s, phase: 'build' }, 'A', base, [p(0, 1)], p(1, 1))).toBeNull();
-  });
-
   it('follows a fast finger one cell at a time and reports running out of stock', () => {
     const s = race();
     const { path, noStock } = followStroke(s, 'A', EMPTY_BUILD, [p(0, 1)], { x: toPx(3), y: toPx(1) });
@@ -172,14 +157,10 @@ describe('one-stroke build', () => {
   });
 });
 
-describe('return all lines', () => {
-  it('cancels the lines drawn this turn and recycles the ones already on the board', () => {
-    const s0 = race();
-    const placed = setBuild(s0, 'A', { adds: [[p(0, 1), p(1, 1)]], removes: [] });
-    const s = placed.ok ? { ...resolveBuilds(placed.state), phase: 'build' as const } : s0;
-    const r = returnAllBuild(s, 'A', { adds: [[p(2, 0), p(3, 0)]], removes: [] });
-    expect(r.ok && r.next.adds).toEqual([]);
-    expect(r.ok && r.next.removes).toEqual([[p(0, 1), p(1, 1)]]);
+describe('cancel all lines', () => {
+  it('cancels every line drawn this turn and keeps the trap', () => {
+    const r = cancelAddsBuild({ adds: [[p(2, 0), p(3, 0)]], trap: p(1, 1) });
+    expect(r.ok && r.next).toEqual({ adds: [], trap: p(1, 1) });
   });
 });
 
@@ -188,7 +169,7 @@ describe('planToNextCheckpoint（構築中の目安）', () => {
     const s = race();
     // A：(0,0)-(1,0)-(2,0) は線がある。(2,0)-(3,0) が1本足りない
     expect(planToNextCheckpoint(s, 'A', EMPTY_BUILD)).toEqual({ label: 'ゴール', missing: 1, steps: 3 });
-    expect(planToNextCheckpoint(s, 'A', { adds: [[p(2, 0), p(3, 0)]], removes: [] })).toEqual({ label: 'ゴール', missing: 0, steps: 3 });
+    expect(planToNextCheckpoint(s, 'A', { adds: [[p(2, 0), p(3, 0)]] })).toEqual({ label: 'ゴール', missing: 0, steps: 3 });
     // B：まっすぐなら3本足りない。上の線を回り道に使えば2本で済む（歩数は増えても、足りない本数が少ない道を選ぶ）
     expect(planToNextCheckpoint(s, 'B', EMPTY_BUILD)).toEqual({ label: 'ゴール', missing: 2, steps: 5 });
   });

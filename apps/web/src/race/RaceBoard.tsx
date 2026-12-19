@@ -2,7 +2,6 @@ import {
   checkpointsOf,
   EMPTY_BUILD,
   edgeKey,
-  hasOwnLayer,
   knownTraps,
   nodeKey,
   raceOwner,
@@ -77,8 +76,6 @@ interface Props {
   onStroke?: (base: RaceBuild, path: readonly Point[], noStock: boolean) => void;
   /** 一筆書きの構築を終えた */
   onStrokeEnd?: (base: RaceBuild) => void;
-  onRecycle: (slot: Slot) => void;
-  onRecycleAll: () => void;
   onCancelAdds: () => void;
   onTrap: (at: Point) => void;
   onRoute: (route: Point[]) => void;
@@ -130,13 +127,11 @@ const WHEEL_LINE_PX = 40;
 type Selection = { readonly kind: 'slot'; readonly slot: Slot } | { readonly kind: 'node'; readonly at: Point };
 
 export const RaceBoard = memo(function RaceBoard(props: Props) {
-  const { race, packets, me, mode, onDraw, onRecycle, onRecycleAll, onCancelAdds, onTrap, onRoute } = props;
+  const { race, packets, me, mode, onDraw, onCancelAdds, onTrap, onRoute } = props;
   const build = mode === 'build' ? props.build : null;
   const { width, height } = boardSize(race.config);
   const slots = allSlots(race.config);
   const draftAdds = build?.adds ?? [];
-  const draftRemoves = build?.removes ?? [];
-  const removeKeys = new Set(draftRemoves.map(([a, b]) => edgeKey(a, b)));
   const myColor = playerStyle(me).color;
   const myPacket = packets.find((p) => p.player === me);
 
@@ -228,7 +223,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     reset();
     setSelected(null);
   }, [mode]);
-  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${[...removeKeys].join(',')}/${build?.trap === undefined ? '-' : build.trap ? nodeKey(build.trap) : 'x'}`;
+  const draftKey = `${draftAdds.map(([a, b]) => edgeKey(a, b)).join(',')}/${build?.trap === undefined ? '-' : build.trap ? nodeKey(build.trap) : 'x'}`;
   const edgesKey = race.edges.map((e) => `${edgeKey(e.a, e.b)}:${e.layers.join('.')}`).join(';');
   useEffect(() => setSelected(null), [draftKey, edgesKey]);
   useEffect(() => () => reset(), []);
@@ -426,7 +421,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const shownSelected = props.demo ? demoSelected : interactive ? selected : null;
   const shownSlot = shownSelected?.kind === 'slot' ? shownSelected.slot : null;
   const shownDrag = drag ?? props.demo?.drag ?? null;
-  const draft = props.build ?? { adds: [], removes: [] };
+  const draft = props.build ?? { adds: [] };
   const bubble: { actions: RaceBubbleAction[]; side: BubbleSide; x: number; y: number } | null =
     !shownSelected || !me
       ? null
@@ -590,26 +585,23 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 const viral = owner === VIRUS_LAYER;
                 const color = viral ? VIRUS_LINE_COLOR : owner ? playerStyle(owner).color : INITIAL_EDGE_COLOR;
                 const layers = e.layers.length;
-                const removing = removeKeys.has(key) && layers === 1;
                 const xy = { x1: toPx(e.a.x), y1: toPx(e.a.y), x2: toPx(e.b.x), y2: toPx(e.b.y) };
-                // 構築中は自分の線（重なりの下にあっても）を光らせ、それ以外は少し暗くする
-                const mine = !!build && !!me && hasOwnLayer(e, me) && !removeKeys.has(key);
-                const dim = !!build && !mine;
+                // 構築中は盤面の線を少し暗くして、自分の下書きを目立たせる
+                const dim = !!build;
                 return (
                   <g key={key}>
-                    {mine && <line {...xy} className="edge-mine" stroke={myColor} strokeWidth={26} />}
                     {layers > 1 && (
                       <line {...xy} stroke={color} strokeWidth={9 + 8 * (layers - 1)} opacity={dim ? 0.15 : 0.3} />
                     )}
                     <line
                       {...xy}
-                      className={removing ? 'edge-removing' : viral ? 'edge-virus' : undefined}
+                      className={viral ? 'edge-virus' : undefined}
                       stroke={color}
                       strokeWidth={viral ? 7 : owner ? 9 : 7}
                       strokeLinecap={viral ? 'butt' : undefined}
-                      opacity={removing ? 0.25 : dim ? 0.5 : 1}
-                      strokeDasharray={removing ? '10 8' : viral ? VIRUS_LINE_DASH : undefined}
-                      filter={owner && !viral && !removing ? 'url(#glow)' : undefined}
+                      opacity={dim ? 0.5 : 1}
+                      strokeDasharray={viral ? VIRUS_LINE_DASH : undefined}
+                      filter={owner && !viral ? 'url(#glow)' : undefined}
                     />
                   </g>
                 );
@@ -631,14 +623,14 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               {race.edges
                 .filter(
                   (e) =>
-                    (raceOwner(e) !== null || e.layers.length > 1) && raceOwner(e) !== VIRUS_LAYER && !removeKeys.has(edgeKey(e.a, e.b)),
+                    (raceOwner(e) !== null || e.layers.length > 1) && raceOwner(e) !== VIRUS_LAYER,
                 )
                 .map((e) => {
                   const cx = (toPx(e.a.x) + toPx(e.b.x)) / 2;
                   const cy = (toPx(e.a.y) + toPx(e.b.y)) / 2;
                   const owner = raceOwner(e);
                   const color = owner ? playerStyle(owner).color : INITIAL_EDGE_COLOR;
-                  const dim = !!build && !(me && hasOwnLayer(e, me));
+                  const dim = !!build;
                   return (
                     <g key={edgeKey(e.a, e.b)} transform={`translate(${cx} ${cy})`} opacity={dim ? 0.55 : 1}>
                       <circle r={11} fill="#0b0f1a" stroke={color} strokeWidth={2} />
@@ -658,7 +650,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               />
             )}
 
-            {/* 下書きの印：つなぐ ＋、回収 ♻ */}
+            {/* 下書きの印：つなぐ ＋ */}
             {draftAdds.map((p) => (
               <DraftMark
                 key={edgeKey(p[0], p[1])}
@@ -666,9 +658,6 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 color={myColor}
                 text="+"
               />
-            ))}
-            {draftRemoves.map((p) => (
-              <DraftMark key={edgeKey(p[0], p[1])} pair={p} color="#94a3b8" text="♻" />
             ))}
 
             {/* 危ない範囲：目覚めているウイルスから回線で数歩以内 */}
@@ -879,9 +868,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     setSelected(null);
                     if (shownSelected.kind === 'node') onTrap(shownSelected.at);
                     else if (a.kind === 'draw') onDraw(shownSelected.slot);
-                    else if (a.kind === 'recycleAll') onRecycleAll();
                     else if (a.kind === 'cancelAdds') onCancelAdds();
-                    else onRecycle(shownSelected.slot);
                   }}
                 >
                   {a.label}

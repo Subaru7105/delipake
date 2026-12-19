@@ -179,20 +179,20 @@ describe('試合進行', () => {
   it('構築の下書きは本人にだけ見え、プレイヤーIDは接続から決まる', () => {
     const { host, others } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [], trap: pt(3, 3) } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], trap: pt(3, 3) } });
     expect(host.room.game?.builds.P1?.adds).toHaveLength(1);
     expect(others[0]!.room.game?.builds).toEqual({});
 
     // ストックを超える下書きは拒否する
     const many = Array.from({ length: 7 }, (_, i) => line(i, 1, i + 1, 1));
-    host.session.handle({ t: 'action', action: { type: 'build', adds: many, removes: [] } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: many } });
     expect(host.lastError).toBe('action_rejected');
   });
 
   it('全員が準備OKを押すとすぐに反映し、ルート決定へ。トラップは本人にしか見えない', () => {
     const { host, others } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [], trap: pt(1, 4) } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], trap: pt(1, 4) } });
     host.session.handle({ t: 'action', action: { type: 'done' } });
     expect(host.room.done).toEqual(['P1']);
     expect(host.room.game?.phase).toBe('build');
@@ -209,7 +209,7 @@ describe('試合進行', () => {
   it('時間切れでも、その時点の下書きと道で進む', () => {
     const { host } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0), line(1, 0, 2, 0)], removes: [] } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0), line(1, 0, 2, 0)] } });
     vi.advanceTimersByTime(OPTS.buildMs);
     expect(host.room.game?.phase).toBe('route');
     host.session.handle({ t: 'action', action: { type: 'route', route: [pt(0, 0), pt(1, 0), pt(2, 0)] } });
@@ -232,7 +232,7 @@ describe('試合進行', () => {
   it('道は締め切るまで本人にだけ見え、実行中は全員の道が見える', () => {
     const { host, others } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [] } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)] } });
     allDone([host, ...others]);
     host.session.handle({ t: 'action', action: { type: 'route', route: [pt(0, 0), pt(1, 0)] } });
     expect(others[0]!.room.game?.routes).toEqual({});
@@ -248,8 +248,8 @@ describe('試合進行', () => {
     const guest = others[0]!;
     host.session.handle({ t: 'start' });
     // P2 は (0,5) から。P1 が (1,5) にトラップ、P2 が (0,5)-(1,5)-(2,5) をつなぐ
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [], removes: [], trap: pt(1, 5) } });
-    guest.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 5, 1, 5), line(1, 5, 2, 5)], removes: [] } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [], trap: pt(1, 5) } });
+    guest.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 5, 1, 5), line(1, 5, 2, 5)] } });
     allDone([host, guest]);
     guest.session.handle({ t: 'action', action: { type: 'route', route: [pt(0, 5), pt(1, 5), pt(2, 5)] } });
     allDone([host, guest]);
@@ -267,7 +267,7 @@ describe('試合進行', () => {
     const { host, others } = setupRoom(2);
     const guest = others[0]!;
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [], trap: pt(3, 3) } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], trap: pt(3, 3) } });
     allDone([host, guest]);
     expect(guest.room.game?.edges.some((e) => e.layers.includes('P1'))).toBe(true);
     expect(host.room.game?.traps).toHaveLength(1);
@@ -292,7 +292,7 @@ describe('試合進行', () => {
   it('試合中に切断しても同じトークンで復帰でき、状態が再送される', () => {
     const { host, others } = setupRoom(2);
     host.session.handle({ t: 'start' });
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)], removes: [] } });
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 0, 1, 0)] } });
     allDone([host, ...others]);
 
     const guest = others[0]!;

@@ -46,10 +46,6 @@ export interface RaceController {
   stroke(base: RaceBuild, path: readonly Point[], noStock: boolean): void;
   /** 一筆書きの構築を終える（1手として元に戻せるようにする） */
   strokeEnd(base: RaceBuild): void;
-  recycle(slot: Slot): void;
-  recycleAll(): void;
-  /** 線をすべて手持ちに戻す（つなぐ予定の線を取りやめ、盤面の自分の線も回収する） */
-  returnAll(): void;
   /** この構築でつなぐ予定の線をすべて取りやめる */
   cancelAdds(): void;
   trap(at: Point): void;

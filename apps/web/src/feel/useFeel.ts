@@ -10,7 +10,6 @@ import {
   feelPassCheckpoint,
   feelReachCheckpoint,
   feelReachGoal,
-  feelRecycle,
   feelStep,
   feelTrapCaught,
   feelTrapped,
@@ -27,19 +26,18 @@ export function useFeelSettings(): FeelSettings {
 }
 
 /**
- * 構築の下書きの変化に手ざわりをつける（つなぐ・取りやめる・回収・トラップ）。
+ * 構築の下書きの変化に手ざわりをつける（つなぐ・取りやめる・トラップ）。
  * resetKey が変わったとき（フェーズ・ターンの切り替え）は鳴らさずに覚え直す。
  */
 export function useBuildFeel(build: RaceBuild, resetKey: string): void {
-  const prev = useRef({ key: resetKey, adds: build.adds.length, removes: build.removes.length, trap: build.trap });
+  const prev = useRef({ key: resetKey, adds: build.adds.length, trap: build.trap });
   useEffect(() => {
     const p = prev.current;
-    prev.current = { key: resetKey, adds: build.adds.length, removes: build.removes.length, trap: build.trap };
+    prev.current = { key: resetKey, adds: build.adds.length, trap: build.trap };
     if (p.key !== resetKey) return;
     if (build.adds.length > p.adds) feelConnect(build.adds.length);
-    else if (build.removes.length > p.removes) feelRecycle();
     else if (build.trap !== p.trap) feelTrapSet();
-    else if (build.adds.length < p.adds || build.removes.length < p.removes) feelBack();
+    else if (build.adds.length < p.adds) feelBack();
   }, [build, resetKey]);
 }
 

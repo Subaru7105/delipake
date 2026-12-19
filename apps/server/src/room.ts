@@ -210,7 +210,6 @@ export class Room {
       action.type === 'build'
         ? setBuild(game, player, {
             adds: action.adds,
-            removes: action.removes,
             ...(action.trap !== undefined ? { trap: action.trap } : {}),
           })
         : setRoute(game, player, action.route);

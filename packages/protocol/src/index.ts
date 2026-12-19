@@ -30,12 +30,11 @@ export const TIMING = {
 
 /** 一斉レースの操作。プレイヤーIDは送らない（サーバーが接続から決める）。 */
 export type ClientRaceAction =
-  /** 構築の下書き（つなぐ・回収・トラップ）を丸ごと置き換える */
+  /** 構築の下書き（つなぐ・トラップ）を丸ごと置き換える */
   | {
       readonly type: 'build';
       readonly adds: readonly EdgePair[];
-      readonly removes: readonly EdgePair[];
-      /** 省略ならそのまま、null なら回収、点ならそこへ仕掛ける */
+      /** 省略ならそのまま、null なら片づける、点ならそこへ仕掛ける */
       readonly trap?: Point | null;
     }
   /** 道（現在地から始まる点列）を丸ごと置き換える */

@@ -584,8 +584,6 @@ legend { color: var(--muted); padding: 0 6px; }
   background: #334155; box-shadow: inset 0 0 0 1px #475569;
 }
 .board-scrollbar:hover .board-scrollbar-thumb, .board-scrollbar:active .board-scrollbar-thumb { background: #475569; }
-.edge-mine { opacity: 0.35; animation: mine-glow 1.4s ease-in-out infinite alternate; }
-@keyframes mine-glow { to { opacity: 0.6; } }
 .node-selected { fill: none; stroke: #fff; stroke-width: 3; stroke-dasharray: 6 5; }
 .board text.trap-text { font-size: 22px; font-weight: 900; }
 .trap.draft { opacity: 0.75; }
@@ -711,10 +709,8 @@ button.stock-pips.recall:active .recall-label { opacity: 1; background: rgba(4, 
   color: var(--trap); border: 2px solid var(--trap);
 }
 .trap-status.hand .trap-icon { background: var(--trap); color: #04121a; }
-.trap-status.found { color: #fca5a5; border-color: #f8717166; }
 /* 仕掛けた検問：押すと回収するボタン */
 button.trap-status.recall { min-height: 30px; background: transparent; color: var(--text); font-weight: 700; }
-button.trap-status.recall.found { color: #fca5a5; }
 .trap-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }
 .exec-count { justify-self: end; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .route-info { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 1.6em; }
@@ -730,7 +726,7 @@ button.trap-status.recall.found { color: #fca5a5; }
   .demo-finger, .demo-stick-knob { transition: none; }
   .tutorial-btn, .aim-arrow, .goal-ring { animation: none; }
   .race-packet { transition: none; }
-  .checkpoint.next .checkpoint-box, .route-start, .route.editing .route-head-ring, .edge-mine, .edge-virus { animation: none; }
+  .checkpoint.next .checkpoint-box, .route-start, .route.editing .route-head-ring, .edge-virus { animation: none; }
 }
 
 /* ---------- オンライン ---------- */

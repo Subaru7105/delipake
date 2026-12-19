@@ -62,7 +62,7 @@ describe('WebSocket サーバー', () => {
     a.send({ t: 'start' });
     const started = await b.waitFor(isGameRoom);
     expect(started.room.game?.phase).toBe('build');
-    a.send({ t: 'action', action: { type: 'build', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]], removes: [] } });
+    a.send({ t: 'action', action: { type: 'build', adds: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]] } });
     a.send({ t: 'action', action: { type: 'done' } });
     b.send({ t: 'action', action: { type: 'done' } });
     const updated = await b.waitFor(

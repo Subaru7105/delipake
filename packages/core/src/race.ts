@@ -51,12 +51,11 @@ export interface RacePacket {
 }
 
 /**
- * 構築フェーズの下書き。adds は線のない所につなぐ。removes は自分の線の回収
- * （構築の時点では自分の線は盤面に残っていないので、今は使われない。形だけ残している）
+ * 構築フェーズの下書き。adds は線のない所につなぐ。
+ * （線は毎ターン自動で回収されるので、手で回収する操作はない）
  */
 export interface RaceBuild {
   readonly adds: readonly EdgePair[];
-  readonly removes: readonly EdgePair[];
   /** トラップ：省略ならそのまま、null なら回収、点ならそこへ仕掛ける（既にあれば移す） */
   readonly trap?: Point | null;
 }
@@ -93,7 +92,7 @@ export const VIRUS_STEPS = 2;
 /** ウイルスがつないだ線の持ち主（layers に入る）。誰でも通れるが、誰も回収できない（初期線と同じく残る） */
 export const VIRUS_LAYER: PlayerId = '#virus';
 
-/** ウイルスがつないだだけの線か（誰も重ね塗りしていない） */
+/** ウイルスがつないだだけの線か（同じ所にプレイヤーの線が重なっていない） */
 export const isVirusLine = (e: Pick<RaceEdge, 'layers'>): boolean => e.layers.every((l) => l === VIRUS_LAYER);
 
 export interface RaceVirusMove {
@@ -154,10 +153,7 @@ export type RaceError =
   | 'already_finished'
   | 'out_of_bounds'
   | 'not_adjacent'
-  | 'edge_not_found'
   | 'same_edge_twice'
-  /** 回収できるのは自分の線だけ */
-  | 'not_own'
   /** すでに線がある所にはつなげない（重ね塗りはない。そのまま通れる） */
   | 'already_linked'
   /** 回収するトラップがない */
@@ -195,7 +191,7 @@ export interface RaceFrame {
   readonly viruses?: readonly RaceVirusMove[];
 }
 
-export const EMPTY_BUILD: RaceBuild = { adds: [], removes: [] };
+export const EMPTY_BUILD: RaceBuild = { adds: [] };
 
 // ---------- 作成 ----------
 
@@ -368,7 +364,7 @@ export function findRaceEdge(edges: readonly RaceEdge[], a: Point, b: Point): Ra
   return edges.find((e) => edgeKey(e.a, e.b) === key);
 }
 
-/** 盤面に置いている自分の線（重ね塗りは1重ごとに数える） */
+/** 盤面に置いている自分の線の本数（ルート決定・実行の間だけ。構築の時点では自動回収のあとなので0） */
 export function placedCount(edges: readonly RaceEdge[], player: PlayerId): number {
   let n = 0;
   for (const e of edges) for (const l of e.layers) if (l === player) n++;
@@ -380,17 +376,12 @@ export function raceStock(state: RaceState, player: PlayerId): number {
   return state.config.stock - placedCount(state.edges, player);
 }
 
-/** 自分の線が重なっている線か（回収できる） */
+/** 自分がつないだ線か（同じターンに2人が同じ所につなぐと、重なりに2人が入る） */
 export const hasOwnLayer = (e: RaceEdge, player: PlayerId): boolean => e.layers.includes(player);
 
-/** 盤面にある自分の線（重なりの下にあるものも含む） */
-export function ownEdges(edges: readonly RaceEdge[], player: PlayerId): RaceEdge[] {
-  return edges.filter((e) => hasOwnLayer(e, player));
-}
-
-/** 下書きを反映した後の手元のストック。つなぐ（重ね塗り）は1本ずつ使い、回収すると1本戻る */
+/** 下書きを反映した後の手元のストック。つなぐと1本ずつ減る */
 export function stockAfter(state: RaceState, player: PlayerId, build: RaceBuild): number {
-  return raceStock(state, player) - build.adds.length + build.removes.length;
+  return raceStock(state, player) - build.adds.length;
 }
 
 /** その人が仕掛けているトラップ */
@@ -411,26 +402,17 @@ export function checkBuild(state: RaceState, player: PlayerId, build: RaceBuild)
   if (!packet) return 'unknown_player';
   if (isFinished(packet, state)) return 'already_finished';
   const seen = new Set<string>();
-  for (const [a, b] of [...build.adds, ...build.removes]) {
+  for (const [a, b] of build.adds) {
     if (!inBounds(state.config, a) || !inBounds(state.config, b)) return 'out_of_bounds';
     if (!isAdjacent(a, b)) return 'not_adjacent';
     const key = edgeKey(a, b);
     if (seen.has(key)) return 'same_edge_twice';
     seen.add(key);
   }
-  for (const [a, b] of build.removes) {
-    const e = findRaceEdge(state.edges, a, b);
-    if (!e) return 'edge_not_found';
-    if (!hasOwnLayer(e, player)) return 'not_own';
-  }
-  for (const [a, b] of build.adds) {
-    const e = findRaceEdge(state.edges, a, b);
-    if (e) return 'already_linked';
-  }
+  for (const [a, b] of build.adds) if (findRaceEdge(state.edges, a, b)) return 'already_linked';
   if (build.trap === null && !trapOf(state, player)) return 'no_trap';
   if (build.trap && !inBounds(state.config, build.trap)) return 'out_of_bounds';
   if (build.trap && isCheckpointPoint(state, build.trap)) return 'trap_on_checkpoint';
-  // 途中でストックが0未満にならない順（回収してから使う）で数えれば、合計だけ見ればよい
   if (stockAfter(state, player, build) < 0) return 'no_stock';
   return null;
 }
@@ -449,9 +431,8 @@ export function setBuild(state: RaceState, player: PlayerId, build: RaceBuild): 
 
 /**
  * 全員の構築を同時に盤面へ反映し、ルート決定フェーズへ進む。
- * 1. つなぐ（重ね塗り）をすべて反映する。
- * 2. 回収を反映する（自分の1重を外す。ほかの人の重ね塗りが残っていれば線は残る）。
- * 3. トラップを仕掛ける・移す・回収する。仕掛け直したトラップは、また本人にしか見えなくなる。
+ * 1. つなぐをすべて反映する（同じ所に2人がつないだら、2重の線になる）。
+ * 2. トラップを仕掛ける・移す・片づける。仕掛けたトラップは本人にしか見えない。
  */
 export function resolveBuilds(state: RaceState): RaceState {
   if (state.phase !== 'build') return state;
@@ -479,7 +460,7 @@ export function resolveBuilds(state: RaceState): RaceState {
   return { ...state, edges, traps, viruses, seed, builds: {}, routes: {}, phase: 'route' };
 }
 
-/** 全員の下書き（つなぐ → 回収 → トラップ）を盤面に反映した線とトラップ。ウイルスの線は含まない */
+/** 全員の下書き（つなぐ → トラップ）を盤面に反映した線とトラップ。ウイルスの線は含まない */
 function applyBuilds(state: RaceState): { edges: RaceEdge[]; traps: readonly RaceTrap[] } {
   const layers = new Map<string, { a: Point; b: Point; layers: (PlayerId | null)[] }>();
   for (const e of state.edges) layers.set(edgeKey(e.a, e.b), { a: e.a, b: e.b, layers: [...e.layers] });
@@ -493,14 +474,7 @@ function applyBuilds(state: RaceState): { edges: RaceEdge[]; traps: readonly Rac
       else layers.set(key, { a, b, layers: [player] });
     }
   }
-  for (const [player, build] of builds) {
-    for (const [a, b] of build.removes) {
-      const cur = layers.get(edgeKey(a, b));
-      const i = cur ? cur.layers.lastIndexOf(player) : -1;
-      if (i >= 0) cur!.layers.splice(i, 1);
-    }
-  }
-  const edges = [...layers.values()].filter((e) => e.layers.length > 0);
+  const edges = [...layers.values()];
   let traps = state.traps;
   for (const [player, build] of builds) {
     if (build.trap === undefined) continue;

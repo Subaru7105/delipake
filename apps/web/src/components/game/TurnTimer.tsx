@@ -1,8 +1,8 @@
-/** 残りがこれを切ると、時間のバーを赤く点滅させ、自分の手番なら端末を振動させる */
+/** 残りがこれを切ると、時間のバーを赤くし、効果音と振動で知らせる */
 export const WARN_MS = 5_000;
 
 /**
- * 手番の残り時間。自分の手番ではスティックの横（スクロールせずに見える位置）に出す。
+ * 構築・ルート決定の残り時間。操作の枠の上の段に出す。
  * バーは幅ではなく transform で縮め、0.1秒ごとの更新でレイアウトの計算が起きないようにする。
  */
 export function TurnTimer({ remainingMs, turnMs, color }: { remainingMs: number; turnMs: number; color: string }) {

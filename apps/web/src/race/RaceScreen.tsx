@@ -1,4 +1,4 @@
-import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, trapOf, virusReach, type PlayerId, type RaceState } from '@delipake/core';
+import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, virusReach, type PlayerId, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
 import { PauseOverlay } from '../components/game/PauseOverlay';
@@ -139,8 +139,6 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             onDraw={ctl.draw}
             onStroke={ctl.stroke}
             onStrokeEnd={ctl.strokeEnd}
-            onRecycle={ctl.recycle}
-            onRecycleAll={ctl.recycleAll}
             onCancelAdds={ctl.cancelAdds}
             onTrap={ctl.trap}
             onRoute={ctl.setRoute}
@@ -310,7 +308,7 @@ function PhaseSteps({ now }: { now: StepId }) {
 
 /**
  * 線のストック：手持ち（明るい）・盤面に置いている（暗い）。下書きを反映して数える。
- * 手持ちに戻せる線があれば、メーターに「♻ 全部回収」を薄く重ね、押すと全部を手持ちに戻す。
+ * つなぐ予定の線があれば、メーターに「♻ 全部回収」を薄く重ね、押すと全部取りやめて手持ちに戻す。
  */
 function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
   const total = race.config.stock;
@@ -325,7 +323,7 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
           type="button"
           className="stock-pips recall"
           style={style}
-          onClick={ctl.returnAll}
+          onClick={ctl.cancelAdds}
           aria-label={`線を全部回収（${placed}本を手持ちに戻す）`}
           title="線を全部回収"
         >
@@ -346,12 +344,10 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
 
 /**
  * トラップ：手持ちなら「検問 手持ち」の表示。仕掛けたら（下書きを含む）「検問を回収」のボタンに変わり、押すと片づける。
- * 踏まれて見つかった検問は赤く表示する。
+ * （検問は毎ターン自動で回収されるので、構築中に見つかった検問が残っていることはない）
  */
 function TrapStatus({ ctl }: { ctl: RaceController }) {
   const at = draftTrap(ctl.race, ctl.me, ctl.build);
-  const placed = trapOf(ctl.race, ctl.me);
-  const found = !!placed && !!at && placed.revealed && placed.at.x === at.x && placed.at.y === at.y;
   const style = { ['--trap' as string]: playerStyle(ctl.me).color };
   const icon = <span className="trap-icon" aria-hidden>!</span>;
   if (!at) {
@@ -365,10 +361,10 @@ function TrapStatus({ ctl }: { ctl: RaceController }) {
   return (
     <button
       type="button"
-      className={`trap-status recall ${found ? 'found' : 'set'}`}
+      className="trap-status recall set"
       style={style}
       onClick={() => ctl.trap(at)}
-      aria-label={found ? '見つかった検問を回収' : '検問を回収'}
+      aria-label="検問を回収"
     >
       {icon}
       検問を回収

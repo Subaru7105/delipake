@@ -7,10 +7,8 @@ import {
   isFinished,
   packetOf,
   findRaceEdge,
-  hasOwnLayer,
   inBounds,
   isAdjacent,
-  ownEdges,
   samePoint,
   stockAfter,
   trapOf,
@@ -36,9 +34,7 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   already_finished: 'ゴールしたので、もう操作はありません',
   out_of_bounds: '盤面の外です',
   not_adjacent: '隣り合う点どうしだけつなげます',
-  edge_not_found: 'そこには線がありません',
   same_edge_twice: '同じ場所は1回だけ操作できます',
-  not_own: '回収できるのは自分の線だけです',
   already_linked: 'もう線があります（そのまま通れます）',
   no_trap: '片づける検問がありません',
   trap_on_checkpoint: '中継局とゴールには検問を置けません',
@@ -61,42 +57,12 @@ export function drawBuild(state: RaceState, player: PlayerId, build: RaceBuild, 
   if (build.adds.some((p) => sameKey(p, slot))) {
     return { ok: true, next: { ...build, adds: build.adds.filter((p) => !sameKey(p, slot)) } };
   }
-  if (build.removes.some((p) => sameKey(p, slot))) return { ok: false, notice: '回収する予定の線です。先に取りやめてください' };
   return checked(state, player, { ...build, adds: [...build.adds, pairOf(slot)] });
-}
-
-/** 選んだ自分の線を回収する。下書き済みの場所なら取りやめる */
-export function recycleBuild(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): DraftResult {
-  if (build.removes.some((p) => sameKey(p, slot))) {
-    return { ok: true, next: { ...build, removes: build.removes.filter((p) => !sameKey(p, slot)) } };
-  }
-  if (build.adds.some((p) => sameKey(p, slot))) {
-    return { ok: true, next: { ...build, adds: build.adds.filter((p) => !sameKey(p, slot)) } };
-  }
-  return checked(state, player, { ...build, removes: [...build.removes, pairOf(slot)] });
-}
-
-/** 盤面にある自分の線をすべて回収する（まだ回収していない分を足す） */
-export function recycleAllBuild(state: RaceState, player: PlayerId, build: RaceBuild): DraftResult {
-  const keys = new Set(build.removes.map(([a, b]) => edgeKey(a, b)));
-  const more = ownEdges(state.edges, player).filter((e) => !keys.has(edgeKey(e.a, e.b)));
-  return checked(state, player, { ...build, removes: [...build.removes, ...more.map((e): EdgePair => [e.a, e.b])] });
-}
-
-/** 線をすべて手持ちに戻す：この構築でつなぐ予定の線を取りやめる（盤面に自分の線が残っていれば、それも回収する） */
-export function returnAllBuild(state: RaceState, player: PlayerId, build: RaceBuild): DraftResult {
-  return recycleAllBuild(state, player, { ...build, adds: [] });
 }
 
 /** この構築でつなぐ予定の線をすべて取りやめる */
 export function cancelAddsBuild(build: RaceBuild): DraftResult {
   return { ok: true, next: { ...build, adds: [] } };
-}
-
-/** 盤面に残っている（まだ回収していない）自分の線の数 */
-export function ownLeft(state: RaceState, player: PlayerId, build: RaceBuild): number {
-  const keys = new Set(build.removes.map(([a, b]) => edgeKey(a, b)));
-  return ownEdges(state.edges, player).filter((e) => !keys.has(edgeKey(e.a, e.b))).length;
 }
 
 /** 下書きを反映した後の、自分のトラップの位置（なければ null） */
@@ -109,7 +75,7 @@ export function draftTrap(state: RaceState, player: PlayerId, build: RaceBuild |
 export function trapBuild(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): DraftResult {
   const placed = trapOf(state, player)?.at ?? null;
   const current = draftTrap(state, player, build);
-  const rest: RaceBuild = { adds: build.adds, removes: build.removes };
+  const rest: RaceBuild = { adds: build.adds };
   const want: Point | null = current && samePoint(current, at) ? null : at;
   // 盤面のトラップと同じになるなら、下書きから外す
   const same = want === null ? placed === null : !!placed && samePoint(placed, want);
@@ -120,32 +86,23 @@ export function trapBuild(state: RaceState, player: PlayerId, build: RaceBuild, 
 export interface RaceBubbleAction {
   readonly label: string;
   readonly tone: 'cut' | 'add' | 'undo';
-  readonly kind: 'draw' | 'recycle' | 'recycleAll' | 'cancelAdds' | 'trap';
+  readonly kind: 'draw' | 'cancelAdds' | 'trap';
   /** 押せない（理由を見せるだけ） */
   readonly disabled?: true;
 }
 
 /** 構築中に選んだ場所（線か、線のない格子）の吹き出しのボタン */
-export function raceBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, slot: Slot): RaceBubbleAction[] {
-  const edge = findRaceEdge(state.edges, slot.a, slot.b);
-  const own = !!edge && hasOwnLayer(edge, player);
-  if (build.removes.some((p) => sameKey(p, slot))) {
-    return [{ label: '回収をやめる', tone: 'undo', kind: 'recycle' }];
-  }
+export function raceBubbleActions(state: RaceState, _player: PlayerId, build: RaceBuild, slot: Slot): RaceBubbleAction[] {
   if (build.adds.some((p) => sameKey(p, slot))) {
+    // 下書きの線をもう一度つなぐ操作は、取りやめになる
     return [
-      { label: 'つなぐのをやめる', tone: 'undo', kind: 'recycle' },
+      { label: 'つなぐのをやめる', tone: 'undo', kind: 'draw' },
       ...(build.adds.length > 1 ? [{ label: `↺ 全部やめる +${build.adds.length}`, tone: 'cut', kind: 'cancelAdds' } as const] : []),
     ];
   }
-  if (!edge) return [{ label: '＋ つなぐ', tone: 'add', kind: 'draw' }];
-  // 重ね塗りはない：すでにある線はそのまま通れる
-  if (!own) return [{ label: 'もう線があります（そのまま通れます）', tone: 'undo', kind: 'draw', disabled: true }];
-  const left = ownLeft(state, player, build);
-  return [
-    { label: '♻ 回収 +1', tone: 'undo', kind: 'recycle' },
-    ...(left > 1 ? [{ label: `♻ 全部回収 +${left}`, tone: 'cut', kind: 'recycleAll' } as const] : []),
-  ];
+  if (!findRaceEdge(state.edges, slot.a, slot.b)) return [{ label: '＋ つなぐ', tone: 'add', kind: 'draw' }];
+  // すでにある線（初期線・ウイルスの線、同じターンに置かれた線）はそのまま通れる
+  return [{ label: 'もう線があります（そのまま通れます）', tone: 'undo', kind: 'draw', disabled: true }];
 }
 
 /** 構築中に選んだ点の吹き出しのボタン（トラップ） */
@@ -204,8 +161,6 @@ export function stepStroke(
   const prev = path.at(-2);
   if (prev && samePoint(prev, to)) return path.slice(0, -1);
   if (!isAdjacent(last, to) || !inBounds(state.config, to)) return null;
-  const key = edgeKey(last, to);
-  if (base.removes.some(([a, b]) => edgeKey(a, b) === key)) return null;
   const next = [...path, to];
   return stockAfter(state, player, strokeBuild(state, base, next)) < 0 ? 'no_stock' : next;
 }

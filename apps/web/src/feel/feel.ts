@@ -189,13 +189,6 @@ export function feelBack(): void {
   haptic([5]);
 }
 
-/** 自分の線を回収した */
-export function feelRecycle(): void {
-  tone(880, { dur: 0.08, type: 'sine', gain: 0.14, to: 1320 });
-  tone(660, { at: 0.05, dur: 0.06, type: 'sine', gain: 0.08 });
-  haptic([8, 40, 8]);
-}
-
 /** トラップを仕掛けた・移した・回収した */
 export function feelTrapSet(): void {
   tone(330, { dur: 0.07, type: 'square', gain: 0.07 });

@@ -23,8 +23,11 @@ export function App() {
     ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : tutorialSeen() ? 'title' : 'tutorial',
   );
   const cpu = useRaceGame();
-  // 画面が切り替わったら、一番上から表示する（前の画面のスクロール位置を持ち越さない）
-  useLayoutEffect(() => window.scrollTo(0, 0), [mode]);
+  // 画面が切り替わったら、一番上から表示する（前の画面のスクロール位置を持ち越さない）。
+  // 新しいブラウザの scrollTo は Promise を返すので、矢印関数の省略形で書かない（後片付けの関数と取り違えて落ちる）
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [mode]);
 
   const backToTitle = () => {
     history.replaceState(null, '', location.pathname);

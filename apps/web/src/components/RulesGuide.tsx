@@ -527,8 +527,11 @@ export function RulesGuide({ onFinish }: { onFinish?: () => void } = {}) {
   const [index, setIndex] = useState(0);
   const [trying, setTrying] = useState(false);
   const demo = DEMOS[index]!;
-  // カードをめくったら、お手本から見せる
-  useEffect(() => setTrying(false), [index]);
+  // カードをめくったら、お手本から見せる。ページ送りは下に固定しているので、めくったカードは一番上から表示する
+  useEffect(() => {
+    setTrying(false);
+    window.scrollTo(0, 0);
+  }, [index]);
   const last = index === DEMOS.length - 1;
   const go = (delta: number) =>
     setIndex((i) => (onFinish ? Math.min(DEMOS.length - 1, Math.max(0, i + delta)) : (i + delta + DEMOS.length) % DEMOS.length));

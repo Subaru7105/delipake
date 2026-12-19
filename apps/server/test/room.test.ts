@@ -1,3 +1,4 @@
+import { decideRaceBuild, decideRaceRoute, isFinished, packetOf } from '@delipake/core';
 import type { RoomView, ServerMessage } from '@delipake/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
@@ -287,6 +288,43 @@ describe('試合進行', () => {
     expect(host.room.game?.phase).toBe('build');
     others[1]!.session.close();
     expect(host.room.game?.phase).toBe('route');
+  });
+
+  it('残りが切断した人だけなら締め切りを短くし、戻ってきたら時間を数え直す', () => {
+    const { host, others } = setupRoom(2);
+    const guest = others[0]!;
+    host.session.handle({ t: 'start' });
+    guest.session.close();
+    // ゲストがいない間に、ホストはボットの考え方でゴールまで進める
+    const hostDone = () => {
+      const g = host.room.game!;
+      return isFinished(packetOf(g, 'P1')!, g);
+    };
+    for (let i = 0; i < 200 && !hostDone(); i++) {
+      const g = host.room.game!;
+      if (host.room.execution) vi.advanceTimersByTime(OPTS.settleMs + 3_000);
+      else if (g.phase === 'build') {
+        const b = decideRaceBuild(g, 'P1', { aggression: 0, caution: 0 });
+        host.session.handle({ t: 'action', action: { type: 'build', adds: b.adds } });
+        host.session.handle({ t: 'action', action: { type: 'done' } });
+      } else if (g.phase === 'route') {
+        host.session.handle({ t: 'action', action: { type: 'route', route: decideRaceRoute(g, 'P1') } });
+        host.session.handle({ t: 'action', action: { type: 'done' } });
+      }
+    }
+    expect(hostDone()).toBe(true);
+    expect(host.room.game?.phase).not.toBe('finished');
+    // ゴールした実行の演出が終わって次の構築へ。操作できる人がいないので、締め切りは短い
+    expect(host.room.game?.phase).toBe('build');
+    expect(host.room.phaseRemainingMs).toBeLessThanOrEqual(OPTS.idlePhaseMs);
+    // ゲストが戻ると、そのフェーズの時間を最初から数え直す
+    guest.reconnect();
+    expect(guest.room.game?.phase).toBe('build');
+    expect(guest.room.phaseRemainingMs).toBe(OPTS.buildMs);
+    // また抜けると、短い締め切りで最後まで進む
+    guest.session.close();
+    for (let i = 0; i < 200 && host.room.game?.phase !== 'finished'; i++) vi.advanceTimersByTime(1_000);
+    expect(host.room.game?.phase).toBe('finished');
   });
 
   it('試合中に切断しても同じトークンで復帰でき、状態が再送される', () => {

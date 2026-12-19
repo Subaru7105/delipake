@@ -40,6 +40,8 @@ export interface RoomOptions {
   readonly lobbyGraceMs: number;
   /** 全員が切断してからルームを破棄するまでの時間 */
   readonly emptyRoomMs: number;
+  /** 操作できる人（接続していてゴールしていない人）が誰もいないときの、構築・ルート決定の時間 */
+  readonly idlePhaseMs: number;
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
@@ -50,6 +52,7 @@ export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   settleMs: 600,
   lobbyGraceMs: 15_000,
   emptyRoomMs: 10 * 60_000,
+  idlePhaseMs: 3_000,
 };
 
 export interface Member {
@@ -83,9 +86,10 @@ export class Room {
   private execution: Execution | null = null;
   /** 今のフェーズを終えた人 */
   private done = new Set<PlayerId>();
-  /** ルート決定中に知らせる、回収で消えた線（人ごと） */
   private phaseDeadline: number | null = null;
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 今のフェーズを、操作できる人がいないので短い時間で進めている */
+  private idlePhase = false;
   private executionTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -127,6 +131,8 @@ export class Room {
     if (member.graceTimer) clearTimeout(member.graceTimer);
     member.graceTimer = null;
     this.cancelEmptyTimer();
+    // 誰もいないので急いで進めていたフェーズは、戻ってきた人のために時間を数え直す
+    if (this.idlePhase && this.activeMembers().length > 0) this.startPhase();
     this.broadcast();
     return { ok: true, value: member };
   }
@@ -143,6 +149,7 @@ export class Room {
     }
     this.scheduleEmptyCheck();
     if (this.closeIfEveryoneDone()) return;
+    this.hurryIfIdle();
     this.broadcast();
   }
 
@@ -154,6 +161,7 @@ export class Room {
       member.send = null;
       this.scheduleEmptyCheck();
       if (this.closeIfEveryoneDone()) return;
+      this.hurryIfIdle();
       this.broadcast();
     } else {
       this.remove(token);
@@ -228,18 +236,23 @@ export class Room {
     return true;
   }
 
-  /** まだ操作できる（ゴールしていない・接続している）全員が今のフェーズを終えたか */
-  private everyoneDone(): boolean {
+  /** まだ操作できる（ゴールしていない・接続している）人 */
+  private activeMembers(): Member[] {
     const game = this.game;
-    if (!game) return false;
-    const active = this.members.filter((m) => {
+    if (!game) return [];
+    return this.members.filter((m) => {
       const packet = packetOf(game, m.playerId);
       return m.send !== null && !!packet && !isFinished(packet, game);
     });
+  }
+
+  /** まだ操作できる全員が今のフェーズを終えたか */
+  private everyoneDone(): boolean {
+    const active = this.activeMembers();
     return active.length > 0 && active.every((m) => this.done.has(m.playerId));
   }
 
-  /** 構築・ルート決定の制限時間を始める */
+  /** 構築・ルート決定の制限時間を始める。操作できる人が誰もいなければ、短い時間で進める */
   private startPhase(): void {
     this.clearPhaseTimer();
     this.done = new Set();
@@ -247,6 +260,14 @@ export class Room {
     if (!game || (game.phase !== 'build' && game.phase !== 'route')) return;
     const intro = game.phase === 'build' && game.turn === 1 ? this.opts.introMs : 0;
     const ms = (game.phase === 'build' ? this.opts.buildMs : this.opts.routeMs) + intro;
+    this.setPhaseTimer(ms);
+    this.hurryIfIdle();
+  }
+
+  private setPhaseTimer(ms: number): void {
+    const game = this.game;
+    if (!game) return;
+    if (this.phaseTimer) clearTimeout(this.phaseTimer);
     const key = `${game.turn}-${game.phase}`;
     this.phaseDeadline = Date.now() + ms;
     this.phaseTimer = setTimeout(() => {
@@ -256,10 +277,23 @@ export class Room {
     }, ms);
   }
 
+  /**
+   * 残っている人がゴールした人と切断した人だけなら、締め切りを短くする（ゴールした人を長く待たせない）。
+   * すぐには締め切らず少し待つのは、再読み込みで戻ってくる人を置き去りにしないため。戻ってきたら数え直す。
+   */
+  private hurryIfIdle(): void {
+    const phase = this.game?.phase;
+    if (this.execution || (phase !== 'build' && phase !== 'route') || this.phaseDeadline === null) return;
+    if (this.activeMembers().length > 0 || !this.members.some((m) => m.send !== null)) return;
+    this.idlePhase = true;
+    if (this.phaseDeadline - Date.now() > this.opts.idlePhaseMs) this.setPhaseTimer(this.opts.idlePhaseMs);
+  }
+
   private clearPhaseTimer(): void {
     if (this.phaseTimer) clearTimeout(this.phaseTimer);
     this.phaseTimer = null;
     this.phaseDeadline = null;
+    this.idlePhase = false;
   }
 
   /** 今のフェーズを締め切る：構築なら全員の下書きを反映、ルート決定なら実行する */

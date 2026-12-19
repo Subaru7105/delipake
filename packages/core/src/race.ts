@@ -65,12 +65,12 @@ export interface RaceTrap {
 }
 
 /**
- * ウイルス（マルウェア）。眠っている点に回線がつながると目覚め、実行中に回線の上をランダムに動く。
- * 目覚めているあいだは、構築の締め切りごとに、いる点から回線を1本勝手につなぐ（ウイルスの線）。
- * 荷物にぶつかると、その荷物は最後に通った中継局（なければスタート）へ戻される（再送）。
+ * ウイルス（マルウェア）。最初から目覚めていて、眠らない。
+ * 構築の締め切りごとに、いる点から回線を1本勝手につなぎ（ウイルスの線）、実行中に回線の上をランダムに動く。
+ * 荷物にぶつかると、その荷物は最後に通った中継局（なければスタート）へ戻される（再送）。ぶつけたウイルスは1ターン休む。
  * 中継局・宛先は安全地帯で、ウイルスは入らず、線もつながない。
  */
-export type RaceVirusState = 'dormant' | 'active' | 'resting';
+export type RaceVirusState = 'active' | 'resting';
 
 export interface RaceVirus {
   readonly id: number;
@@ -85,10 +85,7 @@ export interface RaceVirus {
 /** ウイルスが1回の実行で動く歩数の上限 */
 export const VIRUS_STEPS = 2;
 
-/**
- * ウイルスがつないだ線の持ち主（layers に入る）。誰でも通れるが、誰も回収できない（初期線と同じく残る）。
- * ウイルスを目覚めさせたり起こし続けたりはしない（目覚め・眠りはプレイヤーの線と初期線だけで決まる）。
- */
+/** ウイルスがつないだ線の持ち主（layers に入る）。誰でも通れるが、誰も回収できない（初期線と同じく残る） */
 export const VIRUS_LAYER: PlayerId = '#virus';
 
 /** ウイルスがつないだだけの線か（誰も重ね塗りしていない） */
@@ -196,7 +193,7 @@ export interface RaceSetup {
   readonly config?: Partial<RaceConfig> & Pick<RaceConfig, 'width' | 'height'>;
   readonly players: readonly { readonly id: PlayerId; readonly start: Point; readonly checkpoints: readonly Point[] }[];
   readonly initialEdges?: readonly EdgePair[];
-  /** ウイルスの最初の位置（眠った状態で置く） */
+  /** ウイルスの最初の位置（目覚めた状態で置く） */
   readonly viruses?: readonly Point[];
   /** ウイルスの動きの乱数の種 */
   readonly seed?: number;
@@ -220,7 +217,7 @@ export function createRace(setup: RaceSetup): RaceState {
     checkpoints: Object.fromEntries(setup.players.map((p) => [p.id, p.checkpoints])),
     packets: setup.players.map((p) => ({ player: p.id, position: p.start, next: 0 })),
     traps: [],
-    viruses: (setup.viruses ?? []).map((at, id) => ({ id, at, prev: null, state: 'dormant' as const, restUntil: 0 })),
+    viruses: (setup.viruses ?? []).map((at, id) => ({ id, at, prev: null, state: 'active' as const, restUntil: 0 })),
     starts: Object.fromEntries(setup.players.map((p) => [p.id, p.start])),
     seed: (setup.seed ?? 1) >>> 0,
     turn: 1,
@@ -473,13 +470,11 @@ export function resolveBuilds(state: RaceState): RaceState {
     traps = traps.filter((t) => t.owner !== player);
     if (build.trap) traps = [...traps, { owner: player, at: build.trap, revealed: false }];
   }
-  // 目覚め・眠りは、プレイヤーの線と初期線だけで決まる（ウイルスの線では起きない）
-  const viruses = state.viruses.map((v): RaceVirus => {
-    if (v.state === 'resting' && state.turn <= v.restUntil) return v;
-    const touched = edges.some((e) => !isVirusLine(e) && (samePoint(e.a, v.at) || samePoint(e.b, v.at)));
-    return { ...v, state: touched ? 'active' : 'dormant' };
-  });
-  // 目覚めているウイルスは、いる点から線のない隣へ1本つなぐ（中継局・宛先へはつながない）
+  // 休みが明けたウイルスは、また動き出す
+  const viruses = state.viruses.map((v): RaceVirus =>
+    v.state === 'resting' && state.turn > v.restUntil ? { ...v, state: 'active' } : v,
+  );
+  // 動いているウイルスは、いる点から線のない隣へ1本つなぐ（中継局・宛先へはつながない）
   const blocked = virusBlocked(state);
   const linked = new Set(edges.map((e) => edgeKey(e.a, e.b)));
   let seed = state.seed;

@@ -5,7 +5,6 @@ import {
   findRaceEdge,
   hasOwnLayer,
   isFinished,
-  isVirusLine,
   knownTraps,
   packetOf,
   raceStock,
@@ -25,8 +24,7 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  *   現在地に近い順に足りない線をつなぐ。ストックが足りなければ、道に使わない自分の線を回収する。
  *   余ったら、道に使うほかの人の線（持ち主が回収するかもしれない）を重ね塗りして守る。
  *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（踏まれて見つかったら移す）。
- *   caution の確率で、自分の道の近くで目覚めているウイルスが自分の線だけでつながっていれば、回収して眠らせる。
- *   眠らせられないウイルスが道の近くで動きそうなら、caution の確率で、ウイルスが踏みそうな点に検問を置いて足止めする
+ *   道の近くでウイルスが動きそうなら、caution の確率で、ウイルスが踏みそうな点に検問を置いて足止めする
  *   （妨害よりこちらを先にする。自分の検問は自分のパケットを止めないので、自分の道の上でもよい）。
  * - 決定：今ある線だけで通れる範囲で、次の経由地点（さらにその先）へいちばん近づく道を選ぶ。
  *   見えているほかの人のトラップは、遠回りが短ければ避ける（見えていないトラップは知らない）。
@@ -35,7 +33,7 @@ import type { EdgePair, PlayerId, Point } from './types.js';
 export interface RaceBotOptions {
   /** 0〜1。トラップで妨害する確率 */
   readonly aggression?: number;
-  /** 0〜1。自分の道の近くで目覚めたウイルスを、自分の線を回収して眠らせる・検問で足止めする確率（既定 0.7） */
+  /** 0〜1。自分の道の近くで動きそうなウイルスを、検問で足止めする確率（既定 0.7） */
   readonly caution?: number;
   /** 0〜1 の乱数。テストで固定するために差し替えられる */
   readonly random?: () => number;
@@ -49,8 +47,6 @@ const PATH_NOISE = 0.9;
 const TRAP_COST = 6;
 /** 目覚めているウイルスの近く（2歩以内）を通る重み。ウイルスのいる点ほど重い */
 const VIRUS_NEAR_COST = [4, 3, 2] as const;
-/** 眠っているウイルスの点（つなぐと目覚めさせる）を通る重み */
-const DORMANT_VIRUS_COST = 1;
 
 const DIRS: readonly Point[] = [
   { x: 1, y: 0 },
@@ -144,7 +140,6 @@ function hazardCosts(state: RaceState, player: PlayerId): Map<string, number> {
   const add = (key: string, cost: number) => costs.set(key, Math.max(costs.get(key) ?? 0, cost));
   for (const t of knownTraps(state, player)) if (t.owner !== player) add(nodeKey(t.at), TRAP_COST);
   for (const [key, d] of virusReach(state, VIRUS_NEAR_COST.length - 1)) add(key, VIRUS_NEAR_COST[d] ?? 0);
-  for (const v of state.viruses) if (v.state === 'dormant') add(nodeKey(v.at), DORMANT_VIRUS_COST);
   return costs;
 }
 
@@ -162,17 +157,9 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   const adds: EdgePair[] = [];
   const removes: EdgePair[] = [];
 
-  // 安全：道の近くで目覚めているウイルスを、自分の線を回収して切り離す（眠らせる）
-  const calm = random() < (options.caution ?? 0.7) ? virusCutEdges(state, player, path, onPath) : [];
-  for (const e of calm) {
-    removes.push([e.a, e.b]);
-    stock += 1;
-  }
-  const calmed = new Set(calm.map((e) => edgeKey(e.a, e.b)));
-
   // 道に使わない自分の線は回収できる（先に要らない順＝遠い後ろの線から）
   const spare = state.edges
-    .filter((e) => hasOwnLayer(e, player) && !onPath.has(edgeKey(e.a, e.b)) && !calmed.has(edgeKey(e.a, e.b)))
+    .filter((e) => hasOwnLayer(e, player) && !onPath.has(edgeKey(e.a, e.b)))
     .sort((x, y) => Math.min(x.a.x, x.b.x) - Math.min(y.a.x, y.b.x));
   const recycle = () => {
     const e = spare.shift();
@@ -243,42 +230,8 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
   return { adds, removes };
 }
 
-/** 道の近く（回線で3歩以内）にいるウイルスのうち、この締め切りで目覚めているもの */
-const VIRUS_CALM_STEPS = 3;
-
-/**
- * 回収すればウイルスを眠らせられる自分の線。対象は、この締め切りで目覚めている（休みが明ける）ウイルスで、
- * 自分の道か現在地から回線で3歩以内にいて、つながっている線がすべて自分だけの線で、道に使っていないもの。
- */
-function virusCutEdges(state: RaceState, player: PlayerId, path: readonly Point[], onPath: ReadonlySet<string>): RaceEdge[] {
-  const near = new Set(path.map(nodeKey));
-  const out: RaceEdge[] = [];
-  for (const v of state.viruses) {
-    const threat = v.state === 'active' || (v.state === 'resting' && v.restUntil < state.turn);
-    if (!threat) continue;
-    // ウイルスの線は眠りに関係しないので、プレイヤーの線と初期線だけを見る
-    const touching = state.edges.filter((e) => !isVirusLine(e) && (samePoint(e.a, v.at) || samePoint(e.b, v.at)));
-    if (touching.length === 0) continue;
-    if (!touching.every((e) => e.layers.length === 1 && e.layers[0] === player && !onPath.has(edgeKey(e.a, e.b)))) continue;
-    // 回線で3歩以内に、自分の道の点があるか
-    const queue: [Point, number][] = [[v.at, 0]];
-    const seen = new Set([nodeKey(v.at)]);
-    let close = false;
-    while (queue.length > 0 && !close) {
-      const [p, d] = queue.shift()!;
-      if (near.has(nodeKey(p))) close = true;
-      if (d >= VIRUS_CALM_STEPS) continue;
-      for (const e of state.edges) {
-        const q = samePoint(e.a, p) ? e.b : samePoint(e.b, p) ? e.a : null;
-        if (!q || seen.has(nodeKey(q))) continue;
-        seen.add(nodeKey(q));
-        queue.push([q, d + 1]);
-      }
-    }
-    if (close) out.push(...touching);
-  }
-  return out;
-}
+/** 検問で足止めしにいくのは、自分の道から回線でこの歩数以内にいるウイルス */
+const VIRUS_NEAR_STEPS = 3;
 
 /** 検問でウイルスを足止めしにいくのは、ウイルスがこの確率以上で踏む点があるとき */
 const VIRUS_TRAP_MIN_CATCH = 0.3;
@@ -286,7 +239,7 @@ const VIRUS_TRAP_MIN_CATCH = 0.3;
 const VIRUS_TRAP_LOOKAHEAD = 3;
 
 /**
- * 検問でウイルスを足止めする点。この構築のあとも動けるウイルス（目覚めている・休みが明ける・自分の線で目覚める）のうち、
+ * 検問でウイルスを足止めする点。この構築のあとに動けるウイルス（休みが明けるものを含む）のうち、
  * 自分の道から回線で3歩以内にいるものについて、最初の数歩で踏む確率がいちばん高い点を選ぶ。
  * 今の検問（見つかっていない）がすでに同じくらい効いているなら、動かさない（null）。
  */
@@ -303,10 +256,6 @@ function virusTrapTarget(
   const gone = new Set(removes.map(([a, b]) => edgeKey(a, b)));
   const kept = state.edges.filter((e) => !(gone.has(edgeKey(e.a, e.b)) && e.layers.length === 1 && e.layers[0] === player));
   const pairs: EdgePair[] = [...kept.map((e) => [e.a, e.b] as const), ...adds];
-  // ウイルスを起こすのは、プレイヤーの線と初期線だけ
-  const waking = new Set(
-    [...kept.filter((e) => !isVirusLine(e)).map((e) => [e.a, e.b] as const), ...adds].flatMap(([a, b]) => [nodeKey(a), nodeKey(b)]),
-  );
   const links = new Map<string, Point[]>();
   const link = (a: Point, b: Point) => {
     const k = nodeKey(a);
@@ -323,12 +272,9 @@ function virusTrapTarget(
 
   const catchAt = new Map<string, number>();
   for (const v of state.viruses) {
-    const touched = waking.has(nodeKey(v.at));
-    const moving =
-      touched &&
-      (v.state === 'active' || (v.state === 'resting' && v.restUntil < state.turn) || v.state === 'dormant');
+    const moving = v.state === 'active' || v.restUntil < state.turn;
     if (!moving) continue;
-    if (!closeTo(links, v.at, near, VIRUS_CALM_STEPS)) continue;
+    if (!closeTo(links, v.at, near, VIRUS_NEAR_STEPS)) continue;
     // 最初の数歩で、それぞれの点を（はじめて）踏む確率。戻らない向きを等しい確率で選ぶ
     const visit = (at: Point, prev: Point | null, prob: number, depth: number, seen: ReadonlySet<string>) => {
       if (depth === 0) return;

@@ -295,17 +295,21 @@ describe('viruses', () => {
   const row = (y: number, x1: number, x2: number): EdgePair[] =>
     Array.from({ length: x2 - x1 }, (_, i) => e(x1 + i, y, x1 + i + 1, y));
 
-  it('wakes when a line touches it and sleeps when the lines are gone', () => {
+  it('starts awake even with no lines, and never falls asleep', () => {
     const base = createRace({
       config: { width: 5, height: 3, stock: 3 },
       players: [{ id: 'A', start: p(0, 0), checkpoints: [p(4, 0)] }],
       viruses: [p(2, 2)],
     });
-    expect(resolveBuilds(base).viruses[0]!.state).toBe('dormant');
-    const woke = resolveBuilds(build(base, 'A', [e(2, 1, 2, 2)]));
-    expect(woke.viruses[0]!.state).toBe('active');
-    const asleep = resolveBuilds({ ...build(base, 'A', []), edges: [], viruses: woke.viruses });
-    expect(asleep.viruses[0]!.state).toBe('dormant');
+    expect(base.viruses[0]!.state).toBe('active');
+    // 線が1本もなくても、自分で回線を張りながら動き続ける
+    let s = base;
+    for (let turn = 0; turn < 3; turn++) {
+      s = resolveBuilds(s);
+      expect(s.viruses[0]!.state).toBe('active');
+      s = executeRace(closeRoutes(s)).state;
+    }
+    expect(s.edges.filter(isVirusLine)).toHaveLength(3);
   });
 
   it('moves at most two steps, hits a packet that walks into it, sends it back to the start, then rests a turn', () => {
@@ -377,30 +381,28 @@ describe('viruses', () => {
     expect(state.traps).toEqual([{ owner: 'B', at: p(3, 0), revealed: true }]);
   });
 
-  it('awake viruses add one line a turn, never into checkpoints, and their lines neither keep them awake nor can be recycled', () => {
-    let s = createRace({
+  it('viruses add one line a turn, never into checkpoints, and nobody can recycle their lines', () => {
+    const s = createRace({
       config: { width: 5, height: 3 },
       players: [{ id: 'A', start: p(0, 1), checkpoints: [p(2, 0), p(4, 1)] }],
       initialEdges: [],
       viruses: [p(2, 1)],
     });
-    // A の線で目覚めさせる：左は A の線、上は中継局なので、右か下へ1本つなぐ
-    s = { ...s, edges: [{ a: p(1, 1), b: p(2, 1), layers: ['A'] }] };
-    const t = resolveBuilds(s);
-    expect(t.viruses[0]!.state).toBe('active');
+    // 左は A の線、上は中継局なので、右か下へ1本つなぐ
+    const withLine = { ...s, edges: [{ a: p(1, 1), b: p(2, 1), layers: ['A'] }] };
+    const t = resolveBuilds(withLine);
     const added = t.edges.filter(isVirusLine);
     expect(added).toHaveLength(1);
     expect(added[0]!.a).toEqual(p(2, 1));
     expect([p(3, 1), p(2, 2)]).toContainEqual(added[0]!.b);
     expect(added[0]!.layers).toEqual([VIRUS_LAYER]);
-    expect(t.seed).not.toBe(s.seed);
+    expect(t.seed).not.toBe(withLine.seed);
     // 誰も回収できない
     const back = { ...t, phase: 'build' as const };
     expect(checkBuild(back, 'A', { adds: [], removes: [[added[0]!.a, added[0]!.b]] })).toBe('not_own');
-    // A が自分の線を回収すると、ウイルスの線が残っていても眠る（眠ったら線は増えない）
-    const slept = resolveBuilds(setBuildOk(back, 'A', { adds: [], removes: [[p(1, 1), p(2, 1)]] }));
-    expect(slept.viruses[0]!.state).toBe('dormant');
-    expect(slept.edges.filter(isVirusLine)).toHaveLength(1);
+    // 休んでいるあいだは張らない
+    const resting = resolveBuilds({ ...withLine, viruses: [{ ...withLine.viruses[0]!, state: 'resting', restUntil: 1 }] });
+    expect(resting.edges.filter(isVirusLine)).toHaveLength(0);
   });
 
   it('shows the danger area within a few steps of awake viruses', () => {
@@ -415,24 +417,7 @@ describe('viruses', () => {
     expect([...reach.entries()].sort()).toEqual([['0,0', 2], ['1,0', 1], ['2,0', 0], ['3,0', 1], ['4,0', 2]].sort());
   });
 
-  it('bots recycle their own line to put a nearby awake virus to sleep, depending on caution', () => {
-    let s = createRace({
-      config: { width: 6, height: 2 },
-      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(5, 0)] }],
-      initialEdges: row(0, 0, 5),
-      viruses: [p(3, 1)],
-    });
-    s = { ...s, edges: [...s.edges, { a: p(3, 0), b: p(3, 1), layers: ['A'] }] };
-    s = executeRace(closeRoutes(resolveBuilds(s))).state;
-    expect(s.viruses[0]!.state).toBe('active');
-    const careful = decideRaceBuild(s, 'A', { caution: 1, random: () => 0.5 });
-    expect(careful.removes).toContainEqual([p(3, 0), p(3, 1)]);
-    expect(resolveBuilds(setBuildOk(s, 'A', careful)).viruses[0]!.state).toBe('dormant');
-    const bold = decideRaceBuild(s, 'A', { caution: 0, random: () => 0.5 });
-    expect(bold.removes).not.toContainEqual([p(3, 0), p(3, 1)]);
-  });
-
-  it('bots set their checkpoint where an awake virus they cannot put to sleep will step, depending on caution', () => {
+  it('bots set their checkpoint where a nearby virus will step, depending on caution', () => {
     let s = createRace({
       config: { width: 6, height: 2 },
       players: [
@@ -443,7 +428,6 @@ describe('viruses', () => {
       initialEdges: row(0, 0, 5),
       viruses: [p(3, 1)],
     });
-    // ウイルスにつながる線は B の線なので、A は回収して眠らせられない
     s = { ...s, edges: [...s.edges, { a: p(3, 0), b: p(3, 1), layers: ['B'] }] };
     s = executeRace(closeRoutes(resolveBuilds(s))).state;
     expect(s.viruses[0]!.state).toBe('active');

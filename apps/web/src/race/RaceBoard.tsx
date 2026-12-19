@@ -872,9 +872,9 @@ const VIRUS_PIXELS = [
   '1011101',
   '0100010',
 ];
-const VIRUS_COLORS: Record<RaceVirus['state'], string> = { dormant: '#a3b1c9', active: '#f43f5e', resting: '#a78bfa' };
+const VIRUS_COLORS: Record<RaceVirus['state'], string> = { active: '#f43f5e', resting: '#a78bfa' };
 
-/** ウイルス。眠り（灰色・Zzz）／目覚め（赤く震える）／休み（薄い紫） */
+/** ウイルス。動いている（赤く震える）／休み（薄い紫） */
 function VirusMark({ virus }: { virus: RaceVirus }) {
   const px = 5;
   const color = VIRUS_COLORS[virus.state];
@@ -882,9 +882,9 @@ function VirusMark({ virus }: { virus: RaceVirus }) {
     <g
       className={`virus ${virus.state}`}
       style={{ transform: `translate(${toPx(virus.at.x)}px, ${toPx(virus.at.y)}px)` }}
-      aria-label={virus.state === 'dormant' ? '眠っているウイルス' : virus.state === 'active' ? '目覚めたウイルス' : '休んでいるウイルス'}
+      aria-label={virus.state === 'active' ? 'ウイルス' : '休んでいるウイルス'}
     >
-      <circle r={22} fill="#0b0f1a" stroke={color} strokeWidth={2} strokeDasharray={virus.state === 'dormant' ? '4 4' : undefined} />
+      <circle r={22} fill="#0b0f1a" stroke={color} strokeWidth={2} />
       <g className="virus-body" transform={`translate(${-3.5 * px} ${-3 * px})`}>
         {VIRUS_PIXELS.flatMap((row, y) =>
           [...row].map((c, x) =>
@@ -894,7 +894,6 @@ function VirusMark({ virus }: { virus: RaceVirus }) {
           ),
         )}
       </g>
-      {virus.state === 'dormant' && <text className="virus-zzz" x={16} y={-16}>z</text>}
     </g>
   );
 }

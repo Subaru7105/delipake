@@ -39,7 +39,7 @@ const AUTO_MS = 700;
 /** この端末のプレイヤー。残りの席はボットが操作する */
 export const ME: PlayerId = 'P1';
 
-/** ボットの名前と性格（検問で妨害する確率・目覚めたウイルスを眠らせる確率） */
+/** ボットの名前と性格（検問で妨害する確率・検問でウイルスを足止めする確率） */
 export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number; readonly caution: number }[] = [
   { name: 'ハコスケ', aggression: 0.3, caution: 0.7 },
   { name: 'ガムテ', aggression: 0.45, caution: 0.4 },

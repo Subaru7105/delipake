@@ -566,10 +566,8 @@ legend { color: var(--muted); padding: 0 6px; }
 .board text.trap-text { font-size: 22px; font-weight: 900; }
 .trap.draft { opacity: 0.75; }
 .virus { transition: transform 260ms ease-out; }
-.virus.dormant { opacity: 0.95; }
 .virus.resting { opacity: 0.55; }
 .virus.active .virus-body { animation: virus-glitch 0.5s steps(2) infinite; }
-.board text.virus-zzz { font-size: 16px; font-weight: 800; fill: #94a3b8; }
 .virus-danger circle { fill: #f43f5e; }
 @keyframes virus-glitch {
   0% { transform: translate(-17.5px, -15px); }

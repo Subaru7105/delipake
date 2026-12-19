@@ -1,9 +1,9 @@
-import { checkpointsOf, stockAfter, trapOf, virusReach, type PlayerId, type RaceState } from '@delipake/core';
+import { checkpointsOf, nodeKey, stockAfter, trapOf, virusReach, type PlayerId, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
-import { feelTrapCaught, feelVirusWake, feelWarn } from '../feel/feel';
+import { feelTrapCaught, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap } from './draft';
@@ -49,9 +49,6 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
   useBuildFeel(ctl.build, stepKey);
   useRouteFeel(race, me, ctl.route, stepKey);
   useExecutionFeel(race, me, ctl.packets, ctl.sprung, ctl.infected, executing ? `exec-${race.turn}` : null);
-  // ルート決定に入ったときに、目覚めたウイルスがいたら知らせる
-  const awake = phase === 'route' ? race.viruses.filter((v) => v.state === 'active').length : 0;
-  useOnce(awake > 0, `wake-${race.turn}`, feelVirusWake);
   // 自分の検問がウイルスを足止めしたら、ピコーン
   const myVirusCatches = ctl.virusTrapped.filter((o) => o === me).length;
   useOnce(myVirusCatches > 0, `vcatch-${race.turn}-${myVirusCatches}`, feelTrapCaught);
@@ -126,7 +123,7 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             tour={tour}
           />
         </div>
-        {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} />}
+        {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} danger={danger} />}
       </div>
 
       {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} />}
@@ -150,8 +147,15 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
 }
 
 /** 盤面の下：今のフェーズでできること・残り時間・ストック・ボタン */
-function PhasePanel(props: { ctl: RaceController; phase: string; color: string; nameOf: (id: PlayerId) => string }) {
-  const { ctl, phase, color, nameOf } = props;
+function PhasePanel(props: {
+  ctl: RaceController;
+  phase: string;
+  color: string;
+  nameOf: (id: PlayerId) => string;
+  /** ルート決定中の、ウイルスが届く範囲 */
+  danger: ReadonlyMap<string, number> | null;
+}) {
+  const { ctl, phase, color, nameOf, danger } = props;
   const { race, me } = ctl;
   const timer = ctl.remainingMs !== null && <TurnTimer remainingMs={ctl.remainingMs} turnMs={ctl.phaseMs} color={color} />;
 
@@ -220,10 +224,8 @@ function PhasePanel(props: { ctl: RaceController; phase: string; color: string; 
         <p className="phase-title">ルート決定</p>
         {timer}
       </div>
-      {race.viruses.some((v) => v.state === 'active') && (
-        <p className="trap-note virus-note">
-          👾 ウイルスが目覚めています。赤い範囲を通ると、ぶつかるかもしれません（毎ターン、赤いとぎれ線の回線を1本張ります）
-        </p>
+      {danger && (ctl.route ?? []).slice(1).some((p) => danger.has(nodeKey(p))) && (
+        <p className="trap-note virus-note">👾 道が赤い範囲（ウイルスが2歩で届く所）を通っています。ぶつかるかもしれません</p>
       )}
       {ctl.lost.length > 0 && <p className="lost-note">♻ {ctl.lost.length} 本の線が持ち主に回収されました（赤い点線）</p>}
       <p className="route-info">

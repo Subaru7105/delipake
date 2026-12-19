@@ -30,10 +30,9 @@ import type { Drag } from './board/hitTest';
  */
 
 const W = 5;
-/** 本番と同じ6行。図解は3行ぶんで作り、DY 行下げてまん中寄りに置く */
-const H = 6;
-const DY = 2;
-const P = (x: number, y: number): Point => ({ x, y: y + DY });
+/** 図解は3行の小さな盤面で十分に伝わるので、本番（6行）より小さくする */
+const H = 3;
+const P = (x: number, y: number): Point => ({ x, y });
 const slot = (a: Point, b: Point): Slot => ({ a, b });
 const at = (player: PlayerId, p: Point, finished = false): RacePacketView => ({ player, position: p, finished });
 
@@ -123,7 +122,7 @@ function reachable(race: RaceState, b: RaceBuild, from: Point, to: Point): boole
   return false;
 }
 const hasEdge = (list: readonly EdgePair[], a: Point, b: Point) => list.some(([x, y]) => edgeKey(x, y) === edgeKey(a, b));
-const dragAt = (x: number, y: number) => ({ x: toPx(x), y: toPx(y + DY) });
+const dragAt = (x: number, y: number) => ({ x: toPx(x), y: toPx(y) });
 
 const DEMOS: readonly Demo[] = [
   {
@@ -328,20 +327,23 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: 'ウイルス',
-    text: 'コースのところどころにウイルスが眠っています。誰かがその点に回線をつなぐと目覚め、毎ターン勝手に回線を1本張り（赤いとぎれ線。誰も回収できません）、実行中は回線の上を2歩までうろつきます。中継局と宛先は安全地帯（緑の枠と盾のマーク）で、ウイルスは入れず、回線も張れません。検問を踏むと、そのターンは止まります。荷物がぶつかると（すれ違いも）データ破損で、最後に通った中継局から再送。みんなの回線を全部外すと、また眠ります（ウイルスの回線は残ります）。',
+    text: 'コースのところどころに、最初からウイルスがいます。ルート構築の締め切りごとに勝手に回線を1本張り（赤いとぎれ線。誰も回収できません）、実行中は回線の上を2歩までうろつきます。あなたの回線も通るので、近くに回線を敷くほど危なくなります。中継局と宛先は安全地帯（緑の枠と盾のマーク）で、ウイルスは入れず、回線も張れません。検問を踏むと、そのターンは止まります。荷物がぶつかると（すれ違いも）データ破損で、最後に通った中継局から再送。ぶつけたウイルスは1ターン休みます。',
     scenes: () => {
       const VP = P(3, 1);
-      const before = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1']], 1);
-      const lines = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), VP, 'P1'], [VP, P(3, 2), VIRUS_LAYER]], 1);
+      const before = course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [VP, P(3, 2), VIRUS_LAYER]], 1);
+      const lines = course(
+        [[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), VP, 'P1'], [VP, P(3, 2), VIRUS_LAYER], [VP, P(3, 0), VIRUS_LAYER]],
+        1,
+      );
       const mine = [P(0, 1), P(1, 1), P(2, 1)];
       const routes = new Map<PlayerId, readonly Point[]>([['P1', mine]]);
       const at1 = (p: Point) => [at('P1', p)];
       return [
         {
-          ms: 1500, race: withVirus(before, virus(VP, 'dormant')), packets: at1(P(0, 1)), mode: 'build',
-          build: build([[P(2, 1), VP]]), reset: true, note: '眠っているウイルスに回線をつなぐと…',
+          ms: 1700, race: withVirus(before, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'build',
+          build: build([[P(2, 1), VP]]), reset: true, note: 'ウイルスの点に回線をつなぐと、ウイルスの通り道にもなる…',
         },
-        { ms: 1800, race: withVirus(lines, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'route', route: mine, danger: true, note: '目覚めた！ 赤いとぎれ線はウイルスが張った回線、赤い所は危ない範囲' },
+        { ms: 1800, race: withVirus(lines, virus(VP, 'active')), packets: at1(P(0, 1)), mode: 'route', route: mine, danger: true, note: '締め切りでウイルスも回線を1本張る（赤いとぎれ線）。赤い所は危ない範囲' },
         { ms: 600, race: withVirus(lines, virus(P(2, 1), 'active')), packets: at1(P(1, 1)), route: mine.slice(1), routes, note: '実行：ウイルスも同時に動く' },
         {
           ms: 1600, race: withVirus(lines, virus(P(1, 1), 'resting')), packets: at1(P(2, 1)), routes, infected: ['P1'],
@@ -352,10 +354,14 @@ const DEMOS: readonly Demo[] = [
     },
     practice: {
       mode: 'build',
-      task: '自分の線を回収して、目覚めたウイルスを回線から切り離そう',
-      success: 'できました！ 回線がなくなると、ウイルスは眠ります',
-      race: () => withVirus(course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), P(3, 1), 'P1']], 1), virus(P(3, 1), 'active')),
-      done: (race, b) => !edgesWithBuild(race, 'P1', b).some((x) => samePoint(x.a, P(3, 1)) || samePoint(x.b, P(3, 1))),
+      task: 'ウイルスが次に進みそうな点をタップして、検問でふさごう',
+      success: 'できました！ ウイルスが踏むと、このターンはそこで止まります',
+      race: () =>
+        withVirus(
+          course([[P(0, 1), P(1, 1)], [P(1, 1), P(2, 1), 'P1'], [P(2, 1), P(3, 1), 'P1'], [P(3, 1), P(3, 2), VIRUS_LAYER]], 1),
+          virus(P(3, 1), 'active'),
+        ),
+      done: (_, b) => !!b.trap && [P(2, 1), P(3, 2)].some((q) => samePoint(q, b.trap!)),
     },
   },
   {
@@ -441,7 +447,7 @@ function DemoPlayer({ demo }: { demo: Demo }) {
         {finger && (
           <span
             className={`demo-finger ${finger.down ? 'down' : ''}`}
-            style={{ left: `${(toPx(finger.x) / width) * 100}%`, top: `${(toPx(finger.y + DY) / height) * 100}%` }}
+            style={{ left: `${(toPx(finger.x) / width) * 100}%`, top: `${(toPx(finger.y) / height) * 100}%` }}
           />
         )}
       </div>

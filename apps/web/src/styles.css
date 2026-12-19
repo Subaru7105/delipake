@@ -266,6 +266,28 @@ button.big { font-size: 1.25rem; padding: 16px; }
 }
 @keyframes selected-pulse { 50% { opacity: 0.12; } }
 
+/* 実行が終わったとき、自分のコマから出す吹き出し（次の地点まであと何本・何歩）。--note-ms かけて消える */
+.packet-note {
+  --tx: -50%; --ax: 50%;
+  position: absolute; z-index: 6; pointer-events: none; white-space: nowrap;
+  padding: 6px 12px; border-radius: 12px;
+  background: #0f172a; border: 2px solid var(--note-color, #94a3b8); color: var(--text);
+  font-size: 0.95rem; font-weight: 800; box-shadow: 0 6px 18px #000b;
+  transform: translate(var(--tx), calc(-100% - 30px));
+  animation: note-life var(--note-ms, 2000ms) ease forwards;
+}
+.packet-note.below { transform: translate(var(--tx), 30px); }
+.packet-note.from-left { --tx: -26px; --ax: 26px; }
+.packet-note.from-right { --tx: calc(-100% + 26px); --ax: calc(100% - 26px); }
+.packet-note::after {
+  content: ''; position: absolute; left: calc(var(--ax) - 6px); width: 12px; height: 12px;
+  background: inherit; border: inherit; transform: rotate(45deg);
+}
+.packet-note.above::after { bottom: -8px; border-width: 0 2px 2px 0; }
+.packet-note.below::after { top: -8px; border-width: 2px 0 0 2px; }
+@keyframes note-life { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .packet-note { animation: none; } }
+
 /* 選んだ線の横に出す吹き出しボタン（線の中央を基準に、指と線を隠さない側へ出す） */
 .edge-bubble {
   position: absolute; z-index: 5;
@@ -680,12 +702,6 @@ button.stock-pips.recall:active .recall-label { opacity: 1; background: rgba(4, 
 .stock-text { color: var(--muted); font-size: 0.85rem; }
 .stock-text strong { font-size: 1.3rem; color: var(--text); margin-left: 2px; }
 .build-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.checkpoint-guide { margin: 0; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted, #94a3b8); }
-.checkpoint-guide strong { color: #e2e8f0; font-size: 1.05rem; }
-.checkpoint-guide.ok strong { color: #4ade80; }
-.checkpoint-guide.far strong, .checkpoint-guide-warn { color: #fca5a5; }
-.checkpoint-guide-target { color: #e2e8f0; font-weight: 700; }
-.checkpoint-guide-steps { margin-left: auto; font-variant-numeric: tabular-nums; }
 .trap-status {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px;
   font-size: 0.8rem; color: var(--muted); border: 1px solid var(--line);

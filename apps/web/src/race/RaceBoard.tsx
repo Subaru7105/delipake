@@ -86,6 +86,8 @@ interface Props {
   follow?: Point | null;
   /** 開始時の演出：ゴールまで流して見せてから、自分のパケット（home）へ戻る。id が変わるたびに1回 */
   tour?: { readonly id: number; readonly goal: Point; readonly home: Point } | null;
+  /** 自分のコマから出す短い吹き出し（id が変わるたびに出し直し、ms かけて消える） */
+  packetNote?: { readonly id: number; readonly text: string; readonly ms: number } | null;
   /** 図解用：操作しなくても、なぞり中の線・選んだ線（点）と吹き出しを表示する */
   demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null; readonly selectedNode?: Point | null };
   className?: string;
@@ -136,6 +138,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const draftRemoves = build?.removes ?? [];
   const removeKeys = new Set(draftRemoves.map(([a, b]) => edgeKey(a, b)));
   const myColor = playerStyle(me).color;
+  const myPacket = packets.find((p) => p.player === me);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -836,6 +839,23 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
 
             {shownDrag && <DragLine drag={shownDrag} color={myColor} />}
           </svg>
+          {props.packetNote && myPacket && (
+            <div
+              key={props.packetNote.id}
+              className={`packet-note ${myPacket.position.y === 0 ? 'below' : 'above'} ${
+                myPacket.position.x === 0 ? 'from-left' : myPacket.position.x === race.config.width - 1 ? 'from-right' : ''
+              }`}
+              style={{
+                left: `${(toPx(myPacket.position.x) / width) * 100}%`,
+                top: `${(toPx(myPacket.position.y) / height) * 100}%`,
+                ['--note-ms' as string]: `${props.packetNote.ms}ms`,
+                ['--note-color' as string]: myColor,
+              }}
+              role="status"
+            >
+              {props.packetNote.text}
+            </div>
+          )}
           {bubble && shownSelected && (
             <div
               ref={bubbleRef}

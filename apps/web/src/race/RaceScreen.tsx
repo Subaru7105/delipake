@@ -1,4 +1,4 @@
-import { checkpointsOf, nodeKey, stockAfter, trapOf, virusReach, type PlayerId, type RaceState } from '@delipake/core';
+import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, trapOf, virusReach, type PlayerId, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
 import { PauseOverlay } from '../components/game/PauseOverlay';
@@ -10,6 +10,9 @@ import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap, planToNextCheckpoint } from './draft';
 import { RaceBoard, type RaceBoardMode } from './RaceBoard';
 import type { RaceController } from './controller';
+
+/** 実行が終わったとき、自分のコマから「次の地点まであと何本・何歩」の吹き出しを出しておく時間（遊びながら調整する） */
+export const PLAN_NOTE_MS = 2000;
 
 /** レース画面。badge はロゴの横に出す（オンライン対戦のルームコード） */
 export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactNode }) {
@@ -41,6 +44,26 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
     () => (tourId > 0 && follow ? { id: tourId, goal, home: follow } : null),
     [tourId], // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  // 実行が終わって次の構築に入ったら、自分のコマから次の地点までの目安を少しだけ出す
+  const [planNote, setPlanNote] = useState<{ id: number; text: string; ms: number } | null>(null);
+  const noteId = useRef(0);
+  const wasExecuting = useRef(executing);
+  useEffect(() => {
+    const ended = wasExecuting.current && !executing;
+    wasExecuting.current = executing;
+    if (!ended || race.phase !== 'build') return;
+    const plan = planToNextCheckpoint(race, me, EMPTY_BUILD);
+    if (!plan) return;
+    noteId.current += 1;
+    const text = plan.missing === 0 ? `${plan.label}まで つながっている・${plan.steps}歩` : `${plan.label}まで あと${plan.missing}本・${plan.steps}歩`;
+    setPlanNote({ id: noteId.current, text, ms: PLAN_NOTE_MS });
+  }, [executing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!planNote) return;
+    const t = window.setTimeout(() => setPlanNote(null), planNote.ms);
+    return () => window.clearTimeout(t);
+  }, [planNote]);
 
   const lowTime = mode !== 'view' && ctl.remainingMs !== null && ctl.remainingMs > 0 && ctl.remainingMs <= WARN_MS;
   useOnce(lowTime, `low-${race.turn}-${phase}`, feelWarn);
@@ -123,6 +146,7 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             onRoute={ctl.setRoute}
             follow={phase === 'route' ? null : follow}
             tour={tour}
+            packetNote={phase === 'build' ? planNote : null}
           />
         </div>
         {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} danger={danger} />}
@@ -210,7 +234,6 @@ function PhasePanel(props: {
           <StockMeter race={race} me={me} ctl={ctl} />
           <TrapStatus ctl={ctl} />
         </div>
-        <CheckpointGuide race={race} me={me} ctl={ctl} />
         {/* 押し間違えると構築がそこで終わるので、押してから数秒は取り消せるようにする */}
         <ConfirmButton
           className="primary end-turn"
@@ -289,27 +312,6 @@ function PhaseSteps({ now }: { now: StepId }) {
  * 線のストック：手持ち（明るい）・盤面に置いている（暗い）。下書きを反映して数える。
  * 手持ちに戻せる線があれば、メーターに「♻ 全部回収」を薄く重ね、押すと全部を手持ちに戻す。
  */
-/** 構築の目安：次の経由地点まで、線があと何本足りないか・何歩か（下書きを含めて数える） */
-function CheckpointGuide({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
-  const plan = useMemo(() => planToNextCheckpoint(race, me, ctl.build), [race, me, ctl.build]);
-  if (!plan) return null;
-  const hand = Math.max(0, stockAfter(race, me, ctl.build));
-  const tone = plan.missing === 0 ? 'ok' : plan.missing <= hand ? 'near' : 'far';
-  return (
-    <p className={`checkpoint-guide ${tone}`} aria-live="polite">
-      <span className="checkpoint-guide-target">🎯 {plan.label}まで</span>{' '}
-      {plan.missing === 0 ? (
-        <strong>つながった！</strong>
-      ) : (
-        <>
-          あと <strong>{plan.missing}</strong> 本{tone === 'far' && <span className="checkpoint-guide-warn">（今回は届かない）</span>}
-        </>
-      )}
-      <span className="checkpoint-guide-steps">{plan.steps}歩</span>
-    </p>
-  );
-}
-
 function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
   const total = race.config.stock;
   const hand = Math.max(0, Math.min(total, stockAfter(race, me, ctl.build)));

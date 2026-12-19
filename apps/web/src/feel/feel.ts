@@ -4,7 +4,7 @@
  * - 触感：振動に対応する端末（Android など）は navigator.vibrate。
  *   iPhone（iOS 18 以降の Safari）は振動に対応しないため、画面外のスイッチ（<input type="checkbox" switch>）を
  *   切り替えたときに OS が出す短い触感を使う（1回ぶんの「コッ」だけ。パターンは間隔をあけて繰り返す）。
- * 設定（効果音・振動のオン／オフ）はこの端末に保存する。効果音は最初オフ、振動は最初オン。
+ * 設定（効果音・振動のオン／オフ）はこの端末に保存する。効果音・振動とも最初はオン。
  */
 
 export interface FeelSettings {
@@ -13,7 +13,7 @@ export interface FeelSettings {
 }
 
 const KEY = 'delipake.feel.v1';
-const DEFAULTS: FeelSettings = { sound: false, haptics: true };
+const DEFAULTS: FeelSettings = { sound: true, haptics: true };
 
 function load(): FeelSettings {
   try {

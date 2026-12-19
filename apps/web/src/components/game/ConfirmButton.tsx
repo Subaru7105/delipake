@@ -1,50 +1,66 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-/** 1回目に押してから、2回目を受け付ける時間 */
-export const CONFIRM_ARM_MS = 3000;
+/** 押してから実際に確定するまでの時間（この間にもう一度押すと取り消せる） */
+export const CONFIRM_DELAY_MS = 3000;
 
 /**
- * 押し間違いを防ぐ2回押しのボタン。
- * 1回目で「もう一度押して◯◯」に変わり（下の帯が減っていく）、CONFIRM_ARM_MS 以内にもう一度押すと onConfirm を呼ぶ。
- * 時間が過ぎるか、押せなくなったら元に戻る。
+ * 押し間違いを取り消せるボタン。
+ * 押すと「キャンセル（あと◯秒）」に変わり（下の帯が減っていく）、CONFIRM_DELAY_MS たつとそのまま onConfirm を呼ぶ。
+ * それまでにもう一度押すと取り消して元に戻る。押せなくなったときも取り消す。
  */
 export function ConfirmButton(props: {
   label: ReactNode;
-  armedLabel: ReactNode;
+  /** 確定待ちの間の表示。secondsLeft は確定までの残り秒（切り上げ） */
+  pendingLabel: (secondsLeft: number) => ReactNode;
   onConfirm: () => void;
   disabled?: boolean;
   className?: string;
 }) {
-  const { label, armedLabel, onConfirm, disabled = false, className = '' } = props;
-  const [armed, setArmed] = useState(false);
+  const { label, pendingLabel, onConfirm, disabled = false, className = '' } = props;
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
+  const confirmRef = useRef(onConfirm);
+  confirmRef.current = onConfirm;
 
-  // 時間が過ぎたら元に戻す
+  // 確定待ち：時間がきたら確定する。残り秒の表示も更新する
   useEffect(() => {
-    if (!armed) return;
-    const t = window.setTimeout(() => setArmed(false), CONFIRM_ARM_MS);
-    return () => window.clearTimeout(t);
-  }, [armed]);
-  // 押せなくなったら（待機中など）元に戻す
+    if (deadline === null) return;
+    const done = window.setTimeout(() => {
+      setDeadline(null);
+      confirmRef.current();
+    }, Math.max(0, deadline - Date.now()));
+    const tick = window.setInterval(() => setNow(Date.now()), 200);
+    return () => {
+      window.clearTimeout(done);
+      window.clearInterval(tick);
+    };
+  }, [deadline]);
+  // 押せなくなったら（待機中・フェーズの終わりなど）取り消す
   useEffect(() => {
-    if (disabled) setArmed(false);
+    if (disabled) setDeadline(null);
   }, [disabled]);
+
+  const pending = deadline !== null;
+  const secondsLeft = pending ? Math.max(1, Math.ceil((deadline - Math.max(now, deadline - CONFIRM_DELAY_MS)) / 1000)) : 0;
 
   return (
     <button
       type="button"
-      className={`${className} confirm-btn ${armed ? 'armed' : ''}`}
+      className={`${className} confirm-btn ${pending ? 'armed' : ''}`}
       disabled={disabled}
+      aria-live="polite"
       onClick={() => {
-        if (!armed) {
-          setArmed(true);
+        if (pending) {
+          setDeadline(null);
           return;
         }
-        setArmed(false);
-        onConfirm();
+        const t = Date.now();
+        setNow(t);
+        setDeadline(t + CONFIRM_DELAY_MS);
       }}
     >
-      <span className="confirm-label">{armed ? armedLabel : label}</span>
-      {armed && <span className="confirm-bar" style={{ animationDuration: `${CONFIRM_ARM_MS}ms` }} aria-hidden />}
+      <span className="confirm-label">{pending ? pendingLabel(secondsLeft) : label}</span>
+      {pending && <span className="confirm-bar" style={{ animationDuration: `${CONFIRM_DELAY_MS}ms` }} aria-hidden />}
     </button>
   );
 }

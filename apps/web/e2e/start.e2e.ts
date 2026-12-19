@@ -44,12 +44,11 @@ test('タイトルから開始して、構築 → ルート決定 → 実行 →
   await page.getByRole('button', { name: 'CPUと対戦' }).click();
   await expect(page.locator('.phase-panel.tone-build')).toContainText('ルート構築');
 
-  // 「準備OK」は2回押し：1回目では締め切らない
+  // 「準備OK」は押すとキャンセル待ちになり、数秒後にそのまま締め切る
   const ready = page.locator('.phase-panel .end-turn');
   await ready.click();
-  await expect(ready).toHaveText('もう一度押して締め切る');
+  await expect(ready).toHaveText(/キャンセル（\d秒後に締め切り）/);
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
-  await ready.click();
 
   await expect(page.locator('.phase-panel.tone-route')).toContainText('ルート決定');
   await page.getByRole('button', { name: /ここで待つ|この道で決定/ }).click();
@@ -59,7 +58,7 @@ test('タイトルから開始して、構築 → ルート決定 → 実行 →
   expect(errors).toEqual([]);
 });
 
-test('「準備OK」は、1回押しても時間がたつと元に戻る', async ({ page }) => {
+test('「準備OK」は、締め切り前にもう一度押すとキャンセルできる', async ({ page }) => {
   await skipTutorial(page);
   await page.goto('/');
   await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
@@ -67,9 +66,13 @@ test('「準備OK」は、1回押しても時間がたつと元に戻る', async
   const ready = page.locator('.phase-panel .end-turn');
   await expect(ready).toHaveText('準備OK（締め切る）', { timeout: 10_000 });
   await ready.click();
-  await expect(ready).toHaveText('もう一度押して締め切る');
-  await expect(ready).toHaveText('準備OK（締め切る）', { timeout: 5_000 });
+  await expect(ready).toHaveText(/キャンセル/);
+  await ready.click();
+  await expect(ready).toHaveText('準備OK（締め切る）');
+  // 締め切りの時間が過ぎても、構築のまま
+  await page.waitForTimeout(3_500);
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
+  await expect(ready).toHaveText('準備OK（締め切る）');
 });
 
 test('チュートリアルを開いて閉じ、もう一度ゲームを開始できる（画面の切り替え）', async ({ page }) => {

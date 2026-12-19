@@ -211,11 +211,11 @@ function PhasePanel(props: {
           <StockMeter race={race} me={me} ctl={ctl} />
           <TrapStatus ctl={ctl} />
         </div>
-        {/* 押し間違えると構築がそこで終わるので、2回押しで締め切る */}
+        {/* 押し間違えると構築がそこで終わるので、押してから数秒は取り消せるようにする */}
         <ConfirmButton
           className="primary end-turn"
           label={ctl.waiting ? 'ほかの人を待っています…' : '準備OK（締め切る）'}
-          armedLabel="もう一度押して締め切る"
+          pendingLabel={(s) => `キャンセル（${s}秒後に締め切り）`}
           onConfirm={ctl.ready}
           disabled={ctl.waiting}
         />

@@ -338,6 +338,28 @@ describe('viruses', () => {
     expect(packetOf(state, 'B')!.position).toEqual(p(2, 1));
   });
 
+  it('stops a virus for the turn when it steps on a checkpoint (trap), and reveals it', () => {
+    let s = createRace({
+      config: { width: 7, height: 2 },
+      players: [
+        { id: 'A', start: p(0, 1), checkpoints: [p(6, 1)] },
+        { id: 'B', start: p(0, 0), checkpoints: [p(6, 0)] },
+      ],
+      initialEdges: [...row(0, 0, 6), ...row(1, 0, 6)],
+      viruses: [p(5, 0)],
+    });
+    s = { ...s, traps: [{ owner: 'B', at: p(3, 0), revealed: false }] };
+    s = resolveBuilds(s);
+    s = route(s, 'A', [p(0, 1), p(1, 1), p(2, 1), p(3, 1), p(4, 1)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    // 1歩目 (4,0)、2歩目 (3,0) の検問で止まり、3・4歩目は動かない
+    expect(frames[1]!.viruses).toEqual([{ id: 0, from: p(4, 0), to: p(3, 0), hits: [], trapped: 'B' }]);
+    expect(frames[2]!.viruses).toBeUndefined();
+    expect(frames[3]!.viruses).toBeUndefined();
+    expect(state.viruses[0]!.at).toEqual(p(3, 0));
+    expect(state.traps).toEqual([{ owner: 'B', at: p(3, 0), revealed: true }]);
+  });
+
   it('shows the danger area within a few steps of awake viruses', () => {
     const s = createRace({
       config: { width: 6, height: 1 },

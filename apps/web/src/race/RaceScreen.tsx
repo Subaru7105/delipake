@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
-import { feelVirusWake, feelWarn } from '../feel/feel';
+import { feelTrapCaught, feelVirusWake, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap } from './draft';
@@ -52,6 +52,9 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
   // ルート決定に入ったときに、目覚めたウイルスがいたら知らせる
   const awake = phase === 'route' ? race.viruses.filter((v) => v.state === 'active').length : 0;
   useOnce(awake > 0, `wake-${race.turn}`, feelVirusWake);
+  // 自分の検問がウイルスを足止めしたら、ピコーン
+  const myVirusCatches = ctl.virusTrapped.filter((o) => o === me).length;
+  useOnce(myVirusCatches > 0, `vcatch-${race.turn}-${myVirusCatches}`, feelTrapCaught);
   // 危ない範囲（ルート決定中だけ）
   const danger = useMemo(() => (phase === 'route' ? virusReach(race) : null), [phase, race]);
 
@@ -175,6 +178,11 @@ function PhasePanel(props: { ctl: RaceController; phase: string; color: string; 
               : x.owner === me
                 ? `🛡 ${nameOf(x.player)}があなたの検問で足止め！`
                 : `🛡 ${nameOf(x.player)}が${nameOf(x.owner)}の検問で足止め`}
+          </p>
+        ))}
+        {ctl.virusTrapped.map((owner, i) => (
+          <p key={`vt-${i}`} className="trap-note virus-note">
+            {owner === me ? '🛡 あなたの検問がウイルスを足止め！' : `🛡 ${nameOf(owner)}の検問がウイルスを足止め`}
           </p>
         ))}
         {ctl.infected.map((id) => (

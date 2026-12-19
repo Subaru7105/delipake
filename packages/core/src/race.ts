@@ -89,6 +89,8 @@ export interface RaceVirusMove {
   readonly to: Point;
   /** この1歩でぶつかった荷物の持ち主 */
   readonly hits: readonly PlayerId[];
+  /** この1歩で踏んだ検問（トラップ）の持ち主。踏んだらそのターンはそこで止まる */
+  readonly trapped?: PlayerId;
 }
 
 export interface RaceFinish {
@@ -529,6 +531,9 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   const positions = new Map(state.packets.map((p) => [p.player, p.position]));
   const done = new Set(state.packets.filter((p) => isFinished(p, state)).map((p) => p.player));
   const hitAt = new Map<PlayerId, number>();
+  /** 検問で止まったウイルスと、踏まれた検問の持ち主 */
+  const held = new Set<number>();
+  const virusSprung = new Set<PlayerId>();
   const frames: RaceFrame[] = [];
   const longest = Math.max(0, ...runs.map((r) => r.moves.length));
   for (let i = 0; i < longest; i++) {
@@ -544,7 +549,8 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
     for (const v of viruses) {
       if (v.state !== 'active') continue;
       const from = v.at;
-      if (i < VIRUS_STEPS) {
+      let trapped: PlayerId | undefined;
+      if (i < VIRUS_STEPS && !held.has(v.id)) {
         const options = linkedPoints(state.edges, v.at).filter((q) => !blocked.has(nodeKey(q)));
         const forward = options.filter((q) => !v.prev || !samePoint(q, v.prev));
         const pool = forward.length > 0 ? forward : options;
@@ -553,6 +559,13 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
           seed = nextSeed;
           v.prev = from;
           v.at = pool[Math.floor(rand * pool.length)]!;
+          // 検問（誰のものでも）を踏んだら、このターンはそこで止まる
+          const trap = state.traps.find((t) => samePoint(t.at, v.at));
+          if (trap) {
+            trapped = trap.owner;
+            held.add(v.id);
+            virusSprung.add(trap.owner);
+          }
         }
       }
       const hits: PlayerId[] = [];
@@ -568,7 +581,9 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
         v.state = 'resting';
         v.restUntil = state.turn + 1;
       }
-      if (!samePoint(from, v.at) || hits.length > 0) virusMoves.push({ id: v.id, from, to: v.at, hits });
+      if (!samePoint(from, v.at) || hits.length > 0) {
+        virusMoves.push({ id: v.id, from, to: v.at, hits, ...(trapped ? { trapped } : {}) });
+      }
     }
     frames.push({ step: i + 1, moves, ...(virusMoves.length > 0 ? { viruses: virusMoves } : {}) });
   }
@@ -593,7 +608,7 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   if (resends.length > 0) frames.push({ step: frames.length + 1, moves: resends });
 
   const finishes = [...state.finishes];
-  const sprung = new Set<PlayerId>();
+  const sprung = new Set<PlayerId>(virusSprung);
   for (const r of results) {
     const idx = r.moves.findIndex((m) => m.finished);
     if (idx >= 0) finishes.push({ player: r.packet.player, turn: state.turn, step: idx + 1 });
@@ -736,7 +751,10 @@ export function lostEdges(before: RaceState, after: RaceState, player: PlayerId)
  * 実行の途中までに踏まれたトラップを見えるようにしたトラップの一覧。
  * 見えていなかった（traps にない）トラップも、踏まれた点に加える。
  */
-export function trapsAfterMoves(traps: readonly RaceTrap[], moves: readonly RaceMove[]): RaceTrap[] {
+export function trapsAfterMoves(
+  traps: readonly RaceTrap[],
+  moves: readonly { readonly to: Point; readonly trapped?: PlayerId | null | undefined }[],
+): RaceTrap[] {
   const out = [...traps];
   for (const m of moves) {
     if (!m.trapped) continue;

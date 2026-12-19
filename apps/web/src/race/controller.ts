@@ -32,6 +32,8 @@ export interface RaceController {
   readonly viruses: readonly RaceVirus[];
   /** 実行中にウイルスにぶつかって再送になった人 */
   readonly infected: readonly PlayerId[];
+  /** 実行中にウイルスを足止めした検問の持ち主 */
+  readonly virusTrapped: readonly PlayerId[];
   /** 実行中に見せる全員の道 */
   readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
   readonly execution: { readonly played: number; readonly total: number } | null;
@@ -87,7 +89,8 @@ export function trapsAt(
   const moves = frames.slice(0, played).flatMap((f) => f.moves);
   return {
     sprung: moves.flatMap((m) => (m.trapped ? [{ player: m.player, owner: m.trapped }] : [])),
-    traps: trapsAfterMoves(base.traps, moves),
+    // ウイルスが踏んだ検問も見えるようになる
+    traps: trapsAfterMoves(base.traps, [...moves, ...frames.slice(0, played).flatMap((f) => f.viruses ?? [])]),
   };
 }
 
@@ -96,9 +99,10 @@ export function virusesAt(
   base: RaceState,
   frames: readonly RaceFrame[],
   played: number,
-): { viruses: RaceVirus[]; infected: PlayerId[] } {
+): { viruses: RaceVirus[]; infected: PlayerId[]; virusTrapped: PlayerId[] } {
   return {
     viruses: virusesAfterFrames(base.viruses, frames, played, base.turn),
     infected: frames.slice(0, played).flatMap((f) => (f.viruses ?? []).flatMap((v) => v.hits)),
+    virusTrapped: frames.slice(0, played).flatMap((f) => (f.viruses ?? []).flatMap((v) => (v.trapped ? [v.trapped] : []))),
   };
 }

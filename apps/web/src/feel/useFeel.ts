@@ -43,7 +43,7 @@ export function useBuildFeel(build: RaceBuild, resetKey: string): void {
   }, [build, resetKey]);
 }
 
-/** 道を描くときの手ざわり：1歩ごとにカチッ、地点・ゴールに届いたら特別な音 */
+/** 道を描くときの手ざわり：1歩ごとにドレミと音階が上がり、地点・ゴールに届いたら特別な音 */
 export function useRouteFeel(race: RaceState, me: PlayerId, route: readonly Point[], resetKey: string): void {
   const hits = checkpointsOnRoute(race, me, route);
   const goalIndex = checkpointsOf(race, me).length - 1;
@@ -73,22 +73,23 @@ export function useExecutionFeel(
   execKey: string | null,
 ): void {
   const mine = packets.find((p) => p.player === me);
-  const state = useRef<{ key: string | null; next: number; pos: Point | null; sprung: number; infected: number }>({
+  const state = useRef<{ key: string | null; next: number; pos: Point | null; sprung: number; infected: number; steps: number }>({
     key: null,
     next: 0,
     pos: null,
     sprung: 0,
     infected: 0,
+    steps: 0,
   });
   useEffect(() => {
     const s = state.current;
     if (execKey === null || !mine) {
-      state.current = { key: null, next: 0, pos: null, sprung: 0, infected: 0 };
+      state.current = { key: null, next: 0, pos: null, sprung: 0, infected: 0, steps: 0 };
       return;
     }
     if (s.key !== execKey) {
       // 実行の始まり：今の位置と、次に通る地点を覚える
-      state.current = { key: execKey, next: race.packets.find((p) => p.player === me)?.next ?? 0, pos: mine.position, sprung: sprung.length, infected: infected.length };
+      state.current = { key: execKey, next: race.packets.find((p) => p.player === me)?.next ?? 0, pos: mine.position, sprung: sprung.length, infected: infected.length, steps: 0 };
       return;
     }
     if (sprung.length > s.sprung) {
@@ -111,10 +112,11 @@ export function useExecutionFeel(
     if (hitMe || infected.includes(me)) return;
     const course = checkpointsOf(race, me);
     const target = course[s.next];
+    s.steps += 1;
     if (target && samePoint(target, mine.position)) {
       s.next += 1;
       if (s.next >= course.length) feelFinish();
       else feelPassCheckpoint();
-    } else if (!mine.trapped) feelMove();
+    } else if (!mine.trapped) feelMove(s.steps);
   }, [execKey, mine?.position.x, mine?.position.y, mine?.trapped, sprung.length, infected.length]); // eslint-disable-line react-hooks/exhaustive-deps
 }

@@ -109,8 +109,19 @@ function penta(base: number, n: number): number {
   return base * 2 ** (semis / 12);
 }
 
+/**
+ * 長音階（ドレミファソラシ）の n 番目の音（0 = base のド）。
+ * 1歩ごとに1音ずつ上がり、2オクターブ上のド（n = 14）で頭打ちにする。
+ */
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+export const SCALE_TOP = 14;
+export function scaleNote(base: number, n: number): number {
+  const i = Math.max(0, Math.min(Math.floor(n), SCALE_TOP));
+  const semis = MAJOR[i % 7]! + 12 * Math.floor(i / 7);
+  return base * 2 ** (semis / 12);
+}
+
 const C5 = 523.25;
-const C6 = 1046.5;
 
 // ---------- 触感 ----------
 
@@ -192,9 +203,22 @@ export function feelTrapSet(): void {
   haptic([14]);
 }
 
-/** 道を1歩のばした（n は歩数。歩くほど音が上がる） */
+/**
+ * 道を1歩のばした（n は歩数）。ドレミファソラシド…と1歩ごとに音階が上がる（コンボ）。
+ * オクターブ上のドに届くたびに和音を重ね、頭打ちの後はきらめきを足して続ける。
+ */
 export function feelStep(n: number): void {
-  tone(penta(C6, Math.floor((n - 1) / 2)), { dur: 0.035, type: 'sine', gain: 0.12 });
+  const i = n - 1;
+  const f = scaleNote(C5, i);
+  tone(f, { dur: 0.08, type: 'triangle', gain: 0.16 });
+  tone(f * 2, { dur: 0.05, type: 'sine', gain: 0.05 });
+  if (i > 0 && i <= SCALE_TOP && i % 7 === 0) {
+    // ド（1オクターブ・2オクターブ上）に届いた：ミとソを重ねて「決まった」感じを出す
+    tone(f * 2 ** (4 / 12), { at: 0.02, dur: 0.12, type: 'sine', gain: 0.08 });
+    tone(f * 2 ** (7 / 12), { at: 0.04, dur: 0.14, type: 'sine', gain: 0.08 });
+  } else if (i > SCALE_TOP) {
+    tone(f * 2 ** (i % 2 ? 7 / 12 : 4 / 12), { at: 0.03, dur: 0.06, type: 'sine', gain: 0.06 });
+  }
   haptic([7]);
 }
 
@@ -212,9 +236,9 @@ export function feelReachGoal(): void {
   haptic([20, 40, 20, 40, 30]);
 }
 
-/** 実行中：自分のコマが1歩進んだ */
-export function feelMove(): void {
-  tone(700, { dur: 0.03, type: 'sine', gain: 0.05 });
+/** 実行中：自分のコマが1歩進んだ（n はこの実行で進んだ歩数。進むほど音階が上がる） */
+export function feelMove(n: number): void {
+  tone(scaleNote(C5, n - 1), { dur: 0.06, type: 'sine', gain: 0.09 });
 }
 
 /** 実行中：自分の地点を通過した */

@@ -13,7 +13,8 @@
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
-    "check": "npm run build && npm run lint && npm run typecheck && npm test"
+    "check": "npm run build && npm run lint && npm run typecheck && npm test",
+    "e2e": "npm run e2e -w @delipake/web"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

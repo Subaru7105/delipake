@@ -40,3 +40,10 @@ jobs:
 
       - name: テスト
         run: npm test
+
+      # 本物のブラウザで、本番用ビルドのゲームを開始して1ターン進める
+      - name: E2E 用のブラウザのインストール
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E テスト
+        run: npm run e2e

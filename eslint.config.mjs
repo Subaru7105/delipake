@@ -5,7 +5,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', '**/*.d.ts'] },
+  { ignores: ['**/dist/**', '**/dist-e2e/**', '**/node_modules/**', '**/*.d.ts', '**/test-results/**', '**/playwright-report/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -20,7 +20,7 @@ export default tseslint.config(
   },
   // サーバーとテスト・設定ファイルは Node.js で動く
   {
-    files: ['apps/server/**/*.ts', '**/test/**/*.ts', '**/*.config.{ts,js,mjs}'],
+    files: ['apps/server/**/*.ts', '**/test/**/*.ts', '**/e2e/**/*.ts', '**/*.config.{ts,js,mjs}'],
     languageOptions: { globals: globals.node },
   },
   // Web クライアントはブラウザで動く React

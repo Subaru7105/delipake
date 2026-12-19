@@ -334,6 +334,19 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
     edge.current = null;
   };
 
+  // iPhone の Safari は、touch-action: none だけでは、盤面をなぞる指の動きでページを引っぱって更新してしまう
+  // （下へなぞるとタイトルに戻る）。React のタッチは passive で止められないので、なぞれる間は直接止める。
+  // 止めるのは指の移動だけ（タップは止めないので、吹き出しのボタンなどはそのまま押せる）
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || mode === 'view') return;
+    const stop = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    svg.addEventListener('touchmove', stop, { passive: false });
+    return () => svg.removeEventListener('touchmove', stop);
+  }, [mode]);
+
   // 盤面は指やマウスで引っぱっても動かさない（横送りは下のスクロールバーと左右のボタン、PCならホイール。
   // 道や線をなぞっているときだけ、先端が端に着いてしばらく押し続けると送る）
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {

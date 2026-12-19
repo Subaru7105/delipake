@@ -78,12 +78,6 @@ export class Session {
         if (!r.ok) this.error(r.error, r.detail);
         return;
       }
-      case 'course': {
-        if (!this.room || !this.token) return this.error('not_in_room');
-        const r = this.room.setCourse(this.token, msg.course);
-        if (!r.ok) this.error(r.error, r.detail);
-        return;
-      }
       case 'action': {
         if (!this.room || !this.token) return this.error('not_in_room');
         const r = this.room.action(this.token, msg.action);

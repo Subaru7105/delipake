@@ -232,14 +232,7 @@ export function createRace(setup: RaceSetup): RaceState {
   };
 }
 
-/** コースの種類。ふつう（5行）とひろい（6行） */
-export type RaceCourseId = 'normal' | 'wide';
-export const RACE_COURSE_IDS: readonly RaceCourseId[] = ['normal', 'wide'];
-
 export interface RaceCourse {
-  readonly id: RaceCourseId;
-  /** 画面に出す名前 */
-  readonly name: string;
   readonly width: number;
   readonly height: number;
   /** 区間の境目（経由地点のある列）。最後がゴールの列 */
@@ -263,63 +256,36 @@ function v(x: number, y1: number, y2: number): EdgePair[] {
 }
 
 /**
- * 標準コース：9列ずつの3区間が経由地点でつながる横長のコース。
+ * 標準コース（6行）：9列ずつの3区間が経由地点でつながる横長のコース。
  * - スタート：左端。経由地点：区間の境目の列（x = 8, 16）と、ゴール（x = 24）。
- * - 人ごとに行が違い、上の人は下寄りへ、下の人は上寄りへと、区間ごとに行を入れ替えて道筋を交差させる。
- *   どの席も各区間の距離が等しい。
+ * - 経由地点の行は試合ごとにランダム（randomRows）。rows は見つからないときの決まった並び。
+ * - まん中の2行（y = 2, 3）は、決まった並びでは誰の地点もない抜け道。
  * - 初期線：各区間に短い線を少しだけ置く。ほとんどの道は自分たちで作る。
  */
-export const RACE_COURSES: Readonly<Record<RaceCourseId, RaceCourse>> = {
-  // 5行：中央の行を除く4行から出発。各区間 左右8 + 上下3（合計 33）
-  normal: {
-    id: 'normal',
-    name: 'ふつう',
-    width: 25,
-    height: 5,
-    sectionXs: [8, 16, 24],
-    rows: [
-      [0, 3, 0, 3],
-      [4, 1, 4, 1],
-      [1, 4, 1, 4],
-      [3, 0, 3, 0],
-    ],
-    initialEdges: () => [
-      // 第1区間（x 0〜8）：第1地点の手前の横線と、上下の端の行から降りる短い縦線
-      ...h(2, 4, 6), ...v(4, 0, 1), ...v(4, 3, 4),
-      // 第2区間（x 8〜16）
-      ...v(10, 2, 3), ...h(0, 11, 13), ...h(4, 11, 13), ...h(1, 13, 14),
-      // 第3区間（x 16〜24）
-      ...v(21, 1, 2), ...h(3, 19, 21),
-    ],
-    // 第1区間はなし、第2区間に1体、第3区間に2体（ボット4人の試算で、道筋にかかりやすい点を選んだ）
-    viruses: [{ x: 12, y: 1 }, { x: 18, y: 3 }, { x: 22, y: 1 }],
-  },
-  // 6行：中央の2行は誰の地点もない抜け道。各区間 左右8 + 上下3（合計 33、ふつうと同じ）
-  wide: {
-    id: 'wide',
-    name: 'ひろい',
-    width: 25,
-    height: 6,
-    sectionXs: [8, 16, 24],
-    rows: [[0, 3, 0, 3], [5, 2, 5, 2], [1, 4, 1, 4], [4, 1, 4, 1]],
-    initialEdges: () => [
-      ...h(2, 4, 6), ...h(3, 4, 6), ...v(4, 0, 1), ...v(4, 4, 5),
-      ...v(10, 2, 3), ...h(0, 11, 13), ...h(5, 11, 13), ...h(1, 13, 14), ...h(4, 13, 14),
-      ...v(21, 1, 2), ...v(21, 3, 4), ...h(3, 19, 21), ...h(2, 19, 21),
-    ],
-    // 第1区間はなし、第2区間に1体、第3区間に2体（まん中の抜け道 y = 2, 3 の近く）
-    viruses: [{ x: 14, y: 2 }, { x: 18, y: 2 }, { x: 22, y: 3 }],
-  },
+export const STANDARD_COURSE: RaceCourse = {
+  width: 25,
+  height: 6,
+  sectionXs: [8, 16, 24],
+  rows: [[0, 3, 0, 3], [5, 2, 5, 2], [1, 4, 1, 4], [4, 1, 4, 1]],
+  initialEdges: () => [
+    // 第1区間（x 0〜8）：第1地点の手前の横線と、上下の端の行から降りる短い縦線
+    ...h(2, 4, 6), ...h(3, 4, 6), ...v(4, 0, 1), ...v(4, 4, 5),
+    // 第2区間（x 8〜16）
+    ...v(10, 2, 3), ...h(0, 11, 13), ...h(5, 11, 13), ...h(1, 13, 14), ...h(4, 13, 14),
+    // 第3区間（x 16〜24）
+    ...v(21, 1, 2), ...v(21, 3, 4), ...h(3, 19, 21), ...h(2, 19, 21),
+  ],
+  // 第1区間はなし、第2区間に1体、第3区間に2体（まん中の抜け道 y = 2, 3 の近く。ボット4人の試算で選んだ）
+  viruses: [{ x: 14, y: 2 }, { x: 18, y: 2 }, { x: 22, y: 3 }],
 };
 
 /** 2〜4人用の標準レースを作る。席は配列の順に割り当てる */
 export function createStandardRace(
   playerIds: readonly PlayerId[],
-  courseId: RaceCourseId = 'normal',
   config?: Partial<Omit<RaceConfig, 'width' | 'height'>>,
   seed = 1,
 ): RaceState {
-  const course = RACE_COURSES[courseId];
+  const course = STANDARD_COURSE;
   if (playerIds.length < 1 || playerIds.length > course.rows.length) {
     throw new Error(`standard race supports 1-${course.rows.length} players`);
   }
@@ -374,10 +340,6 @@ function randomRows(course: RaceCourse, players: number, seed: number): { rows: 
   }
   return { rows: course.rows.slice(0, players).map((r) => [...r]), seed: state };
 }
-
-/** コースの大きさ（行数）から種類を求める */
-export const raceCourseOf = (config: Pick<RaceConfig, 'height'>): RaceCourse =>
-  config.height === RACE_COURSES.wide.height ? RACE_COURSES.wide : RACE_COURSES.normal;
 
 // ---------- 参照 ----------
 

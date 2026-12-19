@@ -2,7 +2,7 @@
  * DELIPAKE オンライン対戦の通信プロトコル（WebSocket, JSON）。
  * クライアントとサーバーで共有する型と上限値。
  */
-import type { EdgePair, PlayerId, Point, RaceCourseId, RaceFrame, RaceState } from '@delipake/core';
+import type { EdgePair, PlayerId, Point, RaceFrame, RaceState } from '@delipake/core';
 
 export const MAX_PLAYERS = 4;
 export const MIN_PLAYERS = 2;
@@ -50,8 +50,6 @@ export type ClientMessage =
   | { readonly t: 'resume'; readonly code: string; readonly token: string }
   /** ホストのみ。待機中に試合開始、終了後に再戦。 */
   | { readonly t: 'start' }
-  /** ホストのみ。待機中・終了後に、次の試合のコースを選ぶ。 */
-  | { readonly t: 'course'; readonly course: RaceCourseId }
   | { readonly t: 'action'; readonly action: ClientRaceAction }
   | { readonly t: 'leave' };
 
@@ -76,8 +74,6 @@ export interface RoomView {
   readonly hostId: PlayerId;
   /** 座席順 */
   readonly members: readonly MemberView[];
-  /** 次の試合（試合中は今の試合）のコース */
-  readonly course: RaceCourseId;
   /**
    * null なら待機中。受け取るプレイヤーに見えるものだけが入る：
    * 構築の下書き（builds）と道（routes）は本人の分だけ、トラップは本人のものと踏まれて見つかったものだけ。

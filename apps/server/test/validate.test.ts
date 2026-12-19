@@ -5,7 +5,7 @@ describe('parseClientMessage', () => {
   it('正しいメッセージを受け付ける', () => {
     expect(parseClientMessage('{"t":"create","name":"a"}')).toEqual({ t: 'create', name: 'a' });
     expect(parseClientMessage('{"t":"action","action":{"type":"done"}}')).toEqual({ t: 'action', action: { type: 'done' } });
-    expect(parseClientMessage('{"t":"course","course":"wide"}')).toEqual({ t: 'course', course: 'wide' });
+    expect(parseClientMessage('{"t":"course","course":"wide"}')).toBeNull();
     expect(
       parseClientMessage('{"t":"action","action":{"type":"build","adds":[[{"x":0,"y":1},{"x":1,"y":1}]],"removes":[],"player":"P2"}}'),
     ).toEqual({ t: 'action', action: { type: 'build', adds: [[{ x: 0, y: 1 }, { x: 1, y: 1 }]], removes: [] } });

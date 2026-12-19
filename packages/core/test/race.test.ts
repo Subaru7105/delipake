@@ -5,8 +5,7 @@ import {
   closeRoutes,
   createRace,
   createStandardRace,
-  RACE_COURSE_IDS,
-  RACE_COURSES,
+  STANDARD_COURSE,
   decideRaceBuild,
   decideRaceRoute,
   edgesWithBuild,
@@ -211,13 +210,13 @@ describe('route and execution', () => {
 });
 
 describe('standard race', () => {
-  it.each(RACE_COURSE_IDS)('places checkpoints in random rows of fixed columns, at the same total distance for every seat (%s)', (course) => {
+  it('places checkpoints in random rows of fixed columns, at the same total distance for every seat', () => {
     const layouts = new Set<string>();
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       for (const n of [2, 3, 4]) {
         const ids = ['P1', 'P2', 'P3', 'P4'].slice(0, n);
-        const s = createStandardRace(ids, course, undefined, seed);
-        expect(s.config.height).toBe(RACE_COURSES[course].height);
+        const s = createStandardRace(ids, undefined, seed);
+        expect(s.config.height).toBe(STANDARD_COURSE.height);
         const totals = s.packets.map((x) => {
           const path = [x.position, ...checkpointsOf(s, x.player)];
           return path.slice(1).reduce((t, c, i) => t + Math.abs(c.x - path[i]!.x) + Math.abs(c.y - path[i]!.y), 0);
@@ -225,14 +224,14 @@ describe('standard race', () => {
         expect(new Set(totals).size).toBe(1);
         for (let i = 0; i < 3; i++) {
           // 列はコースのまま、同じ列では人ごとに違う行
-          expect(s.players.every((id) => checkpointsOf(s, id)[i]!.x === RACE_COURSES[course].sectionXs[i])).toBe(true);
+          expect(s.players.every((id) => checkpointsOf(s, id)[i]!.x === STANDARD_COURSE.sectionXs[i])).toBe(true);
           expect(new Set(s.players.map((id) => checkpointsOf(s, id)[i]!.y)).size).toBe(n);
         }
         if (n === 4) layouts.add(JSON.stringify(s.checkpoints));
       }
     }
     // 同じ種なら同じ並び、種が違えば並びも変わる
-    expect(createStandardRace(['P1', 'P2'], course, undefined, 9).checkpoints).toEqual(createStandardRace(['P1', 'P2'], course, undefined, 9).checkpoints);
+    expect(createStandardRace(['P1', 'P2'], undefined, 9).checkpoints).toEqual(createStandardRace(['P1', 'P2'], undefined, 9).checkpoints);
     expect(layouts.size).toBeGreaterThan(4);
   });
 
@@ -251,11 +250,11 @@ describe('standard race', () => {
     expect(packetOf(state, 'A')!.next).toBe(0);
   });
 
-  it.each(RACE_COURSE_IDS)('bots finish within the turn limit, with or without traps (%s)', (course) => {
+  it('bots finish within the turn limit, with or without traps', () => {
     for (const aggression of [0, 0.5]) {
       let seed = 7;
       const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      let s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course);
+      let s = createStandardRace(['P1', 'P2', 'P3', 'P4']);
       while (s.phase !== 'finished') {
         for (const id of s.players) {
           if (isFinished(packetOf(s, id)!, s)) continue;
@@ -459,9 +458,9 @@ describe('viruses', () => {
     expect(state.viruses[0]!.at).toEqual(p(3, 0));
   });
 
-  it.each(RACE_COURSE_IDS)('places standard viruses away from checkpoints, starts and initial lines (%s)', (course) => {
+  it('places standard viruses away from checkpoints, starts and initial lines', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], course, undefined, seed);
+      const s = createStandardRace(['P1', 'P2', 'P3', 'P4'], undefined, seed);
       const near = [...Object.values(s.checkpoints).flat(), ...Object.values(s.starts)];
       for (const v of s.viruses) {
         expect(near.every((q) => Math.abs(q.x - v.at.x) + Math.abs(q.y - v.at.y) > 1)).toBe(true);

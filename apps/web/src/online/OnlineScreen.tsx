@@ -1,7 +1,5 @@
-import type { RaceCourseId } from '@delipake/core';
 import { MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, type RoomView } from '@delipake/protocol';
 import { useState } from 'react';
-import { CourseSelect } from '../components/CourseSelect';
 import { PacketSprite } from '../components/PacketSprite';
 import { playerStyle } from '../theme';
 import { loadName, saveName, useConnection } from './connection';
@@ -39,7 +37,6 @@ export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onB
         <WaitingRoom
           view={view}
           me={conn.session.playerId}
-          onCourse={(course) => conn.send({ t: 'course', course })}
           onStart={() => conn.send({ t: 'start' })}
           onLeave={leave}
         />
@@ -127,7 +124,6 @@ function Entry(props: {
 function WaitingRoom(props: {
   view: RoomView;
   me: string;
-  onCourse: (course: RaceCourseId) => void;
   onStart: () => void;
   onLeave: () => void;
 }) {
@@ -179,8 +175,6 @@ function WaitingRoom(props: {
           </li>
         ))}
       </ul>
-
-      {isHost ? <CourseSelect value={view.course} onChange={props.onCourse} /> : <CourseSelect value={view.course} />}
 
       {isHost ? (
         <button className="primary big" disabled={view.members.length < MIN_PLAYERS} onClick={props.onStart}>

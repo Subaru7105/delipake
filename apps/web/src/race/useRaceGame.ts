@@ -13,7 +13,6 @@ import {
   type EdgePair,
   type PlayerId,
   type Point,
-  type RaceCourseId,
   type RaceFrame,
   type RaceState,
 } from '@delipake/core';
@@ -68,7 +67,6 @@ export function useRaceGame() {
   const [execution, setExecution] = useState<Execution | null>(null);
   const [played, setPlayed] = useState(0);
   const [timerEnabled, setTimerEnabled] = useState(true);
-  const [course, setCourse] = useState<RaceCourseId>('normal');
   const [deadline, setDeadline] = useState<{ key: string; at: number } | null>(null);
   const { paused, setPause, now } = usePausableClock();
 
@@ -85,9 +83,8 @@ export function useRaceGame() {
   const finishedMe = !!race && !!myPacket && isFinished(myPacket, race);
 
   const start = useCallback(
-    (playerCount: number, withTimer: boolean, courseId: RaceCourseId) => {
-      setRace(createStandardRace(PLAYER_STYLES.slice(0, playerCount).map((p) => p.id), courseId, undefined, Math.floor(Math.random() * 2 ** 31)));
-      setCourse(courseId);
+    (playerCount: number, withTimer: boolean) => {
+      setRace(createStandardRace(PLAYER_STYLES.slice(0, playerCount).map((p) => p.id), undefined, Math.floor(Math.random() * 2 ** 31)));
       setMatch((m) => m + 1);
       setTimerEnabled(withTimer);
       setRouteDraft([]);
@@ -273,7 +270,7 @@ export function useRaceGame() {
         },
         pause: finished ? null : { paused, toggle: () => setPause(!paused) },
         quit,
-        restart: () => start(race.players.length, timerEnabled, course),
+        restart: () => start(race.players.length, timerEnabled),
       }
     : null;
 

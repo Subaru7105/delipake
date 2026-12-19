@@ -142,17 +142,10 @@ describe('試合進行', () => {
     expect(others[0]!.lastError).toBe('not_host');
   });
 
-  it('ホストだけがコースを選べ、選んだコースで始まる', () => {
+  it('6行の標準コースで始まる', () => {
     const { host, others } = setupRoom(2);
-    expect(host.room.course).toBe('normal');
-    others[0]!.session.handle({ t: 'course', course: 'wide' });
-    expect(others[0]!.lastError).toBe('not_host');
-    host.session.handle({ t: 'course', course: 'wide' });
-    expect(others[0]!.room.course).toBe('wide');
     host.session.handle({ t: 'start' });
     expect(others[0]!.room.game?.config.height).toBe(6);
-    host.session.handle({ t: 'course', course: 'normal' });
-    expect(host.lastError).toBe('cannot_start');
   });
 
   it('開始すると全員に盤面と構築の残り時間が配信され、途中参加はできない', () => {
@@ -254,18 +247,18 @@ describe('試合進行', () => {
     const { host, others } = setupRoom(2);
     const guest = others[0]!;
     host.session.handle({ t: 'start' });
-    // P2 は (0,4) から。P1 が (1,4) にトラップ、P2 が (0,4)-(1,4)-(2,4) をつなぐ
-    host.session.handle({ t: 'action', action: { type: 'build', adds: [], removes: [], trap: pt(1, 4) } });
-    guest.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 4, 1, 4), line(1, 4, 2, 4)], removes: [] } });
+    // P2 は (0,5) から。P1 が (1,5) にトラップ、P2 が (0,5)-(1,5)-(2,5) をつなぐ
+    host.session.handle({ t: 'action', action: { type: 'build', adds: [], removes: [], trap: pt(1, 5) } });
+    guest.session.handle({ t: 'action', action: { type: 'build', adds: [line(0, 5, 1, 5), line(1, 5, 2, 5)], removes: [] } });
     allDone([host, guest]);
-    guest.session.handle({ t: 'action', action: { type: 'route', route: [pt(0, 4), pt(1, 4), pt(2, 4)] } });
+    guest.session.handle({ t: 'action', action: { type: 'route', route: [pt(0, 5), pt(1, 5), pt(2, 5)] } });
     allDone([host, guest]);
     const exec = guest.room.execution!;
     expect(exec.base.traps).toEqual([]);
     expect(exec.frames).toHaveLength(1);
-    expect(exec.frames[0]!.moves[0]).toMatchObject({ player: 'P2', to: pt(1, 4), trapped: 'P1' });
+    expect(exec.frames[0]!.moves[0]).toMatchObject({ player: 'P2', to: pt(1, 5), trapped: 'P1' });
     vi.advanceTimersByTime(OPTS.stepMs + OPTS.settleMs);
-    expect(guest.room.game?.traps).toEqual([{ owner: 'P1', at: pt(1, 4), revealed: true }]);
+    expect(guest.room.game?.traps).toEqual([{ owner: 'P1', at: pt(1, 5), revealed: true }]);
   });
 
   it('持ち主の回収で消えた線を、見込んでいた人にルート決定中だけ知らせる', () => {

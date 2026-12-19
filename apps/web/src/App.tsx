@@ -1,6 +1,4 @@
-import type { RaceCourseId } from '@delipake/core';
 import { lazy, Suspense, useState } from 'react';
-import { CourseSelect } from './components/CourseSelect';
 import { FeelToggles } from './feel/FeelToggles';
 import { PacketSprite } from './components/PacketSprite';
 import { ONLINE_ENABLED } from './config';
@@ -48,8 +46,8 @@ export function App() {
 
   return (
     <TitleScreen
-      onCpu={(players, timer, course) => {
-        cpu.start(players, timer, course);
+      onCpu={(players, timer) => {
+        cpu.start(players, timer);
         setMode('cpu');
       }}
       onOnline={() => setMode('online')}
@@ -80,13 +78,12 @@ function TutorialScreen({ onClose }: { onClose: () => void }) {
 }
 
 function TitleScreen(props: {
-  onCpu: (players: number, timer: boolean, course: RaceCourseId) => void;
+  onCpu: (players: number, timer: boolean) => void;
   onOnline: () => void;
   onTutorial: () => void;
 }) {
   const [players, setPlayers] = useState(4);
   const [timer, setTimer] = useState(true);
-  const [course, setCourse] = useState<RaceCourseId>('normal');
   return (
     <div className="setup">
       <h1 className="title">DELIPAKE</h1>
@@ -122,12 +119,11 @@ function TitleScreen(props: {
           ))}
         </div>
         <p className="hint">あなた＋ボット{players - 1}人</p>
-        <CourseSelect value={course} onChange={setCourse} />
         <label className="toggle">
           <input type="checkbox" checked={timer} onChange={(e) => setTimer(e.target.checked)} />
           制限時間あり（構築{BUILD_MS / 1000}秒・ルート{ROUTE_MS / 1000}秒）
         </label>
-        <button className="big" onClick={() => props.onCpu(players, timer, course)}>
+        <button className="big" onClick={() => props.onCpu(players, timer)}>
           CPUと対戦
         </button>
       </fieldset>

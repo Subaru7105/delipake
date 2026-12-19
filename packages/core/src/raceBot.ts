@@ -42,8 +42,8 @@ const MISSING_COST = 3;
 const PATH_NOISE = 0.9;
 /** 見えているトラップの点を通る重み（避けられるなら避ける） */
 const TRAP_COST = 6;
-/** 目覚めているウイルスの近く（2歩以内）を通る重み。ウイルスのいる点ほど重い */
-const VIRUS_NEAR_COST = [4, 3, 2] as const;
+/** 目覚めているウイルスの近く（動ける3歩以内）を通る重み。ウイルスのいる点ほど重い */
+const VIRUS_NEAR_COST = [4, 3, 2, 1] as const;
 
 const DIRS: readonly Point[] = [
   { x: 1, y: 0 },

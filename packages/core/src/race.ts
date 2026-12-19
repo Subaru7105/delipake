@@ -87,7 +87,7 @@ export interface RaceVirus {
 }
 
 /** ウイルスが1回の実行で動く歩数の上限 */
-export const VIRUS_STEPS = 2;
+export const VIRUS_STEPS = 3;
 
 /** ウイルスがつないだ線の持ち主（layers に入る）。誰でも通れるが、誰も回収できない（初期線と同じく残る） */
 export const VIRUS_LAYER: PlayerId = '#virus';

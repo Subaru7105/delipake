@@ -254,7 +254,7 @@ function PhasePanel(props: {
         {timer}
       </div>
       {danger && (ctl.route ?? []).slice(1).some((p) => danger.has(nodeKey(p))) && (
-        <p className="trap-note virus-note">👾 道が赤い範囲（ウイルスが2歩で届く所）を通っています。ぶつかるかもしれません</p>
+        <p className="trap-note virus-note">👾 道が赤い範囲（ウイルスが3歩で届く所）を通っています。ぶつかるかもしれません</p>
       )}
       <p className="route-info">
         {steps === 0 ? (

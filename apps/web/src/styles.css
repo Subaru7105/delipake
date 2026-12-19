@@ -515,6 +515,12 @@ legend { color: var(--muted); padding: 0 6px; }
 .guide-step { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .guide-text { margin: 0; font-size: 0.9rem; line-height: 1.6; min-height: 4.8em; }
 .guide-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* ページ送りは画面の下に固定する（盤面が縦に長く、カードが画面に収まらないことがあるため） */
+.guide-nav {
+  position: sticky; bottom: 0; z-index: 6;
+  margin: 0 -12px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+}
 .guide-nav > button { min-width: 52px; min-height: 40px; padding: 4px 12px; font-size: 1.1rem; }
 .guide-dots { display: flex; gap: 8px; }
 .guide-dots button {

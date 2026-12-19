@@ -30,8 +30,10 @@ import type { Drag } from './board/hitTest';
  */
 
 const W = 5;
-const H = 3;
-const P = (x: number, y: number): Point => ({ x, y });
+/** 本番と同じ6行。図解は3行ぶんで作り、DY 行下げてまん中寄りに置く */
+const H = 6;
+const DY = 2;
+const P = (x: number, y: number): Point => ({ x, y: y + DY });
 const slot = (a: Point, b: Point): Slot => ({ a, b });
 const at = (player: PlayerId, p: Point, finished = false): RacePacketView => ({ player, position: p, finished });
 
@@ -121,7 +123,7 @@ function reachable(race: RaceState, b: RaceBuild, from: Point, to: Point): boole
   return false;
 }
 const hasEdge = (list: readonly EdgePair[], a: Point, b: Point) => list.some(([x, y]) => edgeKey(x, y) === edgeKey(a, b));
-const dragAt = (x: number, y: number) => ({ x: toPx(x), y: toPx(y) });
+const dragAt = (x: number, y: number) => ({ x: toPx(x), y: toPx(y + DY) });
 
 const DEMOS: readonly Demo[] = [
   {
@@ -439,7 +441,7 @@ function DemoPlayer({ demo }: { demo: Demo }) {
         {finger && (
           <span
             className={`demo-finger ${finger.down ? 'down' : ''}`}
-            style={{ left: `${(toPx(finger.x) / width) * 100}%`, top: `${(toPx(finger.y) / height) * 100}%` }}
+            style={{ left: `${(toPx(finger.x) / width) * 100}%`, top: `${(toPx(finger.y + DY) / height) * 100}%` }}
           />
         )}
       </div>

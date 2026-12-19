@@ -6,6 +6,7 @@ import {
   drawBuild,
   followPointer,
   followStroke,
+  planToNextCheckpoint,
   raceBubbleActions,
   recycleAllBuild,
   recycleBuild,
@@ -179,5 +180,26 @@ describe('return all lines', () => {
     const r = returnAllBuild(s, 'A', { adds: [[p(2, 0), p(3, 0)]], removes: [] });
     expect(r.ok && r.next.adds).toEqual([]);
     expect(r.ok && r.next.removes).toEqual([[p(0, 1), p(1, 1)]]);
+  });
+});
+
+describe('planToNextCheckpoint（構築中の目安）', () => {
+  it('counts the missing lines and the steps to the next checkpoint, including the draft', () => {
+    const s = race();
+    // A：(0,0)-(1,0)-(2,0) は線がある。(2,0)-(3,0) が1本足りない
+    expect(planToNextCheckpoint(s, 'A', EMPTY_BUILD)).toEqual({ label: 'ゴール', missing: 1, steps: 3 });
+    expect(planToNextCheckpoint(s, 'A', { adds: [[p(2, 0), p(3, 0)]], removes: [] })).toEqual({ label: 'ゴール', missing: 0, steps: 3 });
+    // B：まっすぐなら3本足りない。上の線を回り道に使えば2本で済む（歩数は増えても、足りない本数が少ない道を選ぶ）
+    expect(planToNextCheckpoint(s, 'B', EMPTY_BUILD)).toEqual({ label: 'ゴール', missing: 2, steps: 5 });
+  });
+
+  it('names the intermediate checkpoint and returns null after finishing', () => {
+    const s = createRace({
+      config: { width: 4, height: 1 },
+      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(2, 0), p(3, 0)] }],
+    });
+    expect(planToNextCheckpoint(s, 'A', EMPTY_BUILD)).toEqual({ label: '地点 1', missing: 2, steps: 2 });
+    const done = { ...s, packets: [{ player: 'A', position: p(3, 0), next: 2 }] };
+    expect(planToNextCheckpoint(done, 'A', EMPTY_BUILD)).toBeNull();
   });
 });

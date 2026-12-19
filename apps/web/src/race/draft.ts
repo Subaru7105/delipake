@@ -3,6 +3,9 @@ import {
   isCheckpointPoint,
   checkpointsOf,
   edgeKey,
+  edgesWithBuild,
+  isFinished,
+  packetOf,
   findRaceEdge,
   hasOwnLayer,
   inBounds,
@@ -297,4 +300,51 @@ export function checkpointsOnRoute(state: RaceState, player: PlayerId, route: re
     }
   }
   return hits;
+}
+
+/** 構築中の目安：次の経由地点までの道 */
+export interface CheckpointPlan {
+  /** 「地点 1」「地点 2」「ゴール」 */
+  readonly label: string;
+  /** 足りない線の本数（0 ならもうつながっている） */
+  readonly missing: number;
+  /** その道の歩数 */
+  readonly steps: number;
+}
+
+/**
+ * 盤面と自分の下書きの線で、コマから次の経由地点へ行く道のうち、足りない線がいちばん少ない道
+ * （同じなら歩数が少ない道）の、足りない本数と歩数。ゴールしていれば null。
+ */
+export function planToNextCheckpoint(state: RaceState, player: PlayerId, build: RaceBuild): CheckpointPlan | null {
+  const packet = packetOf(state, player);
+  if (!packet || isFinished(packet, state)) return null;
+  const course = checkpointsOf(state, player);
+  const target = course[packet.next]!;
+  const label = packet.next === course.length - 1 ? 'ゴール' : `地点 ${packet.next + 1}`;
+  const linked = new Set(edgesWithBuild(state, player, build).map((e) => edgeKey(e.a, e.b)));
+  const { width, height } = state.config;
+  const idx = (p: Point) => p.y * width + p.x;
+  // 足りない線を先に、歩数を後に比べる（1本の不足は、どれだけ歩くより重い）
+  const WEIGHT = width * height + 1;
+  const best = new Array<number>(width * height).fill(Infinity);
+  const done = new Array<boolean>(width * height).fill(false);
+  best[idx(packet.position)] = 0;
+  for (;;) {
+    let cur = -1;
+    for (let i = 0; i < best.length; i++) if (!done[i] && best[i]! < Infinity && (cur < 0 || best[i]! < best[cur]!)) cur = i;
+    if (cur < 0) return null;
+    const here = { x: cur % width, y: Math.floor(cur / width) };
+    if (samePoint(here, target)) {
+      const cost = best[cur]!;
+      return { label, missing: Math.floor(cost / WEIGHT), steps: cost % WEIGHT };
+    }
+    done[cur] = true;
+    for (const d of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) {
+      const next = { x: here.x + d.x, y: here.y + d.y };
+      if (!inBounds(state.config, next)) continue;
+      const cost = best[cur]! + 1 + (linked.has(edgeKey(here, next)) ? 0 : WEIGHT);
+      if (cost < best[idx(next)]!) best[idx(next)] = cost;
+    }
+  }
 }

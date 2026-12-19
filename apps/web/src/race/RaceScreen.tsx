@@ -7,7 +7,7 @@ import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
 import { feelTrapCaught, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
-import { checkpointsOnRoute, draftTrap } from './draft';
+import { checkpointsOnRoute, draftTrap, planToNextCheckpoint } from './draft';
 import { RaceBoard, type RaceBoardMode } from './RaceBoard';
 import type { RaceController } from './controller';
 
@@ -210,6 +210,7 @@ function PhasePanel(props: {
           <StockMeter race={race} me={me} ctl={ctl} />
           <TrapStatus ctl={ctl} />
         </div>
+        <CheckpointGuide race={race} me={me} ctl={ctl} />
         {/* 押し間違えると構築がそこで終わるので、押してから数秒は取り消せるようにする */}
         <ConfirmButton
           className="primary end-turn"
@@ -288,6 +289,27 @@ function PhaseSteps({ now }: { now: StepId }) {
  * 線のストック：手持ち（明るい）・盤面に置いている（暗い）。下書きを反映して数える。
  * 手持ちに戻せる線があれば、メーターに「♻ 全部回収」を薄く重ね、押すと全部を手持ちに戻す。
  */
+/** 構築の目安：次の経由地点まで、線があと何本足りないか・何歩か（下書きを含めて数える） */
+function CheckpointGuide({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
+  const plan = useMemo(() => planToNextCheckpoint(race, me, ctl.build), [race, me, ctl.build]);
+  if (!plan) return null;
+  const hand = Math.max(0, stockAfter(race, me, ctl.build));
+  const tone = plan.missing === 0 ? 'ok' : plan.missing <= hand ? 'near' : 'far';
+  return (
+    <p className={`checkpoint-guide ${tone}`} aria-live="polite">
+      <span className="checkpoint-guide-target">🎯 {plan.label}まで</span>{' '}
+      {plan.missing === 0 ? (
+        <strong>つながった！</strong>
+      ) : (
+        <>
+          あと <strong>{plan.missing}</strong> 本{tone === 'far' && <span className="checkpoint-guide-warn">（今回は届かない）</span>}
+        </>
+      )}
+      <span className="checkpoint-guide-steps">{plan.steps}歩</span>
+    </p>
+  );
+}
+
 function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
   const total = race.config.stock;
   const hand = Math.max(0, Math.min(total, stockAfter(race, me, ctl.build)));

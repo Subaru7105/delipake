@@ -680,6 +680,12 @@ button.stock-pips.recall:active .recall-label { opacity: 1; background: rgba(4, 
 .stock-text { color: var(--muted); font-size: 0.85rem; }
 .stock-text strong { font-size: 1.3rem; color: var(--text); margin-left: 2px; }
 .build-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.checkpoint-guide { margin: 0; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted, #94a3b8); }
+.checkpoint-guide strong { color: #e2e8f0; font-size: 1.05rem; }
+.checkpoint-guide.ok strong { color: #4ade80; }
+.checkpoint-guide.far strong, .checkpoint-guide-warn { color: #fca5a5; }
+.checkpoint-guide-target { color: #e2e8f0; font-weight: 700; }
+.checkpoint-guide-steps { margin-left: auto; font-variant-numeric: tabular-nums; }
 .trap-status {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px;
   font-size: 0.8rem; color: var(--muted); border: 1px solid var(--line);

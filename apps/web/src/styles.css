@@ -682,7 +682,7 @@ button.confirm-btn.armed.primary { background: transparent; color: var(--accent)
 .phase-buttons button { white-space: nowrap; padding-inline: 8px; }
 .stock { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .stock-pips { display: flex; gap: 4px; }
-/* 手持ちに戻せる線があるとき、メーターそのものが「全部回収」のボタンになる（文字は薄く重ねる） */
+/* 手持ちに戻せる線があるとき、メーターそのものが「全部やめる」のボタンになる（文字は薄く重ねる） */
 button.stock-pips.recall {
   position: relative; min-height: 0; padding: 4px; margin: -4px; border: 0; border-radius: 8px; background: transparent;
 }

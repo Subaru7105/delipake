@@ -308,7 +308,7 @@ function PhaseSteps({ now }: { now: StepId }) {
 
 /**
  * 線のストック：手持ち（明るい）・盤面に置いている（暗い）。下書きを反映して数える。
- * つなぐ予定の線があれば、メーターに「♻ 全部回収」を薄く重ね、押すと全部取りやめて手持ちに戻す。
+ * つなぐ予定の線があれば、メーターに「↺ 全部やめる」を薄く重ね、押すと全部取りやめて手持ちに戻す。
  */
 function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: RaceController }) {
   const total = race.config.stock;
@@ -324,11 +324,11 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
           className="stock-pips recall"
           style={style}
           onClick={ctl.cancelAdds}
-          aria-label={`線を全部回収（${placed}本を手持ちに戻す）`}
-          title="線を全部回収"
+          aria-label={`つなぐ線を全部やめる（${placed}本を手持ちに戻す）`}
+          title="つなぐ線を全部やめる"
         >
           {pips}
-          <span className="recall-label" aria-hidden>♻ 全部回収</span>
+          <span className="recall-label" aria-hidden>↺ 全部やめる</span>
         </button>
       ) : (
         <span className="stock-pips" style={style}>
@@ -343,7 +343,7 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
 }
 
 /**
- * トラップ：手持ちなら「検問 手持ち」の表示。仕掛けたら（下書きを含む）「検問を回収」のボタンに変わり、押すと片づける。
+ * トラップ：手持ちなら「検問 手持ち」の表示。仕掛けたら（下書きを含む）「検問を片づける」のボタンに変わり、押すと片づける。
  * （検問は毎ターン自動で回収されるので、構築中に見つかった検問が残っていることはない）
  */
 function TrapStatus({ ctl }: { ctl: RaceController }) {
@@ -364,10 +364,10 @@ function TrapStatus({ ctl }: { ctl: RaceController }) {
       className="trap-status recall set"
       style={style}
       onClick={() => ctl.trap(at)}
-      aria-label="検問を回収"
+      aria-label="検問を片づける"
     >
       {icon}
-      検問を回収
+      検問を片づける
     </button>
   );
 }

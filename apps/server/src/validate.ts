@@ -59,7 +59,7 @@ function parseAction(v: unknown): ClientRaceAction | null {
   return trap ? { type: 'build', adds, trap } : null;
 }
 
-/** つなぐ・回収できる線の数の上限（全部回収しても盤面の線の数まで） */
+/** 1回の構築でつなげる線の数の上限（手持ちより十分大きい） */
 const MAX_PAIRS = 64;
 const MAX_ROUTE_POINTS = 64;
 

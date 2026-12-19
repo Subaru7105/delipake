@@ -86,3 +86,27 @@ test('チュートリアルを開いて閉じ、もう一度ゲームを開始�
   await expect(page.locator('.phase-panel')).toContainText('ルート構築');
   expect(errors).toEqual([]);
 });
+
+test('CPU対戦の途中で再読み込みしても、タイトルの「続きから」で同じターンに戻れる', async ({ page }) => {
+  const errors = watchErrors(page);
+  await skipTutorial(page);
+  await page.goto('/');
+  await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
+  await page.getByRole('button', { name: 'CPUと対戦' }).click();
+  await page.locator('.phase-panel .end-turn').click();
+  await expect(page.locator('.phase-panel.tone-route')).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: /ここで待つ|この道で決定/ }).click();
+  await expect(page.getByLabel('ターン 2/12')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
+
+  // うっかり再読み込み → タイトルに「続きから」が出る
+  await page.reload();
+  const resume = page.getByRole('button', { name: /続きから/ });
+  await expect(resume).toContainText('ターン 2/12');
+  await resume.click();
+  await expect(page.getByLabel('ターン 2/12')).toBeVisible();
+  await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
+  // 制限時間なしの設定も引き継ぐ（残り時間のバーを出さない）
+  await expect(page.locator('.phase-panel .end-turn')).toHaveText('準備OK（締め切る）');
+  expect(errors).toEqual([]);
+});

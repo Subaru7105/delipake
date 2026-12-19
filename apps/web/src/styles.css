@@ -532,6 +532,9 @@ legend { color: var(--muted); padding: 0 6px; }
 }
 .tutorial-btn small { font-size: 0.8rem; color: var(--muted); font-weight: 400; }
 @keyframes tutorial-glow { 50% { box-shadow: 0 0 4px -4px var(--accent); } }
+/* 途中のCPU対戦の「続きから」 */
+.continue-btn { display: grid; gap: 2px; justify-items: center; }
+.continue-btn small { font-size: 0.8rem; font-weight: 400; opacity: 0.8; }
 .tutorial { gap: 12px; padding-top: 20px; text-align: left; }
 .tutorial-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tutorial-head .title { min-width: 0; white-space: nowrap; letter-spacing: 0.08em; font-size: clamp(1.4rem, 7vw, 1.8rem); }

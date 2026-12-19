@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PLAYER_STYLES } from '../theme';
 import { usePausableClock, useTicker } from '../cpu/clock';
 import { packetsAt, trapsAt, virusesAt, type RaceController } from './controller';
+import { clearCpuGame, saveCpuGame, type CpuSave } from './cpuSave';
 import { useBuildDraft } from './useBuildDraft';
 
 /** ルート構築フェーズの制限時間 */
@@ -84,6 +85,41 @@ export function useRaceGame() {
     },
     [setPause],
   );
+
+  /** 保存しておいた途中経過から再開する（そのフェーズの最初から。実行の途中なら、その実行を最初から再生する） */
+  const resume = useCallback(
+    (save: CpuSave) => {
+      const me = packetOf(save.race, ME);
+      setRace(save.race);
+      setMatch((m) => m + 1);
+      setTimerEnabled(save.timerEnabled);
+      setRouteDraft(save.race.phase === 'route' && me ? [me.position] : []);
+      setExecution(
+        save.execution
+          ? { key: `resume-${save.race.turn}`, base: save.execution.base, next: save.execution.next, frames: save.execution.frames, routes: new Map(save.execution.routes) }
+          : null,
+      );
+      setPlayed(0);
+      setPause(false);
+    },
+    [setPause],
+  );
+
+  // 盤面が変わるたびに途中経過を保存し、試合が終わったら消す
+  useEffect(() => {
+    if (!race) return;
+    if (race.phase === 'finished' && !execution) {
+      clearCpuGame();
+      return;
+    }
+    saveCpuGame({
+      race,
+      execution: execution
+        ? { base: execution.base, next: execution.next, frames: execution.frames, routes: [...execution.routes] }
+        : null,
+      timerEnabled,
+    });
+  }, [race, execution, timerEnabled]);
 
   const quit = useCallback(() => {
     setRace(null);
@@ -266,5 +302,5 @@ export function useRaceGame() {
       }
     : null;
 
-  return { controller, start };
+  return { controller, start, resume };
 }

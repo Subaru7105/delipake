@@ -8,6 +8,7 @@ import { OnlineScreen } from './online/OnlineScreen';
 import { PLAYER_STYLES } from './theme';
 import { RaceScreen } from './race/RaceScreen';
 import { BUILD_MS, ROUTE_MS, useRaceGame } from './race/useRaceGame';
+import { loadCpuGame, type CpuSave } from './race/cpuSave';
 
 type Mode = 'title' | 'tutorial' | 'cpu' | 'online';
 
@@ -55,6 +56,10 @@ export function App() {
         cpu.start(players, timer);
         setMode('cpu');
       }}
+      onContinue={(save) => {
+        cpu.resume(save);
+        setMode('cpu');
+      }}
       onOnline={() => setMode('online')}
       onTutorial={() => setMode('tutorial')}
     />
@@ -84,11 +89,14 @@ function TutorialScreen({ onClose }: { onClose: () => void }) {
 
 function TitleScreen(props: {
   onCpu: (players: number, timer: boolean) => void;
+  onContinue: (save: CpuSave) => void;
   onOnline: () => void;
   onTutorial: () => void;
 }) {
   const [players, setPlayers] = useState(4);
   const [timer, setTimer] = useState(true);
+  // 途中のCPU対戦があれば、いちばん上に「続きから」を出す（うっかり再読み込みしても戻れる）
+  const [save] = useState(loadCpuGame);
   return (
     <div className="setup">
       <h1 className="title">DELIPAKE</h1>
@@ -100,6 +108,15 @@ function TitleScreen(props: {
           </svg>
         ))}
       </div>
+
+      {save && (
+        <button className="primary big continue-btn" onClick={() => props.onContinue(save)}>
+          ▶ 続きから
+          <small>
+            CPU対戦 {save.race.players.length}人・ターン {save.race.turn}/{save.race.config.maxTurns}
+          </small>
+        </button>
+      )}
 
       <button className="big tutorial-btn" onClick={props.onTutorial}>
         <span aria-hidden="true">📖</span> チュートリアル

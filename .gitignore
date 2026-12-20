@@ -7,3 +7,5 @@ playwright-report/
 coverage/
 *.log
 .DS_Store
+apps/server/data/
+apps/web/e2e-data/

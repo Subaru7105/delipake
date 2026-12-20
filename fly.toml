@@ -12,6 +12,14 @@ primary_region = "nrt" # 東京
   HOST = "0.0.0.0"
   # Fly.io の入口（プロキシ）の後ろで動くので、接続元の IP は X-Forwarded-For から取る（ルーム作成の上限を数えるため）
   TRUST_PROXY = "1"
+  # アカウント（名前・経験値・引継ぎコード）を保存する SQLite の置き場所（下の [mounts] のボリューム）
+  DATA_DIR = "/data"
+
+# アカウントの保存先のボリューム（1GB）。先に fly volumes create delipake_data --region nrt --size 1 で作っておく。
+# Fly.io が毎日スナップショットを取る（既定で5日分）
+[mounts]
+  source = "delipake_data"
+  destination = "/data"
 
 [http_service]
   internal_port = 8787

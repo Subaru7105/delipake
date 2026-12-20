@@ -90,12 +90,15 @@ Vercel では常駐する WebSocket サーバーを動かせないため、現�
 
 1. [flyctl](https://fly.io/docs/flyctl/install/) を入れて、`fly auth login` でログインする（支払い方法の登録が要る）。
 2. アプリを作る：`fly apps create <アプリ名>`（Fly.io で一意な名前）。[fly.toml](fly.toml) の `app` をその名前に書き換える。
-3. 公開する：`fly deploy --ha=false`。コンテナは Fly.io のリモートビルダーで作るので、手元に Docker は要らない。
-4. マシンが1台だけか確かめる：`fly scale count 1`（ルームはメモリにだけあるので、2台にすると同じルームの人が別のマシンに入ってしまう）。
-5. `https://<アプリ名>.fly.dev/` を開いて、オンライン対戦を試す。`https://<アプリ名>.fly.dev/healthz` で状態（ルーム数）が見られる。
+3. アカウントの保存先のボリュームを作る：`fly volumes create delipake_data --region nrt --size 1`（1GB。名前は [fly.toml](fly.toml) の `[mounts]` と同じにする）。
+4. （任意）アクティブユーザー数を見る鍵を決める：`fly secrets set STATS_KEY=<長い文字列>`。`https://<アプリ名>.fly.dev/api/stats?key=<その文字列>` で、アカウントの総数と1日・7日・30日以内に来た人数が見られる。
+5. 公開する：`fly deploy --ha=false`。コンテナは Fly.io のリモートビルダーで作るので、手元に Docker は要らない。
+6. マシンが1台だけか確かめる：`fly scale count 1`（ルームはメモリにだけあるので、2台にすると同じルームの人が別のマシンに入ってしまう）。
+7. `https://<アプリ名>.fly.dev/` を開いて、オンライン対戦を試す。`https://<アプリ名>.fly.dev/healthz` で状態（ルーム数）が見られる。
 
 2回目からは `fly deploy` だけ。デプロイするとサーバーが再起動し、遊んでいる途中のルームは消える（身内で試す間はこれでよい）。
 
 - マシン：shared-cpu-1x・256MB を1台、常に動かしておく（`auto_stop_machines = "off"`・`min_machines_running = 1`）。費用を抑えるなら `"stop"`・`0` に戻すと、誰もつないでいないときは止まり、次のアクセスで数秒かけて起動する。
 - 目安：このマシン1台で、1日に遊ぶ人が約5,000人まで（同時接続のピーク約400人）は余裕がある。手元の負荷試験（ボット400人・100ルーム）で、1接続あたりのメモリは約0.1MB、1試合（4人）のサーバーの CPU は約0.06秒だった。
+- アカウント（名前・経験値・引継ぎコード）はボリュームの SQLite（`/data/delipake.db`）に保存する。Fly.io が毎日スナップショットを取る（既定で5日分。`fly volumes snapshots list <ボリュームID>`）。
 - ログ：`fly logs`。状態：`fly status`。

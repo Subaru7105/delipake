@@ -1,11 +1,13 @@
 import {
   MAX_NAME_LENGTH,
   MIN_PLAYERS,
+  levelOf,
   type PublicRoomView,
   type RoomView,
   type RoomVisibility,
 } from '@delipake/protocol';
 import { useEffect, useState } from 'react';
+import { useAccount } from '../account/account';
 import { LobbySeats } from '../components/LobbySeats';
 import { loadName, saveName, useConnection } from './connection';
 import { RaceScreen } from '../race/RaceScreen';
@@ -76,14 +78,29 @@ function Entry(props: {
   onListRooms: () => void;
   onBack: () => void;
 }) {
-  const [name, setName] = useState(loadName);
+  const account = useAccount();
+  const [typedName, setName] = useState(loadName);
   const [code, setCode] = useState(props.initialCode);
   const [visibility, setVisibility] = useState<RoomVisibility>('private');
   const [browsing, setBrowsing] = useState(false);
-  const validName = name.trim().length > 0;
-  const commitName = () => saveName(name.trim());
+  // アカウントがあれば、その名前で入る（変えるのはプロフィールで）。サーバーにつながらないときだけ手で入れる
+  const name = account.status === 'ready' ? account.profile.name : typedName;
+  const validName = account.status !== 'loading' && name.trim().length > 0;
+  const commitName = () => {
+    if (account.status !== 'ready') saveName(name.trim());
+  };
 
-  const nameField = (
+  const nameField =
+    account.status === 'ready' ? (
+      <div className="entry-name">
+        <span className="entry-name-label">あなたの名前</span>
+        <strong>{account.profile.name}</strong>
+        <span className="level-tag">Lv.{levelOf(account.profile.xp).level}</span>
+        <span className="hint small">名前はタイトルのプロフィールで変えられます</span>
+      </div>
+    ) : account.status === 'loading' ? (
+      <p className="hint">アカウントを読み込み中…</p>
+    ) : (
     <label className="field">
       <span>あなたの名前</span>
       <input
@@ -94,7 +111,7 @@ function Entry(props: {
         onChange={(e) => setName(e.target.value)}
       />
     </label>
-  );
+    );
 
   if (browsing) {
     return (
@@ -274,6 +291,7 @@ function WaitingRoom(props: {
         seats={view.members.map((m) => ({
           playerId: m.playerId,
           name: m.name,
+          level: m.level,
           you: m.playerId === me,
           cpu: m.bot,
           host: m.playerId === view.hostId,

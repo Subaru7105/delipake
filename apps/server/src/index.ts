@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { WS_PATH, createGameServer } from './server.js';
+import { UserStore } from './store.js';
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -10,7 +12,13 @@ const webRoot = process.env.WEB_ROOT ?? fileURLToPath(new URL('../../web/dist/',
 // リバースプロキシ（ホスティングの入口など）の後ろで動かすときは TRUST_PROXY=1
 const trustProxy = process.env.TRUST_PROXY === '1';
 
-const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy });
+// アカウントの保存先（SQLite のファイル）。Fly.io ではボリュームを /data に付けて DATA_DIR=/data にする
+const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL('../data/', import.meta.url));
+const store = new UserStore(join(dataDir, 'delipake.db'));
+// /api/stats（アクティブユーザー数）を見る鍵。設定しなければ /api/stats は使えない
+const statsKey = process.env.STATS_KEY;
+
+const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, ...(statsKey ? { statsKey } : {}) });
 
 http.listen(port, host, () => {
   console.log(`DELIPAKE server listening on http://${host}:${port} (ws: ${WS_PATH})`);
@@ -18,7 +26,10 @@ http.listen(port, host, () => {
 });
 
 const shutdown = () => {
-  http.close(() => process.exit(0));
+  http.close(() => {
+    store.close();
+    process.exit(0);
+  });
   setTimeout(() => process.exit(0), 2000).unref();
 };
 process.on('SIGINT', shutdown);

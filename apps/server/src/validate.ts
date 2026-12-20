@@ -37,6 +37,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return typeof data.playerId === 'string' && data.playerId.length <= 8 ? { t: 'removeBot', playerId: data.playerId } : null;
     case 'leave':
       return { t: 'leave' };
+    case 'auth':
+      return typeof data.token === 'string' && data.token.length <= 128 ? { t: 'auth', token: data.token } : null;
     case 'action': {
       const action = parseAction(data.action);
       return action ? { t: 'action', action } : null;

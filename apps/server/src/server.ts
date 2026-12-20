@@ -1,10 +1,12 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { ServerMessage } from '@delipake/protocol';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { createApiHandler, type ApiLimits } from './api.js';
 import { TokenBucket } from './limits.js';
 import { RoomManager, type ManagerLimits } from './manager.js';
 import { DEFAULT_ROOM_OPTIONS, type RoomOptions } from './room.js';
 import { createStaticHandler } from './static.js';
+import type { UserStore } from './store.js';
 import { parseClientMessage } from './validate.js';
 
 export const WS_PATH = '/ws';
@@ -30,15 +32,32 @@ export interface ServerOptions {
    * 直接公開するときは false（ヘッダーは偽れるので信用しない）。
    */
   readonly trustProxy?: boolean;
+  /** アカウントの保存先。省略時はアカウントなし（/api/* も使えない） */
+  readonly store?: UserStore;
+  /** /api/stats を見るための鍵（省略時は /api/stats を使えない） */
+  readonly statsKey?: string;
+  readonly apiLimits?: Partial<ApiLimits>;
 }
 
 export function createGameServer(opts: ServerOptions = {}): { http: Server; manager: RoomManager } {
-  const manager = new RoomManager({ ...DEFAULT_ROOM_OPTIONS, ...opts.room }, opts.limits);
+  const manager = new RoomManager({ ...DEFAULT_ROOM_OPTIONS, ...opts.room }, opts.limits, Date.now, opts.store ?? null);
   const serveStatic = opts.webRoot ? createStaticHandler(opts.webRoot) : null;
+  const api = opts.store ? createApiHandler(opts.store, { statsKey: opts.statsKey, limits: opts.apiLimits ?? {} }) : null;
+
+  /** 接続元。プロキシの後ろなら X-Forwarded-For の先頭（直接公開ならヘッダーは偽れるので信用しない） */
+  const clientOf = (req: IncomingMessage): string => {
+    const forwarded = opts.trustProxy ? req.headers['x-forwarded-for'] : undefined;
+    return (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+  };
 
   const http = createServer((req, res) => {
     if (req.url === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, rooms: manager.roomCount }));
+      return;
+    }
+    if (req.url?.startsWith('/api/')) {
+      if (api) void api(req, res, clientOf(req));
+      else res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'not_found' }));
       return;
     }
     if (serveStatic) {
@@ -58,9 +77,7 @@ export function createGameServer(opts: ServerOptions = {}): { http: Server; mana
     const send = (msg: ServerMessage) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
-    const forwarded = opts.trustProxy ? req.headers['x-forwarded-for'] : undefined;
-    const client = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
-    const session = manager.connect(send, client);
+    const session = manager.connect(send, clientOf(req));
     const bucket = new TokenBucket(MESSAGE_BURST, MESSAGE_RATE);
     let noticedAt = -Infinity;
 

@@ -6,6 +6,8 @@ import { PacketSprite } from './PacketSprite';
 export interface LobbySeat {
   readonly playerId: PlayerId;
   readonly name: string;
+  /** アカウントで入った人のレベル（オンライン対戦） */
+  readonly level?: number | undefined;
   readonly you?: boolean | undefined;
   readonly cpu?: boolean | undefined;
   readonly host?: boolean | undefined;
@@ -31,6 +33,7 @@ export function LobbySeats({ seats, onAdd, emptyLabel = '参加待ち…' }: {
             <PacketSprite tapeColor={playerStyle(m.playerId).color} pixel={3.5} />
           </svg>
           <span className="pname">
+            {m.level !== undefined && <span className="level-tag">Lv.{m.level}</span>}
             {m.name}
             {m.you && <span className="you">あなた</span>}
             {m.cpu && <span className="cpu-tag">CPU</span>}

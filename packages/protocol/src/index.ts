@@ -84,7 +84,12 @@ export type ClientMessage =
   /** ホストのみ。試合をしていない間に、CPUの席を外す */
   | { readonly t: 'removeBot'; readonly playerId: PlayerId }
   | { readonly t: 'action'; readonly action: ClientRaceAction }
-  | { readonly t: 'leave' };
+  | { readonly t: 'leave' }
+  /**
+   * アカウントで名乗る（つないだ直後に送る）。以後の create・join はアカウントの名前で入り、
+   * 試合の順位で経験値がたまる。送らなければ、名前だけのゲストとして遊べる（経験値はたまらない）
+   */
+  | { readonly t: 'auth'; readonly token: string };
 
 // ---------- サーバー → クライアント ----------
 
@@ -98,6 +103,8 @@ export interface MemberView {
   readonly cpu?: true;
   /** 試合中に自分で退出した（cpu と一緒に付く。戻ってこない） */
   readonly left?: true;
+  /** アカウントで入った人のレベル（入ったときの値） */
+  readonly level?: number;
 }
 
 export interface ExecutionView {
@@ -146,7 +153,9 @@ export type ErrorCode =
   /** 短い時間に送りすぎた（そのメッセージは処理していない） */
   | 'rate_limited'
   /** ルームを作りすぎた、またはサーバーのルームが満杯 */
-  | 'too_many_rooms';
+  | 'too_many_rooms'
+  /** auth のアカウントが見つからない（別の端末へ引き継がれたなど） */
+  | 'unauthorized';
 
 export type ServerMessage =
   | { readonly t: 'welcome'; readonly code: string; readonly token: string; readonly playerId: PlayerId }
@@ -154,4 +163,72 @@ export type ServerMessage =
   /** listRooms への返事 */
   | { readonly t: 'rooms'; readonly rooms: readonly PublicRoomView[] }
   | { readonly t: 'left' }
+  /** 試合が終わって経験値をもらった（アカウントで入り、最後まで自分で遊んだ人だけ） */
+  | { readonly t: 'reward'; readonly reward: MatchReward }
   | { readonly t: 'error'; readonly code: ErrorCode; readonly detail?: string };
+
+// ---------- アカウント・経験値・レベル ----------
+// アカウントは登録なしで作る（端末に秘密の鍵 token を保存）。別の端末へは引継ぎコードで移す。
+// 経験値はオンライン対戦の順位でたまる（CPU対戦ではたまらない）。HTTP の /api/* で読み書きする。
+
+/** プロフィール（本人にだけ返す） */
+export interface AccountProfile {
+  /** 表示用のユーザID（数字8桁。人に教えてもよい） */
+  readonly userId: string;
+  readonly name: string;
+  /** これまでに得た経験値の合計 */
+  readonly xp: number;
+  /** オンライン対戦で最後まで遊んだ回数と、1位の回数 */
+  readonly games: number;
+  readonly wins: number;
+  /** 別の端末へ引き継ぐためのコード（本人以外に見せない。使うと新しいコードに変わる） */
+  readonly transferCode: string;
+}
+
+/** アカウントを作ったとき・引き継いだときの返事 */
+export interface AccountSession {
+  /** この端末の秘密の鍵（端末に保存し、auth と /api/* で使う） */
+  readonly token: string;
+  readonly profile: AccountProfile;
+}
+
+/** 試合でもらった経験値 */
+export interface MatchReward {
+  readonly rank: number;
+  readonly gained: number;
+  /** もらった後の経験値の合計 */
+  readonly xp: number;
+  readonly levelBefore: number;
+  readonly levelAfter: number;
+}
+
+/**
+ * 順位ごとの経験値（人数別。CPUの席も人数に数える）。
+ * 同着は上の順位の値。アカウントで入った人が2人以上いる試合だけ（CPUだけを相手に稼げないように）
+ */
+export const XP_BY_RANK: Readonly<Record<number, readonly number[]>> = {
+  2: [20, 10],
+  3: [25, 15, 10],
+  4: [30, 20, 15, 10],
+};
+
+export function xpForRank(rank: number, players: number): number {
+  const table = XP_BY_RANK[players] ?? XP_BY_RANK[MAX_PLAYERS]!;
+  return table[Math.min(rank, table.length) - 1] ?? 0;
+}
+
+/** レベル L から L+1 へ上がるのに要る経験値（50, 75, 100, …と25ずつ増える） */
+export function xpToNextLevel(level: number): number {
+  return 50 + 25 * (level - 1);
+}
+
+/** 経験値の合計から、レベルと、今のレベルでたまった分・次までに要る分を出す（レベル1から） */
+export function levelOf(xp: number): { readonly level: number; readonly into: number; readonly need: number } {
+  let level = 1;
+  let rest = Math.max(0, Math.floor(xp));
+  while (rest >= xpToNextLevel(level)) {
+    rest -= xpToNextLevel(level);
+    level++;
+  }
+  return { level, into: rest, need: xpToNextLevel(level) };
+}

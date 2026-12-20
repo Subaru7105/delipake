@@ -7,6 +7,8 @@ const src = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 /** 開発中の WebSocket はゲームサーバー（apps/server）へ中継する */
 const proxy = {
   '/ws': { target: `ws://localhost:${process.env.SERVER_PORT ?? 8787}`, ws: true },
+  // アカウントの API（プロフィール・引継ぎ）
+  '/api': { target: `http://localhost:${process.env.SERVER_PORT ?? 8787}` },
 };
 
 export default defineConfig({

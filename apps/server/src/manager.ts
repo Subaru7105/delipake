@@ -1,7 +1,17 @@
 import { randomInt } from 'node:crypto';
-import { MAX_LISTED_ROOMS, type ClientMessage, type PublicRoomView, type RoomVisibility, type ServerMessage } from '@delipake/protocol';
+import {
+  MAX_LISTED_ROOMS,
+  levelOf,
+  xpForRank,
+  type ClientMessage,
+  type MatchReward,
+  type PublicRoomView,
+  type RoomVisibility,
+  type ServerMessage,
+} from '@delipake/protocol';
 import { WindowLimiter } from './limits.js';
-import { DEFAULT_ROOM_OPTIONS, Room, type RoomOptions, type Sender } from './room.js';
+import { DEFAULT_ROOM_OPTIONS, Room, type FinishEntry, type RoomOptions, type Sender } from './room.js';
+import type { StoredUser, UserStore } from './store.js';
 import { normalizeCode, normalizeName } from './validate.js';
 
 /** 読み間違えやすい文字（0/O, 1/I/L）を除いたルームコード用の文字 */
@@ -31,6 +41,8 @@ export class RoomManager {
     private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS,
     limits: Partial<ManagerLimits> = {},
     now: () => number = Date.now,
+    /** アカウントの保存先。なければアカウントなし（名前だけで遊び、経験値はたまらない） */
+    readonly store: UserStore | null = null,
   ) {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.creations = new WindowLimiter(this.limits.roomsPerClient, this.limits.roomWindowMs, now);
@@ -63,10 +75,32 @@ export class RoomManager {
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     } while (this.rooms.has(code));
-    const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code));
+    const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code), { onFinish: (entries) => this.reward(entries) });
     room.initVisibility(visibility);
     this.rooms.set(code, room);
     return room;
+  }
+
+  /** 試合の順位で経験値を足し、もらった分とレベルの変化を返す */
+  private reward(entries: readonly FinishEntry[]): ReadonlyMap<number, MatchReward> {
+    const out = new Map<number, MatchReward>();
+    const store = this.store;
+    if (!store) return out;
+    for (const e of entries) {
+      const before = store.byId(e.userId);
+      if (!before) continue;
+      const gained = xpForRank(e.rank, e.players);
+      const after = store.addResult(e.userId, gained, e.rank === 1);
+      if (!after) continue;
+      out.set(e.userId, {
+        rank: e.rank,
+        gained,
+        xp: after.profile.xp,
+        levelBefore: levelOf(before.profile.xp).level,
+        levelAfter: levelOf(after.profile.xp).level,
+      });
+    }
+    return out;
   }
 
   /** 1本の接続（WebSocket など）を表すセッションを作る。client は接続元（IP アドレスなど）で、作成の上限を数える単位 */
@@ -82,6 +116,8 @@ export class RoomManager {
 export class Session {
   private room: Room | null = null;
   private token: string | null = null;
+  /** auth で名乗ったアカウント（なければゲスト） */
+  private user: StoredUser | null = null;
 
   constructor(
     private readonly manager: RoomManager,
@@ -91,20 +127,26 @@ export class Session {
 
   handle(msg: ClientMessage): void {
     switch (msg.t) {
+      case 'auth': {
+        const user = this.manager.store?.byToken(msg.token) ?? null;
+        if (!user) return this.error('unauthorized');
+        this.user = user;
+        return;
+      }
       case 'create': {
-        const name = normalizeName(msg.name);
-        if (!name) return this.error('invalid_name');
+        const seat = this.seat(msg.name);
+        if (!seat) return this.error('invalid_name');
         const room = this.manager.createRoom(this.client, msg.visibility === 'public' ? 'public' : 'private');
         if (!room) return this.error('too_many_rooms');
-        this.enter(room, room.join(name, this.send));
+        this.enter(room, room.join(seat.name, this.send, seat.account));
         return;
       }
       case 'join': {
-        const name = normalizeName(msg.name);
-        if (!name) return this.error('invalid_name');
+        const seat = this.seat(msg.name);
+        if (!seat) return this.error('invalid_name');
         const room = this.manager.get(msg.code);
         if (!room) return this.error('room_not_found');
-        this.enter(room, room.join(name, this.send));
+        this.enter(room, room.join(seat.name, this.send, seat.account));
         return;
       }
       case 'resume': {
@@ -155,6 +197,17 @@ export class Session {
         return;
       }
     }
+  }
+
+  /**
+   * 席に座るときの名前とアカウント。アカウントで名乗っていれば、その最新の名前とレベル（プロフィールで名前を変えていても反映する）。
+   * ゲストなら送られてきた名前
+   */
+  private seat(fallbackName: string): { name: string; account?: { userId: number; level: number } } | null {
+    const user = this.user && this.manager.store?.byId(this.user.id);
+    if (user) return { name: user.profile.name, account: { userId: user.id, level: levelOf(user.profile.xp).level } };
+    const name = normalizeName(fallbackName);
+    return name ? { name } : null;
   }
 
   /** 接続が切れたとき */

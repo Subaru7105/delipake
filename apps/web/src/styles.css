@@ -844,3 +844,53 @@ button.small { min-height: 32px; padding: 4px 10px; font-size: 0.8rem; }
 .room-list .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-count { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 fieldset .toggle { margin: 12px 0; }
+
+/* ---------- アカウント（プロフィール・レベル） ---------- */
+/* タイトル右上のプロフィールボタン */
+.profile-chip {
+  align-self: flex-end; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; max-width: 100%; padding: 4px 12px 4px 8px; border-radius: 999px; font-size: 0.85rem;
+}
+.profile-chip-icon { flex: none; width: 18px; height: 18px; color: var(--accent); }
+.profile-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level-tag {
+  flex: none; display: inline-block; padding: 0 6px; border-radius: 6px; margin-right: 4px;
+  font-size: 0.72rem; font-weight: 800; color: #0b0f1a; background: #fde047; line-height: 1.5;
+}
+.profile-chip .level-tag { margin-right: 0; }
+/* オンライン対戦の入口：アカウントの名前 */
+.entry-name { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; }
+.entry-name-label { color: var(--muted); font-size: 0.85rem; }
+.entry-name .hint { flex-basis: 100%; text-align: center; }
+/* プロフィール */
+.profile-card {
+  display: flex; align-items: center; gap: 12px; padding: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+}
+.profile-avatar { flex: none; width: 56px; height: 56px; }
+.profile-who { flex: 1; min-width: 0; text-align: left; }
+.profile-name { font-size: 1.25rem; font-weight: 800; overflow-wrap: anywhere; }
+.profile-id { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.profile-level { flex: none; font-size: 2rem; font-weight: 800; color: #fde047; line-height: 1; }
+.profile-level small { font-size: 0.9rem; margin-right: 2px; }
+.profile-xp { display: grid; gap: 6px; }
+.profile-xp-text, .profile-stats { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 0.85rem; }
+.profile-stats strong { color: var(--text); font-size: 1.05rem; }
+.profile-section { display: grid; gap: 8px; text-align: left; }
+.transfer-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.transfer-code {
+  flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; background: #0b0f1a; border: 1px solid var(--line);
+  font-size: 1.05rem; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* 経験値のバー（プロフィールと結果画面） */
+.xp-bar { width: 100%; height: 10px; border-radius: 999px; background: #24304f; overflow: hidden; }
+.xp-fill { height: 100%; background: linear-gradient(90deg, #facc15, #fde047); transform-origin: left; transition: transform 0.8s ease-out; }
+/* 結果画面：もらった経験値 */
+.reward { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #fde04766; border-radius: 12px; background: #fde0470f; }
+.reward-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.reward-gain { font-size: 1.2rem; font-weight: 800; color: #fde047; }
+.reward-level { font-size: 0.9rem; font-weight: 800; }
+.reward.level-up .reward-level { color: #fde047; animation: level-up 0.8s ease-out 2; }
+.reward-next { color: var(--muted); font-size: 0.8rem; }
+@keyframes level-up { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .xp-fill { transition: none; } .reward.level-up .reward-level { animation: none; } }

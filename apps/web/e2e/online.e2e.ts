@@ -23,6 +23,15 @@ async function open(page: Page, path = '/') {
   await page.goto(BASE + path);
 }
 
+/** タイトルのプロフィールで名前を変えて、タイトルへ戻る（アカウントは開いたときに自動で作られる） */
+async function rename(page: Page, name: string) {
+  await page.getByRole('button', { name: 'プロフィール' }).click();
+  await page.getByLabel('名前', { exact: true }).fill(name);
+  await page.getByRole('button', { name: '名前を変える' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '名前を変えました' })).toBeVisible();
+  await page.getByRole('button', { name: 'とじる' }).click();
+}
+
 /** 構築で「準備OK」を押し、ルート決定で「ここで待つ」を押す */
 async function playTurn(page: Page) {
   await page.locator('.phase-panel .end-turn').click();
@@ -39,18 +48,22 @@ test('ルームを作り、招待リンクで入り、CPUを足して1ターン�
   const guestErrors = watchErrors(guest);
 
   await open(host);
+  await rename(host, 'ホスト');
   await host.getByRole('button', { name: 'オンライン対戦' }).click();
-  await host.getByLabel('あなたの名前').fill('ホスト');
+  await expect(host.locator('.entry-name')).toContainText('ホスト');
   await host.getByRole('button', { name: 'ルームを作る' }).click();
   await expect(host.locator('.vis-tag')).toHaveText('非公開のルーム');
   const code = (await host.locator('.room-code strong').textContent())!.trim();
   expect(code).toMatch(/^[A-Z0-9]{4}$/);
 
   // 招待リンクを開くと、コードが入った参加画面になる
-  await open(guest, `/?room=${code}`);
-  await guest.getByLabel('あなたの名前').fill('ゲスト');
+  await open(guest);
+  await rename(guest, 'ゲスト');
+  await guest.goto(`${BASE}/?room=${code}`);
   await guest.getByRole('button', { name: 'コードで参加' }).click();
   await expect(host.locator('.players.lobby')).toContainText('ゲスト');
+  // アカウントで入った人には、レベルが付く
+  await expect(host.locator('.players.lobby li', { hasText: 'ゲスト' }).locator('.level-tag')).toHaveText('Lv.1');
 
   // CPUを足せるのはホストだけ
   await expect(guest.getByRole('button', { name: '＋ CPUを追加' })).toHaveCount(0);
@@ -93,16 +106,16 @@ test('公開ルームを一覧から選んで入り、対戦中に退出する�
   const guestErrors = watchErrors(guest);
 
   await open(host);
+  await rename(host, hostName);
   await host.getByRole('button', { name: 'オンライン対戦' }).click();
-  await host.getByLabel('あなたの名前').fill(hostName);
   await host.getByRole('radio', { name: '公開', exact: true }).click();
   await host.getByRole('button', { name: 'ルームを作る' }).click();
   await expect(host.locator('.vis-tag')).toHaveText('公開のルーム');
 
   // コードを知らなくても「公開ルームを探す」から入れる
   await open(guest);
+  await rename(guest, '通りすがり');
   await guest.getByRole('button', { name: 'オンライン対戦' }).click();
-  await guest.getByLabel('あなたの名前').fill('通りすがり');
   await guest.getByRole('button', { name: '公開ルームを探す' }).click();
   const row = guest.locator('.room-list li', { hasText: `${hostName}のルーム` });
   await expect(row).toContainText('1/4人');
@@ -128,4 +141,45 @@ test('公開ルームを一覧から選んで入り、対戦中に退出する�
   expect(guestErrors).toEqual([]);
   await hostCtx.close();
   await guestCtx.close();
+});
+
+test('タイトルからプロフィールを開き、引継ぎコードで別の端末へ名前とレベルを移せる', async ({ browser }) => {
+  const oldCtx = await browser.newContext();
+  const newCtx = await browser.newContext();
+  const oldPage = await oldCtx.newPage();
+  const newPage = await newCtx.newPage();
+  const oldErrors = watchErrors(oldPage);
+  const newErrors = watchErrors(newPage);
+
+  // 初めて開くと、アカウントが自動でできて、タイトル右上に名前とレベルが出る
+  await open(oldPage);
+  await expect(oldPage.getByRole('button', { name: 'プロフィール' })).toContainText('Lv.1');
+  await rename(oldPage, '引っ越し前');
+  await expect(oldPage.getByRole('button', { name: 'プロフィール' })).toContainText('引っ越し前');
+
+  await oldPage.getByRole('button', { name: 'プロフィール' }).click();
+  await expect(oldPage.locator('.profile-id')).toHaveText(/^ユーザID \d{8}$/);
+  const codeBox = oldPage.getByLabel('引継ぎコード');
+  await expect(codeBox).toHaveText('••••-••••-••••');
+  await oldPage.getByRole('button', { name: '表示' }).click();
+  const transferCode = (await codeBox.textContent())!.trim();
+  expect(transferCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+  // 新しい端末で引継ぎコードを入れると、同じ名前になる
+  await open(newPage);
+  await newPage.getByRole('button', { name: 'プロフィール' }).click();
+  await newPage.getByRole('button', { name: '別の端末から引き継ぐ' }).click();
+  await newPage.getByLabel('前の端末の引継ぎコード').fill(transferCode.toLowerCase());
+  await newPage.getByRole('button', { name: '引き継ぐ', exact: true }).click();
+  await expect(newPage.locator('.profile-name')).toHaveText('引っ越し前');
+  await newPage.getByRole('button', { name: '表示' }).click();
+  await expect(newPage.getByLabel('引継ぎコード')).not.toHaveText(transferCode);
+
+  // 前の端末は、開き直すと別の新しいアカウントになる（使えなくなった鍵は 401 で断られる）
+  await oldPage.reload();
+  const chip = oldPage.getByRole('button', { name: 'プロフィール' });
+  await expect(chip).toContainText('Lv.1');
+  await expect(chip).not.toContainText('引っ越し前');
+  expect(oldErrors.filter((e) => !e.includes('401'))).toEqual([]);
+  expect(newErrors).toEqual([]);
 });

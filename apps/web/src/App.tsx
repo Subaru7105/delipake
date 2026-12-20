@@ -4,6 +4,9 @@ import { ONLINE_ENABLED } from './config';
 import { markTutorialSeen, tutorialSeen } from './game/tutorial';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
+import { ProfileScreen } from './account/ProfileScreen';
+import { useAccount } from './account/account';
+import { levelOf } from '@delipake/protocol';
 import { LobbySeats } from './components/LobbySeats';
 import { MAX_PLAYERS, MIN_PLAYERS, RACE_BOTS } from '@delipake/protocol';
 import { PLAYER_STYLES } from './theme';
@@ -12,7 +15,7 @@ import { BUILD_MS, ROUTE_MS, useRaceGame } from './race/useRaceGame';
 import { loadCpuGame, type CpuSave } from './race/cpuSave';
 import { takeReloadResume, useNoPullToRefresh } from './components/pageReload';
 
-type Mode = 'title' | 'tutorial' | 'cpuSetup' | 'cpu' | 'online';
+type Mode = 'title' | 'tutorial' | 'cpuSetup' | 'cpu' | 'online' | 'profile';
 
 /** 遊び方の図解（チュートリアル）は開いたときに読み込む（最初の表示を軽くする） */
 const RulesGuide = lazy(() => import('./components/RulesGuide').then((m) => ({ default: m.RulesGuide })));
@@ -70,6 +73,8 @@ export function App() {
     );
   }
 
+  if (mode === 'profile' && ONLINE_ENABLED) return <ProfileScreen onBack={() => setMode('title')} />;
+
   if (mode === 'cpuSetup') {
     return (
       <CpuSetupScreen
@@ -91,6 +96,7 @@ export function App() {
       }}
       onOnline={() => setMode('online')}
       onTutorial={() => setMode('tutorial')}
+      onProfile={() => setMode('profile')}
     />
   );
 }
@@ -123,11 +129,13 @@ function TitleScreen(props: {
   onContinue: (save: CpuSave) => void;
   onOnline: () => void;
   onTutorial: () => void;
+  onProfile: () => void;
 }) {
   // 途中のCPU対戦があれば、いちばん上に「続きから」を出す（うっかり再読み込みしても戻れる）
   const [save] = useState(loadCpuGame);
   return (
     <div className="setup">
+      {ONLINE_ENABLED && <ProfileChip onClick={props.onProfile} />}
       <h1 className="title">DELIPAKE</h1>
       <p className="tagline">データをつなげ、届けろ。</p>
       <div className="mascots">
@@ -238,5 +246,26 @@ function CpuSetupScreen(props: { onStart: (players: number, timer: boolean) => v
         ← タイトルへ
       </button>
     </div>
+  );
+}
+
+/** タイトル右上の、プロフィールへ進むボタン（名前とレベル） */
+function ProfileChip({ onClick }: { onClick: () => void }) {
+  const account = useAccount();
+  return (
+    <button className="profile-chip" onClick={onClick} aria-label="プロフィール">
+      <svg viewBox="0 0 24 24" className="profile-chip-icon" aria-hidden="true">
+        <circle cx="12" cy="8" r="4" fill="currentColor" />
+        <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor" />
+      </svg>
+      {account.status === 'ready' ? (
+        <>
+          <span className="profile-chip-name">{account.profile.name}</span>
+          <span className="level-tag">Lv.{levelOf(account.profile.xp).level}</span>
+        </>
+      ) : (
+        <span className="profile-chip-name">プロフィール</span>
+      )}
+    </button>
   );
 }

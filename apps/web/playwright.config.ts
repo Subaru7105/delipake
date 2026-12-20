@@ -38,7 +38,8 @@ export default defineConfig({
     },
     {
       command: `npx vite build --outDir dist-e2e-online && npx tsx ../server/src/index.ts`,
-      env: { VITE_ONLINE: 'on', PORT: String(ONLINE_PORT), HOST: '127.0.0.1', WEB_ROOT: 'dist-e2e-online' },
+      // アカウントの保存先は、テスト用の場所にする（開発用・本番用のデータと混ぜない）
+      env: { VITE_ONLINE: 'on', PORT: String(ONLINE_PORT), HOST: '127.0.0.1', WEB_ROOT: 'dist-e2e-online', DATA_DIR: 'e2e-data' },
       url: `http://localhost:${ONLINE_PORT}`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

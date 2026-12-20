@@ -22,6 +22,7 @@ import {
   TIMING,
   type ClientRaceAction,
   type ErrorCode,
+  type MatchReward,
   type PublicRoomView,
   type RoomView,
   type RoomVisibility,
@@ -63,6 +64,24 @@ export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   takeoverMs: 5_000,
 };
 
+/** 試合が終わったとき、経験値を渡す相手（アカウントで入り、最後まで自分で遊んだ人） */
+export interface FinishEntry {
+  /** アカウントの番号（UserStore の id） */
+  readonly userId: number;
+  /** 順位（同着は同じ順位） */
+  readonly rank: number;
+  /** 試合の人数（CPUの席を含む） */
+  readonly players: number;
+}
+
+export interface RoomHooks {
+  /** 試合が終わったら呼ぶ。返した経験値を、その人に知らせる（userId ごと） */
+  readonly onFinish?: (entries: readonly FinishEntry[]) => ReadonlyMap<number, MatchReward>;
+}
+
+/** 経験値がたまるのは、アカウントで入った人がこの人数以上で始めた試合だけ（CPUだけを相手に稼げないように） */
+export const MIN_ACCOUNTS_FOR_XP = 2;
+
 /** 回線が切れた人の代わりに操作するCPUの性格（CPU対戦のハコスケと同じ） */
 const TAKEOVER_BOT = RACE_BOTS[0]!;
 
@@ -80,6 +99,8 @@ export interface Member {
   left?: boolean;
   /** 回線が切れてから、CPUに切り替えるまでのタイマー */
   takeoverTimer?: ReturnType<typeof setTimeout> | null;
+  /** アカウントで入った人の、アカウントの番号と、入ったときのレベル */
+  readonly account?: { readonly userId: number; readonly level: number };
 }
 
 interface Execution {
@@ -114,11 +135,14 @@ export class Room {
   private disposed = false;
   /** 公開ルームは「公開ルームを探す」の一覧に出る */
   private visibility: RoomVisibility = 'private';
+  /** 今の試合を、アカウントで入った人が何人で始めたか（経験値を渡すかどうかに使う） */
+  private accountsAtStart = 0;
 
   constructor(
     readonly code: string,
     private readonly opts: RoomOptions,
     private readonly onDispose: (room: Room) => void,
+    private readonly hooks: RoomHooks = {},
   ) {}
 
   get memberCount(): number {
@@ -149,12 +173,12 @@ export class Room {
 
   // ---------- メンバー管理 ----------
 
-  join(name: string, send: Sender): RoomResult<Member> {
+  join(name: string, send: Sender, account?: Member['account']): RoomResult<Member> {
     if (this.game) return { ok: false, error: 'game_in_progress' };
     const playerId = this.freeSeat();
     if (!playerId) return { ok: false, error: 'room_full' };
 
-    const member: Member = { token: randomUUID(), playerId, name, send, graceTimer: null };
+    const member: Member = { token: randomUUID(), playerId, name, send, graceTimer: null, ...(account ? { account } : {}) };
     this.seat(member);
     this.hostToken ??= member.token;
     this.cancelEmptyTimer();
@@ -300,6 +324,7 @@ export class Room {
 
     this.game = createStandardRace(this.members.map((m) => m.playerId), undefined, Math.floor(Math.random() * 2 ** 31));
     this.execution = null;
+    this.accountsAtStart = this.humans().filter((m) => m.account).length;
     // 始める時点でつないでいない人（再戦のとき）は、最初からCPUが代わりに操作する
     for (const m of this.humans()) {
       this.cancelTakeover(m);
@@ -476,8 +501,33 @@ export class Room {
       this.game = state;
       this.startPhase();
       this.broadcast();
+      if (state.phase === 'finished') this.reward(state);
     }, duration);
     this.broadcast();
+  }
+
+  /**
+   * 試合が終わったら、アカウントで入って最後まで自分で遊んだ人に経験値を渡す
+   * （退出した人・回線が切れたままCPUが操作していた人には渡さない）
+   */
+  private reward(state: RaceState): void {
+    if (!this.hooks.onFinish || this.accountsAtStart < MIN_ACCOUNTS_FOR_XP) return;
+    const rankOf = new Map<PlayerId, number>();
+    let place = 1;
+    for (const group of state.ranking ?? []) {
+      for (const id of group) rankOf.set(id, place);
+      place += group.length;
+    }
+    const players = state.players.length;
+    const eligible = this.humans().filter((m) => m.account && !m.cpu && !m.left && rankOf.has(m.playerId));
+    if (eligible.length === 0) return;
+    const rewards = this.hooks.onFinish(
+      eligible.map((m) => ({ userId: m.account!.userId, rank: rankOf.get(m.playerId)!, players })),
+    );
+    for (const m of eligible) {
+      const reward = rewards.get(m.account!.userId);
+      if (reward) m.send?.({ t: 'reward', reward });
+    }
   }
 
   // ---------- 配信 ----------
@@ -495,7 +545,13 @@ export class Room {
       members: this.members.map((m) =>
         m.bot
           ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const }
-          : { playerId: m.playerId, name: m.name, connected: m.send !== null, ...(m.cpu && game ? { cpu: true as const, ...(m.left ? { left: true as const } : {}) } : {}) },
+          : {
+              playerId: m.playerId,
+              name: m.name,
+              connected: m.send !== null,
+              ...(m.account ? { level: m.account.level } : {}),
+              ...(m.cpu && game ? { cpu: true as const, ...(m.left ? { left: true as const } : {}) } : {}),
+            },
       ),
       game: this.execution ? raceViewFor(this.execution.base, viewer, true) : game && raceViewFor(game, viewer),
       execution: this.execution

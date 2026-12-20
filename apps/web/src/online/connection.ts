@@ -1,6 +1,7 @@
 import type { PlayerId } from '@delipake/core';
-import type { ClientMessage, ErrorCode, PublicRoomView, RoomView, ServerMessage } from '@delipake/protocol';
+import type { ClientMessage, ErrorCode, MatchReward, PublicRoomView, RoomView, ServerMessage } from '@delipake/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadAccountToken, refreshAccount, useAccount } from '../account/account';
 import { WS_URL_OVERRIDE } from '../config';
 import { RACE_ERROR_TEXT } from '../race/draft';
 
@@ -53,6 +54,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   action_rejected: 'その操作はできません',
   rate_limited: '操作が速すぎます。少し待ってからもう一度どうぞ',
   too_many_rooms: 'ルームを作れません。しばらく待ってからもう一度どうぞ',
+  unauthorized: 'アカウントを確かめています。少し待ってからもう一度どうぞ',
 };
 
 function errorText(code: ErrorCode, detail?: string): string {
@@ -78,6 +80,9 @@ export function useConnection() {
   const [error, setError] = useState<string | null>(null);
   /** 公開ルームの一覧（listRooms の返事。まだもらっていなければ null） */
   const [publicRooms, setPublicRooms] = useState<readonly PublicRoomView[] | null>(null);
+  /** 直前の試合でもらった経験値（次の試合が始まったら消す） */
+  const [reward, setReward] = useState<MatchReward | null>(null);
+  const account = useAccount();
   const wsRef = useRef<WebSocket | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -101,6 +106,12 @@ export function useConnection() {
           return;
         case 'room':
           setRoom({ view: msg.room, receivedAt: Date.now() });
+          if (msg.room.game?.phase !== 'finished') setReward(null);
+          return;
+        case 'reward':
+          setReward(msg.reward);
+          // プロフィール（経験値・レベル）を読み直す
+          refreshAccount();
           return;
         case 'rooms':
           setPublicRooms(msg.rooms);
@@ -110,6 +121,11 @@ export function useConnection() {
           setRoom(null);
           return;
         case 'error':
+          if (msg.code === 'unauthorized') {
+            // 別の端末へ引き継がれた鍵：アカウントを作り直す（できたら、つなぎ直さずに名乗り直す）
+            refreshAccount();
+            return;
+          }
           if (msg.code === 'session_expired') {
             updateSession(null);
             setRoom(null);
@@ -126,6 +142,9 @@ export function useConnection() {
       ws.onopen = () => {
         retry = 0;
         setStatus('open');
+        // アカウントで名乗ってから、ルームへ戻る（同じ接続では送った順に処理される）
+        const accountToken = loadAccountToken();
+        if (accountToken) ws.send(JSON.stringify({ t: 'auth', token: accountToken } satisfies ClientMessage));
         const s = sessionRef.current;
         if (s) ws.send(JSON.stringify({ t: 'resume', code: s.code, token: s.token } satisfies ClientMessage));
       };
@@ -152,6 +171,14 @@ export function useConnection() {
     };
   }, [updateSession]);
 
+  // アカウントの用意ができたら（つないだ後に作られた・引き継いだ場合も）、名乗り直す
+  const accountId = account.status === 'ready' ? account.profile.userId : null;
+  useEffect(() => {
+    const token = loadAccountToken();
+    const ws = wsRef.current;
+    if (accountId && token && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'auth', token } satisfies ClientMessage));
+  }, [accountId, status]);
+
   const send = useCallback((msg: ClientMessage) => {
     const ws = wsRef.current;
     if (ws?.readyState === WebSocket.OPEN) {
@@ -174,5 +201,5 @@ export function useConnection() {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'listRooms' } satisfies ClientMessage));
   }, []);
 
-  return { status, session, room, error, send, leave, publicRooms, listRooms };
+  return { status, session, room, error, send, leave, publicRooms, listRooms, reward };
 }

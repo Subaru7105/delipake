@@ -12,3 +12,5 @@ docs
 *.log
 .DS_Store
 .env*
+**/data
+**/e2e-data

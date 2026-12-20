@@ -11,6 +11,7 @@ import {
   type RaceTrap,
   type RaceVirus,
 } from '@delipake/core';
+import type { MatchReward } from '@delipake/protocol';
 import type { Slot } from '../geometry';
 import type { RacePacketView } from './RaceBoard';
 
@@ -78,6 +79,8 @@ export interface RaceController {
   readonly left?: readonly PlayerId[];
   /** 試合の途中で退出する（オンライン対戦。抜けた席はCPUが引き継ぐ） */
   readonly leave?: (() => void) | undefined;
+  /** 試合でもらった経験値（オンライン対戦で、アカウントで遊んだ人だけ） */
+  readonly reward?: MatchReward | null | undefined;
 }
 
 /** 実行の再生途中のパケット */

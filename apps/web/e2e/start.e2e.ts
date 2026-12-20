@@ -116,6 +116,46 @@ test('CPU対戦の途中で再読み込みしても、タイトルの「続き�
   expect(errors).toEqual([]);
 });
 
+test('試合中は引っぱって更新を止めて右上の再読み込みボタンで戻れ、一時停止から「タイトルへ」と「対戦を終了」を選べる', async ({ page }) => {
+  const errors = watchErrors(page);
+  await skipTutorial(page);
+  await page.goto('/');
+  const html = page.locator('html');
+  // タイトルではブラウザの「引っぱって更新」をそのまま使える
+  await expect(html).not.toHaveClass(/no-pull/);
+  await startCpu(page, { timer: false });
+  await expect(html).toHaveClass(/no-pull/);
+
+  // 再読み込みボタン → 確認 → タイトルを挟まずに同じ試合へ戻る
+  await page.getByRole('button', { name: '画面を再読み込み' }).click();
+  await page.getByRole('button', { name: 'やめる' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: '画面を再読み込み' }).click();
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '再読み込みする' }).click()]);
+  await expect(page.getByLabel('ターン 1/12')).toBeVisible();
+  await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
+
+  // 一時停止 →「タイトルへ」：途中経過は残り、「続きから」が出る
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await page.getByRole('button', { name: 'タイトルへ' }).click();
+  await expect(html).not.toHaveClass(/no-pull/);
+  await page.getByRole('button', { name: /続きから/ }).click();
+
+  // 一時停止 →「対戦を終了」→ 確認：途中経過が消え、「続きから」は出ない
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await page.getByRole('button', { name: '対戦を終了' }).click();
+  await page.getByRole('button', { name: 'もどる' }).click();
+  await expect(page.getByText('一時停止中')).toBeVisible();
+  await page.getByRole('button', { name: '対戦を終了' }).click();
+  await page.getByRole('button', { name: '終了する' }).click();
+  await expect(page.getByRole('button', { name: /^CPU対戦/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /続きから/ })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^CPU対戦/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /続きから/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('CPU対戦の準備は、待合室と同じ枠でCPUを足し外しでき、次回も同じ人数から始まる', async ({ page }) => {
   const errors = watchErrors(page);
   await skipTutorial(page);

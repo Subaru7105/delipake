@@ -11,6 +11,7 @@ import { PLAYER_STYLES } from './theme';
 import { RaceScreen } from './race/RaceScreen';
 import { BUILD_MS, ROUTE_MS, useRaceGame } from './race/useRaceGame';
 import { loadCpuGame, type CpuSave } from './race/cpuSave';
+import { takeReloadResume, useNoPullToRefresh } from './components/pageReload';
 
 type Mode = 'title' | 'tutorial' | 'cpuSetup' | 'cpu' | 'online';
 
@@ -26,6 +27,15 @@ export function App() {
     ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : tutorialSeen() ? 'title' : 'tutorial',
   );
   const cpu = useRaceGame();
+  // CPU対戦の再読み込みボタンで読み込み直したときは、タイトルを挟まずに続きから再開する
+  // （オンライン対戦は、保存してある参加情報で自動でつなぎ直す）
+  useLayoutEffect(() => {
+    if (!takeReloadResume() || mode !== 'title') return;
+    const save = loadCpuGame();
+    if (!save) return;
+    cpu.resume(save);
+    setMode('cpu');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 画面が切り替わったら、一番上から表示する（前の画面のスクロール位置を持ち越さない）。
   // 新しいブラウザの scrollTo は Promise を返すので、矢印関数の省略形で書かない（後片付けの関数と取り違えて落ちる）
   useLayoutEffect(() => {
@@ -49,7 +59,16 @@ export function App() {
   }
   if (mode === 'online' && ONLINE_ENABLED) return <OnlineScreen initialCode={inviteCode()} onBack={backToTitle} />;
   if (mode === 'cpu' && cpu.controller) {
-    return <RaceScreen ctl={{ ...cpu.controller, quit: () => { cpu.controller?.quit(); setMode('title'); } }} />;
+    const ctl = cpu.controller;
+    return (
+      <RaceScreen
+        ctl={{
+          ...ctl,
+          quit: () => { ctl.quit(); setMode('title'); },
+          end: () => { ctl.end?.(); setMode('title'); },
+        }}
+      />
+    );
   }
 
   if (mode === 'cpuSetup') {
@@ -80,6 +99,8 @@ export function App() {
 /** チュートリアル：遊び方のカードを1枚目から順にめくり、最後に「はじめる」でタイトルへ。初回はスキップもできる */
 function TutorialScreen({ onClose }: { onClose: () => void }) {
   const [first] = useState(() => !tutorialSeen());
+  // カードをめくる指で更新されないよう、チュートリアルの間も「引っぱって更新」を止める
+  useNoPullToRefresh();
   return (
     <div className="setup tutorial">
       <header className="tutorial-head">

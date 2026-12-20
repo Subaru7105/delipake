@@ -64,6 +64,8 @@ export interface RaceController {
   decide(): void;
   readonly pause: { readonly paused: boolean; toggle(): void } | null;
   quit(): void;
+  /** 対戦をやめて、途中経過も消す（CPU対戦の一時停止メニューの「対戦を終了」。quit は途中経過を残す） */
+  readonly end?: (() => void) | undefined;
   /** 再戦（オンライン対戦ではホストだけ） */
   readonly restart: (() => void) | null;
   /** 再戦を待つ間の説明（オンライン対戦でホスト以外） */

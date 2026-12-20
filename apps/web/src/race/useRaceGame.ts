@@ -298,6 +298,10 @@ export function useRaceGame() {
         },
         pause: finished ? null : { paused, toggle: () => setPause(!paused) },
         quit,
+        end: () => {
+          quit();
+          clearCpuGame();
+        },
         restart: () => start(race.players.length, timerEnabled),
       }
     : null;

@@ -2,6 +2,7 @@ import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, virusReach, type Playe
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
 import { PauseOverlay } from '../components/game/PauseOverlay';
+import { reloadPage, useNoPullToRefresh } from '../components/pageReload';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
 import { feelTrapCaught, feelWarn } from '../feel/feel';
@@ -67,6 +68,9 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
 
   // 試合の途中で退出する確認（オンライン対戦）
   const [leaving, setLeaving] = useState(false);
+  // 画面の再読み込みの確認。試合中は「引っぱって更新」を止めるので、その代わりのボタン
+  const [reloading, setReloading] = useState(false);
+  useNoPullToRefresh();
 
   const lowTime = mode !== 'view' && ctl.remainingMs !== null && ctl.remainingMs > 0 && ctl.remainingMs <= WARN_MS;
   useOnce(lowTime, `low-${race.turn}-${phase}`, feelWarn);
@@ -116,6 +120,9 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
               </button>
             </span>
           )}
+          <button className="reload-btn" onClick={() => setReloading(true)} title="画面を再読み込み" aria-label="画面を再読み込み">
+            <ReloadIcon />
+          </button>
           {ctl.leave && !ctl.pause && !finished && (
             <button className="leave-btn" onClick={() => setLeaving(true)} title="試合から退出" aria-label="試合から退出">
               退出
@@ -171,7 +178,7 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
         {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} danger={danger} />}
       </div>
 
-      {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} />}
+      {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} onEnd={ctl.end} />}
       {leaving && ctl.leave && !finished && (
         <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="退出の確認">
           <div className="pause-card">
@@ -181,6 +188,19 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
               続ける
             </button>
             <button onClick={ctl.leave}>退出する</button>
+          </div>
+        </div>
+      )}
+
+      {reloading && (
+        <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="再読み込みの確認">
+          <div className="pause-card">
+            <div className="pause-title">再読み込みしますか？</div>
+            <p className="hint">表示がおかしいときに使います。試合はそのまま続きから再開しますが、描きかけの線や道は消えることがあります。</p>
+            <button className="primary big" onClick={reloadPage} autoFocus>
+              再読み込みする
+            </button>
+            <button onClick={() => setReloading(false)}>やめる</button>
           </div>
         </div>
       )}
@@ -418,4 +438,14 @@ function useOnce(when: boolean, key: string, fn: () => void) {
     done.current = key;
     fn();
   }, [when, key, fn]);
+}
+
+/** 再読み込みの印（丸い矢印）。絵文字だと端末によって見た目が変わるので線で描く */
+function ReloadIcon() {
+  return (
+    <svg className="reload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+      <path d="M20 4v5h-5" />
+    </svg>
+  );
 }

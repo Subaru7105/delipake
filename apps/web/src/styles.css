@@ -15,8 +15,12 @@
 * { box-sizing: border-box; }
 
 html, body, #root { margin: 0; min-height: 100dvh; }
-/* 引っぱって更新・端で跳ねる動きを止める（ページ全体のスクロールは html が受け持つので、body だけでは効かない） */
-html { overscroll-behavior: none; }
+/*
+ * 試合中とチュートリアルだけ、引っぱって更新・端で跳ねる動きを止める（components/pageReload.ts が html に no-pull を付ける）。
+ * タイトルなどでは、ブラウザの「引っぱって更新」をそのまま使える。
+ * ページ全体のスクロールは html が受け持つので、body だけでは効かない
+ */
+html.no-pull, html.no-pull body { overscroll-behavior: none; }
 
 body {
   background:
@@ -25,7 +29,6 @@ body {
     radial-gradient(ellipse at 50% 110%, #7c3aed66 0, transparent 55%),
     linear-gradient(180deg, #05060f 0%, #0a0820 55%, #120726 100%);
   background-attachment: fixed;
-  overscroll-behavior: none;
 }
 
 /*
@@ -417,6 +420,10 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .pause-icon { display: inline-flex; gap: 4px; height: 14px; }
 .pause-icon::before, .pause-icon::after { content: ''; width: 4px; height: 100%; border-radius: 1px; background: currentColor; }
 
+/* 試合中の再読み込み（引っぱって更新の代わり） */
+.reload-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 44px; padding: 4px 10px; }
+.reload-icon { width: 20px; height: 20px; }
+
 /* オンライン対戦の試合中の退出 */
 .leave-btn { min-height: 40px; padding: 4px 12px; font-size: 0.95rem; white-space: nowrap; }
 /* 回線が切れて、CPUが代わりに操作している人の知らせ */
@@ -438,6 +445,7 @@ button.big { font-size: 1.25rem; padding: 16px; }
   background: var(--panel); border: 2px solid var(--accent); border-radius: 16px; padding: 20px;
   box-shadow: 0 10px 30px #000a;
 }
+.pause-exits { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pause-title { font-size: 1.4rem; font-weight: 800; color: var(--accent); letter-spacing: 0.1em; }
 
 /* ---------- 情報欄 ---------- */

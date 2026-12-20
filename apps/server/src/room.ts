@@ -97,6 +97,8 @@ export interface Member {
   cpu?: boolean;
   /** 試合中に自分で退出した */
   left?: boolean;
+  /** この試合で、自分で操作してゴールした（そのあと退出・切断しても、順位の経験値はもらえる） */
+  finishedSelf?: boolean;
   /** 回線が切れてから、CPUに切り替えるまでのタイマー */
   takeoverTimer?: ReturnType<typeof setTimeout> | null;
   /** アカウントで入った人の、アカウントの番号と、入ったときのレベル */
@@ -283,11 +285,13 @@ export class Room {
     if (this.game) {
       member.send = null;
       this.scheduleEmptyCheck();
-      // 自分から抜けたら、待たずにCPUが代わりに操作する
       if (this.game.phase !== 'finished') {
         member.left = true;
-        this.takeOver(member);
-        return;
+        // 自分から抜けたら、待たずにCPUが代わりに操作する（ゴールした後なら、もう操作することはない）
+        if (!member.finishedSelf) {
+          this.takeOver(member);
+          return;
+        }
       }
       if (this.closeIfEveryoneDone()) return;
       this.hurryIfIdle();
@@ -329,6 +333,7 @@ export class Room {
     for (const m of this.humans()) {
       this.cancelTakeover(m);
       m.cpu = m.send === null;
+      m.finishedSelf = false;
     }
     this.startPhase();
     this.broadcast();
@@ -430,6 +435,8 @@ export class Room {
   private takeOver(member: Member): void {
     this.cancelTakeover(member);
     if (this.disposed || member.send !== null || !this.game || this.game.phase === 'finished' || !this.members.includes(member)) return;
+    // ゴールした人は、もう操作することがないので切り替えない
+    if (member.finishedSelf) return;
     member.cpu = true;
     // 今のフェーズがまだなら、すぐに決める
     this.playFor(member);
@@ -499,6 +506,10 @@ export class Room {
       this.executionTimer = null;
       this.execution = null;
       this.game = state;
+      for (const m of this.humans()) {
+        const packet = packetOf(state, m.playerId);
+        if (!m.cpu && packet && isFinished(packet, state)) m.finishedSelf = true;
+      }
       this.startPhase();
       this.broadcast();
       if (state.phase === 'finished') this.reward(state);
@@ -508,7 +519,7 @@ export class Room {
 
   /**
    * 試合が終わったら、アカウントで入って最後まで自分で遊んだ人に経験値を渡す
-   * （退出した人・回線が切れたままCPUが操作していた人には渡さない）
+   * （ゴールする前に退出した人・回線が切れたままCPUが操作していた人には渡さない。自分でゴールした後なら、退出・切断しても渡す）
    */
   private reward(state: RaceState): void {
     if (!this.hooks.onFinish || this.accountsAtStart < MIN_ACCOUNTS_FOR_XP) return;
@@ -519,7 +530,7 @@ export class Room {
       place += group.length;
     }
     const players = state.players.length;
-    const eligible = this.humans().filter((m) => m.account && !m.cpu && !m.left && rankOf.has(m.playerId));
+    const eligible = this.humans().filter((m) => m.account && rankOf.has(m.playerId) && (m.finishedSelf || (!m.cpu && !m.left)));
     if (eligible.length === 0) return;
     const rewards = this.hooks.onFinish(
       eligible.map((m) => ({ userId: m.account!.userId, rank: rankOf.get(m.playerId)!, players })),

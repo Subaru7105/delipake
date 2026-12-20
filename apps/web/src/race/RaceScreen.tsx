@@ -69,6 +69,16 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
 
   // 試合の途中で退出する確認（オンライン対戦）
   const [leaving, setLeaving] = useState(false);
+  // ゴールした後：観戦を続けるか、退出するか。ゴールした実行の演出が終わったら聞き、選ぶまで出しておく
+  // （ほかの人の実行が始まっても消さない。再戦などでゴール前に戻ったら、また聞く）
+  const [afterGoal, setAfterGoal] = useState<'none' | 'ask' | 'watch'>('none');
+  useEffect(() => {
+    if (!ctl.finishedMe) setAfterGoal('none');
+    else if (!executing) setAfterGoal((v) => (v === 'none' ? 'ask' : v));
+  }, [ctl.finishedMe, executing]);
+  // ゴールした後の退出：オンライン対戦は席を抜ける（順位はもう決まっている）、CPU対戦は対戦を終える
+  const exitAfterGoal = ctl.leave ?? ctl.end ?? ctl.quit;
+  const askAfterGoal = afterGoal === 'ask' && !finished && !ctl.pause?.paused;
   // 試合中は「引っぱって更新」を止める（代わりに上部バーの再読み込みボタンで、確認せずに読み込み直す）
   useNoPullToRefresh();
   // 試合が始まったら、ページの一番上（上部バー）から表示する。
@@ -129,7 +139,12 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             <ReloadIcon />
           </button>
           {ctl.leave && !ctl.pause && !finished && (
-            <button className="leave-btn" onClick={() => setLeaving(true)} title="試合から退出" aria-label="試合から退出">
+            <button
+              className="leave-btn"
+              onClick={() => (ctl.finishedMe ? exitAfterGoal() : setLeaving(true))}
+              title="試合から退出"
+              aria-label="試合から退出"
+            >
               退出
             </button>
           )}
@@ -166,7 +181,8 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             onCancelAdds={ctl.cancelAdds}
             onTrap={ctl.trap}
             onRoute={ctl.setRoute}
-            follow={phase === 'route' ? null : follow}
+            // ゴールした後は、観戦しやすいように自分のコマへ追いかけない
+            follow={phase === 'route' || ctl.finishedMe ? null : follow}
             tour={tour}
             packetNote={phase === 'build' ? planNote : null}
           />
@@ -180,9 +196,24 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
                 : 'の回線が切れたので、CPUが代わりに操作しています（戻ってきたら本人に戻ります）'}
             </p>
           ))}
-        {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} danger={danger} />}
+        {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} danger={danger} onExit={exitAfterGoal} />}
       </div>
 
+      {askAfterGoal && (
+        <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="ゴール後の選択">
+          <div className="pause-card">
+            <div className="pause-title">ゴール！</div>
+            <p className="hint">
+              あなたの順位はもう決まっています。ほかの人がゴールするまで観戦するか、退出するか選んでください。
+              {ctl.leave ? '退出しても、経験値は試合が終わったときに加わります。' : '退出すると、この対戦は終わります。'}
+            </p>
+            <button className="primary big" onClick={() => setAfterGoal('watch')} autoFocus>
+              観戦する
+            </button>
+            <button onClick={exitAfterGoal}>退出する</button>
+          </div>
+        </div>
+      )}
       {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} onEnd={ctl.end} />}
       {leaving && ctl.leave && !finished && (
         <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="退出の確認">
@@ -226,6 +257,8 @@ function PhasePanel(props: {
   nameOf: (id: PlayerId) => string;
   /** ルート決定中の、ウイルスが届く範囲 */
   danger: ReadonlyMap<string, number> | null;
+  /** ゴールした後に退出する */
+  onExit: () => void;
 }) {
   const { ctl, phase, color, nameOf, danger } = props;
   const { race, me } = ctl;
@@ -234,7 +267,9 @@ function PhasePanel(props: {
   if (ctl.finishedMe) {
     return (
       <div className="phase-panel">
-        <p className="phase-title">ゴールしました！</p>
+        <p className="phase-title">ゴールしました！ 観戦中</p>
+        <p className="hint">盤面は自分のコマを追いかけません。左右にスクロールして見られます。</p>
+        <button onClick={props.onExit}>退出する</button>
       </div>
     );
   }

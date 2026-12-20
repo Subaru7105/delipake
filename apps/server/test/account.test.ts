@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { decideRaceBuild, decideRaceRoute, isFinished, packetOf } from '@delipake/core';
 import { levelOf, xpForRank, xpToNextLevel, type AccountProfile, type AccountSession, type RoomView, type ServerMessage } from '@delipake/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
@@ -170,6 +171,46 @@ describe('オンライン対戦の経験値', () => {
     expect(cb!.rewards).toHaveLength(1);
     expect(cc!.rewards).toEqual([]);
     expect(store.byToken(c.token)!.profile.games).toBe(0);
+  });
+
+  it('自分でゴールした後に退出した人は、CPUに替わらず、試合が終わると順位の経験値が保存される', () => {
+    const [a, b] = [store.create(), store.create()];
+    const [ca, cb] = [new Client(manager), new Client(manager)];
+    ca.session.handle({ t: 'auth', token: a.token });
+    cb.session.handle({ t: 'auth', token: b.token });
+    ca.session.handle({ t: 'create', name: 'ホスト' });
+    cb.session.handle({ t: 'join', code: ca.room.code, name: 'ゲスト' });
+    ca.session.handle({ t: 'start' });
+    // ホストはボットの考え方でゴールまで進め、ゲストは何もしない
+    const hostDone = () => {
+      const g = ca.room.game!;
+      return isFinished(packetOf(g, 'P1')!, g);
+    };
+    for (let i = 0; i < 200 && !hostDone(); i++) {
+      const g = ca.room.game!;
+      if (ca.room.execution) vi.advanceTimersByTime(OPTS.settleMs + 3_000);
+      else if (g.phase === 'build') {
+        ca.session.handle({ t: 'action', action: { type: 'build', adds: decideRaceBuild(g, 'P1', { aggression: 0, caution: 0 }).adds } });
+        ca.session.handle({ t: 'action', action: { type: 'done' } });
+        cb.session.handle({ t: 'action', action: { type: 'done' } });
+      } else if (g.phase === 'route') {
+        ca.session.handle({ t: 'action', action: { type: 'route', route: decideRaceRoute(g, 'P1') } });
+        ca.session.handle({ t: 'action', action: { type: 'done' } });
+        cb.session.handle({ t: 'action', action: { type: 'done' } });
+      }
+    }
+    expect(hostDone()).toBe(true);
+    expect(ca.room.game?.phase).not.toBe('finished');
+    ca.session.handle({ t: 'leave' });
+    expect(cb.room.members.find((m) => m.playerId === 'P1')?.cpu).toBeUndefined();
+    for (let i = 0; i < 200 && cb.room.game?.phase !== 'finished'; i++) {
+      if (cb.room.execution) vi.advanceTimersByTime(OPTS.settleMs + 3_000);
+      else cb.session.handle({ t: 'action', action: { type: 'done' } });
+    }
+    vi.advanceTimersByTime(10_000);
+    expect(cb.room.game?.phase).toBe('finished');
+    expect(store.byToken(a.token)!.profile).toMatchObject({ games: 1, wins: 1, xp: xpForRank(1, 2) });
+    expect(store.byToken(b.token)!.profile.games).toBe(1);
   });
 });
 

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AccountProfile, AccountSession } from '@delipake/protocol';
+import type { ErrorMonitor } from './errors.js';
 import { WindowLimiter } from './limits.js';
 import type { UserStore } from './store.js';
 import { normalizeName } from './validate.js';
@@ -13,22 +14,29 @@ import { normalizeName } from './validate.js';
  *   PUT  /api/me/name          名前を変える { name } → AccountProfile
  *   POST /api/transfer         引継ぎコードで、この端末へ移す { code } → AccountSession
  *   GET  /api/stats?key=...    アクティブユーザー数（STATS_KEY を設定したときだけ）
+ *   POST /api/errors           画面で起きたエラーを知らせる { message, stack?, path?, ua?, version? } → 204
+ *   GET  /api/errors?key=...   記録したエラーの一覧（最近起きた順。STATS_KEY を設定したときだけ）
  */
 
 /** 本文の上限（名前・コード程度なので小さくてよい） */
 const MAX_BODY = 1024;
+/** エラーの報告の本文の上限（スタックを含むので少し大きい） */
+const MAX_ERROR_BODY = 16 * 1024;
 
 export interface ApiLimits {
   /** 1つの接続元が windowMs のあいだに作れるアカウントの数 */
   readonly accountsPerClient: number;
   /** 1つの接続元が windowMs のあいだに試せる引継ぎコードの回数（総当たりを防ぐ） */
   readonly transfersPerClient: number;
+  /** 1つの接続元が windowMs のあいだに送れるエラーの報告の数（同じ所で大量に起きても、保存先があふれないように） */
+  readonly errorsPerClient: number;
   readonly windowMs: number;
 }
 
 export const DEFAULT_API_LIMITS: ApiLimits = {
   accountsPerClient: 20,
   transfersPerClient: 10,
+  errorsPerClient: 30,
   windowMs: 10 * 60_000,
 };
 
@@ -43,11 +51,13 @@ class HttpError extends Error {
 
 export function createApiHandler(
   store: UserStore,
-  opts: { readonly statsKey?: string | undefined; readonly limits?: Partial<ApiLimits> } = {},
+  opts: { readonly statsKey?: string | undefined; readonly limits?: Partial<ApiLimits>; readonly errors?: ErrorMonitor | undefined } = {},
 ): (req: IncomingMessage, res: ServerResponse, client: string) => Promise<void> {
   const limits = { ...DEFAULT_API_LIMITS, ...opts.limits };
   const accounts = new WindowLimiter(limits.accountsPerClient, limits.windowMs);
   const transfers = new WindowLimiter(limits.transfersPerClient, limits.windowMs);
+  const errorReports = new WindowLimiter(limits.errorsPerClient, limits.windowMs);
+  const keyOk = (url: URL) => !!opts.statsKey && sameSecret(url.searchParams.get('key') ?? '', opts.statsKey);
 
   const route = async (req: IncomingMessage, client: string): Promise<[number, unknown]> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -77,8 +87,22 @@ export function createApiHandler(
       return [200, moved];
     }
     if (path === '/api/stats' && method === 'GET') {
-      if (!opts.statsKey || !sameSecret(url.searchParams.get('key') ?? '', opts.statsKey)) throw new HttpError(404, 'not_found');
+      if (!keyOk(url)) throw new HttpError(404, 'not_found');
       return [200, store.stats()];
+    }
+    if (path === '/api/errors' && method === 'POST' && opts.errors) {
+      // 上限を超えた分は、黙って捨てる（画面の側で知らせ直すことはしない）
+      if (!errorReports.take(client)) return [204, null];
+      const body = await readJson(req, MAX_ERROR_BODY);
+      const text = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : undefined);
+      const message = text('message');
+      if (!message) throw new HttpError(400, 'invalid_error');
+      void opts.errors.report({ source: 'client', message, stack: text('stack'), path: text('path'), ua: text('ua'), version: text('version') });
+      return [204, null];
+    }
+    if (path === '/api/errors' && method === 'GET' && opts.errors) {
+      if (!keyOk(url)) throw new HttpError(404, 'not_found');
+      return [200, opts.errors.log.list()];
     }
     throw new HttpError(404, 'not_found');
   };
@@ -101,22 +125,24 @@ export function createApiHandler(
         status = e.status;
         body = { error: e.code };
       } else {
-        console.error('api error', e);
+        void opts.errors?.reportServer(e, `api ${req.method} ${req.url?.split('?')[0]}`);
+        if (!opts.errors) console.error('api error', e);
         status = 500;
         body = { error: 'server_error' };
       }
     }
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+    if (status === 204) res.writeHead(204, { 'cache-control': 'no-store' }).end();
+    else res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
   };
 }
 
 /** 本文を JSON として読む（大きすぎる・壊れているときは 400） */
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, max = MAX_BODY): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, 'too_large');
+    if (size > max) throw new HttpError(413, 'too_large');
     chunks.push(chunk as Buffer);
   }
   try {

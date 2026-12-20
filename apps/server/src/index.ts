@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { WS_PATH, createGameServer } from './server.js';
+import { createDiscordNotifier, ErrorLog, ErrorMonitor, isDiscordWebhook } from './errors.js';
 import { UserStore } from './store.js';
 
 const port = Number(process.env.PORT ?? 8787);
@@ -18,7 +19,26 @@ const store = new UserStore(join(dataDir, 'delipake.db'));
 // /api/stats（アクティブユーザー数）を見る鍵。設定しなければ /api/stats は使えない
 const statsKey = process.env.STATS_KEY;
 
-const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, ...(statsKey ? { statsKey } : {}) });
+// エラーの記録（同じファイルの errors 表）と、Discord への通知（ALERT_WEBHOOK_URL に Webhook の URL を設定したときだけ）
+const webhook = process.env.ALERT_WEBHOOK_URL ?? '';
+if (webhook && !isDiscordWebhook(webhook)) console.error('ALERT_WEBHOOK_URL is not a Discord webhook URL; notifications are off');
+const errors = new ErrorMonitor(
+  new ErrorLog(join(dataDir, 'delipake.db')),
+  isDiscordWebhook(webhook) ? createDiscordNotifier(webhook) : null,
+);
+
+// 取りこぼした例外も記録する。投げっぱなしの例外は状態が壊れているかもしれないので、知らせてから終了する（Fly.io が起動し直す）
+process.on('uncaughtException', (e) => {
+  void errors
+    .reportServer(e, 'uncaught exception')
+    .finally(() => process.exit(1));
+  setTimeout(() => process.exit(1), 3000).unref();
+});
+process.on('unhandledRejection', (e) => {
+  void errors.reportServer(e, 'unhandled rejection');
+});
+
+const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, errors, ...(statsKey ? { statsKey } : {}) });
 
 http.listen(port, host, () => {
   console.log(`DELIPAKE server listening on http://${host}:${port} (ws: ${WS_PATH})`);
@@ -28,6 +48,7 @@ http.listen(port, host, () => {
 const shutdown = () => {
   http.close(() => {
     store.close();
+    errors.log.close();
     process.exit(0);
   });
   setTimeout(() => process.exit(0), 2000).unref();

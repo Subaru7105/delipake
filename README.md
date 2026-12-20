@@ -91,7 +91,8 @@ Vercel では常駐する WebSocket サーバーを動かせないため、現�
 1. [flyctl](https://fly.io/docs/flyctl/install/) を入れて、`fly auth login` でログインする（支払い方法の登録が要る）。
 2. アプリを作る：`fly apps create <アプリ名>`（Fly.io で一意な名前）。[fly.toml](fly.toml) の `app` をその名前に書き換える。
 3. アカウントの保存先のボリュームを作る：`fly volumes create delipake_data --region nrt --size 1`（1GB。名前は [fly.toml](fly.toml) の `[mounts]` と同じにする）。
-4. （任意）アクティブユーザー数を見る鍵を決める：`fly secrets set STATS_KEY=<長い文字列>`。`https://<アプリ名>.fly.dev/api/stats?key=<その文字列>` で、アカウントの総数と1日・7日・30日以内に来た人数が見られる。
+4. （任意）アクティブユーザー数を見る鍵を決める：`fly secrets set STATS_KEY=<長い文字列>`。`https://<アプリ名>.fly.dev/api/stats?key=<その文字列>` で、アカウントの総数と1日・7日・30日以内に来た人数が見られる。同じ鍵で `https://<アプリ名>.fly.dev/api/errors?key=<その文字列>` から、記録したエラーの一覧（最近起きた順）も見られる。
+   - （任意）エラーを Discord に知らせる：Discord のチャンネルの設定 →「連携サービス」→「ウェブフック」で URL を作り、`fly secrets set ALERT_WEBHOOK_URL=<その URL>`。新しいエラーと、6時間ぶりに起きたエラーだけを知らせる（1時間に20通まで）。
 5. 公開する：`fly deploy --ha=false`。コンテナは Fly.io のリモートビルダーで作るので、手元に Docker は要らない。
 6. マシンが1台だけか確かめる：`fly scale count 1`（ルームはメモリにだけあるので、2台にすると同じルームの人が別のマシンに入ってしまう）。
 7. `https://<アプリ名>.fly.dev/` を開いて、オンライン対戦を試す。`https://<アプリ名>.fly.dev/healthz` で状態（ルーム数）が見られる。

@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { ServerMessage } from '@delipake/protocol';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { ErrorMonitor } from './errors.js';
 import { createApiHandler, type ApiLimits } from './api.js';
 import { TokenBucket } from './limits.js';
 import { RoomManager, type ManagerLimits } from './manager.js';
@@ -37,12 +38,14 @@ export interface ServerOptions {
   /** /api/stats を見るための鍵（省略時は /api/stats を使えない） */
   readonly statsKey?: string;
   readonly apiLimits?: Partial<ApiLimits>;
+  /** エラーの記録と通知。省略時は記録しない */
+  readonly errors?: ErrorMonitor;
 }
 
 export function createGameServer(opts: ServerOptions = {}): { http: Server; manager: RoomManager } {
   const manager = new RoomManager({ ...DEFAULT_ROOM_OPTIONS, ...opts.room }, opts.limits, Date.now, opts.store ?? null);
   const serveStatic = opts.webRoot ? createStaticHandler(opts.webRoot) : null;
-  const api = opts.store ? createApiHandler(opts.store, { statsKey: opts.statsKey, limits: opts.apiLimits ?? {} }) : null;
+  const api = opts.store ? createApiHandler(opts.store, { statsKey: opts.statsKey, limits: opts.apiLimits ?? {}, errors: opts.errors }) : null;
 
   /** 接続元。プロキシの後ろなら X-Forwarded-For の先頭（直接公開ならヘッダーは偽れるので信用しない） */
   const clientOf = (req: IncomingMessage): string => {
@@ -95,7 +98,14 @@ export function createGameServer(opts: ServerOptions = {}): { http: Server; mana
         send({ t: 'error', code: 'bad_message' });
         return;
       }
-      session.handle(msg);
+      try {
+        session.handle(msg);
+      } catch (e) {
+        // 1通の処理の失敗でサーバー全体を落とさない（記録して知らせ、接続はそのまま）
+        if (opts.errors) void opts.errors.reportServer(e, `ws ${msg.t}`);
+        else console.error('message handling failed', e);
+        send({ t: 'error', code: 'bad_message' });
+      }
     });
     ws.on('close', () => session.close());
     ws.on('error', () => ws.terminate());

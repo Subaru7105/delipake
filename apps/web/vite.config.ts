@@ -13,6 +13,8 @@ const proxy = {
 
 export default defineConfig({
   plugins: [react()],
+  // 画面の版（ビルドした日時・UTC）。エラーの報告に付けて、どの版で起きたかわかるようにする
+  define: { __APP_VERSION__: JSON.stringify(new Date().toISOString().slice(0, 16) + 'Z') },
   resolve: {
     // 共有パッケージはビルドせずソースを直接参照する（開発中の変更が即座に反映される）
     alias: {

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
-import type { AccountProfile, AccountSession } from '@delipake/protocol';
+import { dailyXp, jstDay, type AccountProfile, type AccountSession, type RewardNote } from '@delipake/protocol';
 
 /**
  * アカウントの保存先（SQLite）。データの読み書きはここに集める（ほかのデータベースへ移すときは、ここだけ書き換える）。
@@ -10,6 +10,7 @@ import type { AccountProfile, AccountSession } from '@delipake/protocol';
  * - 端末の秘密の鍵（token）は、そのまま保存せずハッシュだけ持つ
  * - 引継ぎコードは本人がプロフィールで見るので、そのまま持つ。使うと、鍵もコードも新しくなる（前の端末の鍵は使えなくなる）
  * - 最後に来た日（last_seen）で、アクティブユーザー数を数える
+ * - 経験値の1日の上限のため、日本時間の日付（xp_day）と、その日に経験値の対象になった試合数（xp_day_games）を持つ
  */
 
 /** 引継ぎコードの文字（読み間違えやすい 0/O, 1/I/L を除く）。4文字×3組＝12文字 */
@@ -24,6 +25,15 @@ export interface StoredUser {
   /** データベースの中の番号（外には出さない） */
   readonly id: number;
   readonly profile: AccountProfile;
+}
+
+/** 試合の結果を記録したときの返事 */
+export interface RecordedResult {
+  readonly before: StoredUser;
+  readonly after: StoredUser;
+  /** 1日の上限を当てたあとの、実際に足した経験値 */
+  readonly gained: number;
+  readonly note?: Extract<RewardNote, 'half' | 'capped'>;
 }
 
 export interface UserStats {
@@ -58,6 +68,8 @@ interface Row {
   games: number;
   wins: number;
   transfer_code: string;
+  xp_day: string;
+  xp_day_games: number;
 }
 
 const toUser = (row: Row): StoredUser => ({
@@ -92,10 +104,16 @@ export class UserStore {
         games INTEGER NOT NULL DEFAULT 0,
         wins INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
-        last_seen INTEGER NOT NULL
+        last_seen INTEGER NOT NULL,
+        xp_day TEXT NOT NULL DEFAULT '',
+        xp_day_games INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS users_last_seen ON users (last_seen);
     `);
+    // 1日の上限の欄がない古いデータベースには、欄を足す（今あるデータはそのまま）
+    const columns = new Set((this.db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map((c) => c.name));
+    if (!columns.has('xp_day')) this.db.exec("ALTER TABLE users ADD COLUMN xp_day TEXT NOT NULL DEFAULT ''");
+    if (!columns.has('xp_day_games')) this.db.exec('ALTER TABLE users ADD COLUMN xp_day_games INTEGER NOT NULL DEFAULT 0');
   }
 
   /** 新しいアカウントを作る（名前は自動で決める） */
@@ -159,12 +177,25 @@ export class UserStore {
     }
   }
 
-  /** 試合の結果を記録する（経験値を足し、対戦数と1位の回数を数える） */
-  addResult(id: number, xp: number, won: boolean): StoredUser | null {
-    this.db
-      .prepare('UPDATE users SET xp = xp + ?, games = games + 1, wins = wins + ?, last_seen = ? WHERE id = ?')
-      .run(xp, won ? 1 : 0, this.now(), id);
-    return this.byId(id);
+  /**
+   * 試合の結果を記録する（経験値を足し、対戦数と1位の回数を数える）。
+   * 経験値は1日の上限を当てる（今日の試合数が多いと半分、さらに多いと0）。base は順位で決まる満額
+   */
+  addResult(id: number, base: number, won: boolean): RecordedResult | null {
+    return this.db.transaction((): RecordedResult | null => {
+      const row = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as Row | undefined;
+      if (!row) return null;
+      const now = this.now();
+      const day = jstDay(now);
+      const gamesToday = row.xp_day === day ? row.xp_day_games : 0;
+      const { gained, note } = dailyXp(base, gamesToday);
+      this.db
+        .prepare(
+          'UPDATE users SET xp = xp + ?, games = games + 1, wins = wins + ?, last_seen = ?, xp_day = ?, xp_day_games = ? WHERE id = ?',
+        )
+        .run(gained, won ? 1 : 0, now, day, gamesToday + 1, id);
+      return { before: toUser(row), after: this.byId(id)!, gained, ...(note ? { note } : {}) };
+    })();
   }
 
   /** アクティブユーザー数（最後に来たのが1日・7日・30日以内の人数）と、アカウントの総数 */

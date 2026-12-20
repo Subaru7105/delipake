@@ -17,6 +17,7 @@ import {
 } from '@delipake/core';
 import {
   MAX_PLAYERS,
+  MIN_ACTIVE_TURNS,
   MIN_PLAYERS,
   RACE_BOTS,
   TIMING,
@@ -64,7 +65,7 @@ export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   takeoverMs: 5_000,
 };
 
-/** 試合が終わったとき、経験値を渡す相手（アカウントで入り、最後まで自分で遊んだ人） */
+/** 試合が終わったとき、経験値を知らせる相手（アカウントで入り、最後まで自分で遊んだ人。自分でゴールした後に抜けた人を含む） */
 export interface FinishEntry {
   /** アカウントの番号（UserStore の id） */
   readonly userId: number;
@@ -72,6 +73,8 @@ export interface FinishEntry {
   readonly rank: number;
   /** 試合の人数（CPUの席を含む） */
   readonly players: number;
+  /** 経験値を渡さない理由（あれば、記録せず0として知らせるだけ） */
+  readonly skip?: 'inactive' | 'solo';
 }
 
 export interface RoomHooks {
@@ -99,6 +102,8 @@ export interface Member {
   left?: boolean;
   /** この試合で、自分で操作してゴールした（そのあと退出・切断しても、順位の経験値はもらえる） */
   finishedSelf?: boolean;
+  /** この試合で、自分で線・検問を置いたか、1歩以上動く道を決めたターン（経験値の対象かどうかを決める） */
+  activeTurns?: Set<number>;
   /** 回線が切れてから、CPUに切り替えるまでのタイマー */
   takeoverTimer?: ReturnType<typeof setTimeout> | null;
   /** アカウントで入った人の、アカウントの番号と、入ったときのレベル */
@@ -334,6 +339,7 @@ export class Room {
       this.cancelTakeover(m);
       m.cpu = m.send === null;
       m.finishedSelf = false;
+      m.activeTurns = new Set();
     }
     this.startPhase();
     this.broadcast();
@@ -365,6 +371,9 @@ export class Room {
         : setRoute(game, player, action.route);
     if (!result.ok) return { ok: false, error: 'action_rejected', detail: result.error };
     this.game = result.state;
+    // 自分で操作したターンを数える（何もしないまま経験値を稼げないように）
+    const acted = action.type === 'build' ? action.adds.length > 0 || !!action.trap : action.route.length >= 2;
+    if (acted) (member.activeTurns ??= new Set()).add(game.turn);
     // 下書き・道は本人にしか見えないので、本人にだけ送り直す
     member.send?.({ t: 'room', room: this.view(player) });
     return { ok: true, value: null };
@@ -520,6 +529,7 @@ export class Room {
   /**
    * 試合が終わったら、アカウントで入って最後まで自分で遊んだ人に経験値を渡す
    * （ゴールする前に退出した人・回線が切れたままCPUが操作していた人には渡さない。自分でゴールした後なら、退出・切断しても渡す）
+   * 自分で操作したターンが少ない人、操作したアカウントの人が2人そろわない試合では、0として知らせるだけ（記録しない）
    */
   private reward(state: RaceState): void {
     if (!this.hooks.onFinish || this.accountsAtStart < MIN_ACCOUNTS_FOR_XP) return;
@@ -530,10 +540,20 @@ export class Room {
       place += group.length;
     }
     const players = state.players.length;
+    // 自分で操作した人（MIN_ACTIVE_TURNS ターン以上。その前に自分でゴールしたなら1ターンでもよい）
+    const active = (m: Member): boolean => {
+      const turns = m.activeTurns?.size ?? 0;
+      return turns >= MIN_ACTIVE_TURNS || (!!m.finishedSelf && turns > 0);
+    };
+    // 操作したアカウントの人が2人そろわなければ、誰にも渡さない（1人で複数のアカウントを使い、片方を放置して稼げないように）
+    const solo = this.humans().filter((m) => m.account && active(m)).length < MIN_ACCOUNTS_FOR_XP;
     const eligible = this.humans().filter((m) => m.account && rankOf.has(m.playerId) && (m.finishedSelf || (!m.cpu && !m.left)));
     if (eligible.length === 0) return;
     const rewards = this.hooks.onFinish(
-      eligible.map((m) => ({ userId: m.account!.userId, rank: rankOf.get(m.playerId)!, players })),
+      eligible.map((m) => {
+        const skip = !active(m) ? 'inactive' : solo ? 'solo' : undefined;
+        return { userId: m.account!.userId, rank: rankOf.get(m.playerId)!, players, ...(skip ? { skip } : {}) };
+      }),
     );
     for (const m of eligible) {
       const reward = rewards.get(m.account!.userId);

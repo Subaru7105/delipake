@@ -1,5 +1,5 @@
 import type { PlayerId } from '@delipake/core';
-import { levelOf, type MatchReward } from '@delipake/protocol';
+import { levelOf, MIN_ACTIVE_TURNS, XP_FULL_GAMES_PER_DAY, XP_HALF_GAMES_PER_DAY, type MatchReward, type RewardNote } from '@delipake/protocol';
 import { playerStyle } from '../../theme';
 
 export function ResultPanel(props: {
@@ -47,6 +47,14 @@ export function ResultPanel(props: {
   );
 }
 
+/** 経験値が満額にならなかった理由の説明 */
+const REWARD_NOTES: Record<RewardNote, string> = {
+  half: `今日は${XP_FULL_GAMES_PER_DAY}試合を超えたので、経験値は半分です`,
+  capped: `今日の経験値は上限（${XP_HALF_GAMES_PER_DAY}試合）に達しました。試合数と1位の回数は記録されます`,
+  inactive: `自分で操作したターンが${MIN_ACTIVE_TURNS}回に届かなかったので、経験値は付きません`,
+  solo: '自分で操作したアカウントの人が2人そろわなかったので、経験値は付きません',
+};
+
 /** もらった経験値と、次のレベルまでのバー（レベルが上がったら知らせる） */
 function RewardBox({ reward }: { reward: MatchReward }) {
   const lv = levelOf(reward.xp);
@@ -61,6 +69,7 @@ function RewardBox({ reward }: { reward: MatchReward }) {
         <div className="xp-fill" style={{ transform: `scaleX(${lv.into / lv.need})` }} />
       </div>
       <div className="reward-next">次のレベルまで あと {lv.need - lv.into} EXP</div>
+      {reward.note && <p className="reward-note">{REWARD_NOTES[reward.note]}</p>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
+import { NewsButton } from './news/NewsButton';
 import { PacketSprite } from './components/PacketSprite';
 import { ONLINE_ENABLED } from './config';
 import { markTutorialSeen, tutorialSeen } from './game/tutorial';
@@ -135,7 +136,10 @@ function TitleScreen(props: {
   const [save] = useState(loadCpuGame);
   return (
     <div className="setup">
-      {ONLINE_ENABLED && <ProfileChip onClick={props.onProfile} />}
+      <div className="title-top">
+        <NewsButton online={ONLINE_ENABLED} />
+        {ONLINE_ENABLED && <ProfileChip onClick={props.onProfile} />}
+      </div>
       <h1 className="title">DELIPAKE</h1>
       <p className="tagline">データをつなげ、届けろ。</p>
       <div className="mascots">

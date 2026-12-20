@@ -87,17 +87,23 @@ export class RoomManager {
     const store = this.store;
     if (!store) return out;
     for (const e of entries) {
-      const before = store.byId(e.userId);
-      if (!before) continue;
-      const gained = xpForRank(e.rank, e.players);
-      const after = store.addResult(e.userId, gained, e.rank === 1);
-      if (!after) continue;
+      if (e.skip) {
+        // 経験値の対象にならなかった人には、記録せず0と理由だけを知らせる
+        const user = store.byId(e.userId);
+        if (!user) continue;
+        const level = levelOf(user.profile.xp).level;
+        out.set(e.userId, { rank: e.rank, gained: 0, xp: user.profile.xp, levelBefore: level, levelAfter: level, note: e.skip });
+        continue;
+      }
+      const result = store.addResult(e.userId, xpForRank(e.rank, e.players), e.rank === 1);
+      if (!result) continue;
       out.set(e.userId, {
         rank: e.rank,
-        gained,
-        xp: after.profile.xp,
-        levelBefore: levelOf(before.profile.xp).level,
-        levelAfter: levelOf(after.profile.xp).level,
+        gained: result.gained,
+        xp: result.after.profile.xp,
+        levelBefore: levelOf(result.before.profile.xp).level,
+        levelAfter: levelOf(result.after.profile.xp).level,
+        ...(result.note ? { note: result.note } : {}),
       });
     }
     return out;

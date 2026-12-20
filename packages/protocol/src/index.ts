@@ -192,6 +192,15 @@ export interface AccountSession {
   readonly profile: AccountProfile;
 }
 
+/**
+ * 経験値が満額にならなかった理由。
+ * - half：今日の試合数が多いので半分（XP_FULL_GAMES_PER_DAY を超えた）
+ * - capped：今日の上限に達したので0（XP_HALF_GAMES_PER_DAY を超えた。試合数・1位の回数は数える）
+ * - inactive：自分で操作したターンが少なかったので0（試合数にも数えない）
+ * - solo：自分で操作したアカウントの人が2人そろわなかったので0（試合数にも数えない）
+ */
+export type RewardNote = 'half' | 'capped' | 'inactive' | 'solo';
+
 /** 試合でもらった経験値 */
 export interface MatchReward {
   readonly rank: number;
@@ -200,6 +209,8 @@ export interface MatchReward {
   readonly xp: number;
   readonly levelBefore: number;
   readonly levelAfter: number;
+  /** 満額にならなかったときの理由 */
+  readonly note?: RewardNote;
 }
 
 /**
@@ -215,6 +226,29 @@ export const XP_BY_RANK: Readonly<Record<number, readonly number[]>> = {
 export function xpForRank(rank: number, players: number): number {
   const table = XP_BY_RANK[players] ?? XP_BY_RANK[MAX_PLAYERS]!;
   return table[Math.min(rank, table.length) - 1] ?? 0;
+}
+
+/**
+ * 経験値の不正稼ぎ対策（1人で複数のアカウントを使い、片方を放置して稼ぐなど）。
+ * 試合中に自分で「線を置いた・検問を置いた」か「1歩以上動く道を決めた」ターンがこの数以上ある人だけを、操作した人と数える
+ * （その前にゴールした人は、1ターンでも操作していれば数える）
+ */
+export const MIN_ACTIVE_TURNS = 3;
+/** 1日（日本時間）に経験値が満額付く試合数。これを超えると半分 */
+export const XP_FULL_GAMES_PER_DAY = 10;
+/** 1日に経験値が付く試合数。これを超えると0（試合数・1位の回数は数える） */
+export const XP_HALF_GAMES_PER_DAY = 20;
+
+/** 日本時間の日付（YYYY-MM-DD）。1日の上限はこの日付ごとに数える */
+export function jstDay(ms: number): string {
+  return new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** 今日すでに経験値の対象になった試合数から、この試合の経験値と理由を出す */
+export function dailyXp(base: number, gamesToday: number): { readonly gained: number; readonly note?: 'half' | 'capped' } {
+  if (gamesToday < XP_FULL_GAMES_PER_DAY) return { gained: base };
+  if (gamesToday < XP_HALF_GAMES_PER_DAY) return { gained: Math.floor(base / 2), note: 'half' };
+  return { gained: 0, note: 'capped' };
 }
 
 /** レベル L から L+1 へ上がるのに要る経験値（50, 75, 100, …と25ずつ増える） */

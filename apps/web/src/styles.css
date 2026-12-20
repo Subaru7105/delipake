@@ -858,6 +858,36 @@ fieldset .toggle { margin: 12px 0; }
   font-size: 0.72rem; font-weight: 800; color: #0b0f1a; background: #fde047; line-height: 1.5;
 }
 .profile-chip .level-tag { margin-right: 0; }
+/* タイトル右上：お知らせとプロフィール */
+.title-top { align-self: stretch; display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
+.title-top .profile-chip { align-self: auto; min-width: 0; }
+.news-btn { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; }
+.title-top .profile-chip { min-height: 40px; }
+.news-icon { width: 20px; height: 20px; color: var(--accent); }
+.news-dot {
+  position: absolute; top: 5px; right: 8px; width: 9px; height: 9px; border-radius: 50%;
+  background: #f472b6; box-shadow: 0 0 0 2px var(--panel);
+}
+/* お知らせの一覧（長いときは枠の中でスクロール） */
+.news-card { width: min(440px, 100%); max-height: calc(100dvh - 32px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.news-list { margin: 0; padding: 0 4px 0 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; text-align: left; display: grid; gap: 10px; align-content: start; }
+.news-item { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #0b0f1a66; }
+.news-meta { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.78rem; }
+.news-tag { padding: 1px 8px; border-radius: 999px; font-weight: 800; color: #0b0f1a; }
+.news-tag.tag-new { background: #4ade80; }
+.news-tag.tag-change { background: #60a5fa; }
+.news-tag.tag-bug { background: #fb923c; }
+.news-tag.tag-info { background: #cbd5e1; }
+.news-new { color: #f472b6; font-weight: 800; letter-spacing: 0.05em; }
+.news-title { margin: 6px 0 4px; font-size: 1rem; line-height: 1.4; }
+.news-body { margin: 4px 0 0; font-size: 0.85rem; line-height: 1.6; color: #cbd5e1; }
+.feedback { display: grid; gap: 4px; }
+.feedback-link {
+  display: block; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px;
+  color: var(--accent); font-weight: 700; text-decoration: none;
+}
+.feedback-link:hover, .feedback-link:focus-visible { background: #22d3ee1a; }
+.feedback .hint { margin: 0; font-size: 0.75rem; }
 /* オンライン対戦の入口：アカウントの名前 */
 .entry-name { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; }
 .entry-name-label { color: var(--muted); font-size: 0.85rem; }
@@ -892,5 +922,6 @@ fieldset .toggle { margin: 12px 0; }
 .reward-level { font-size: 0.9rem; font-weight: 800; }
 .reward.level-up .reward-level { color: #fde047; animation: level-up 0.8s ease-out 2; }
 .reward-next { color: var(--muted); font-size: 0.8rem; }
+.reward-note { margin: 4px 0 0; color: #fbbf24; font-size: 0.8rem; line-height: 1.5; }
 @keyframes level-up { 50% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .xp-fill { transition: none; } .reward.level-up .reward-level { animation: none; } }

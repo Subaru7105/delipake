@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { decideRaceBuild, decideRaceRoute, isFinished, packetOf } from '@delipake/core';
-import { levelOf, xpForRank, xpToNextLevel, type AccountProfile, type AccountSession, type RoomView, type ServerMessage } from '@delipake/protocol';
+import { dailyXp, jstDay, levelOf, xpForRank, xpToNextLevel, type AccountProfile, type AccountSession, type RoomView, type ServerMessage } from '@delipake/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
 import { DEFAULT_ROOM_OPTIONS } from '../src/room.js';
@@ -64,8 +68,48 @@ describe('UserStore', () => {
     const { token } = store.create();
     const id = store.byToken(token)!.id;
     store.addResult(id, 30, true);
-    const after = store.addResult(id, 10, false)!;
-    expect(after.profile).toMatchObject({ xp: 40, games: 2, wins: 1 });
+    const result = store.addResult(id, 10, false)!;
+    expect(result.after.profile).toMatchObject({ xp: 40, games: 2, wins: 1 });
+    expect(result.gained).toBe(10);
+  });
+
+  it('1日（日本時間）に経験値が満額付くのは10試合まで、20試合までは半分、その先は0。日付が変わると戻る', () => {
+    // 日本時間の 2026-12-20 0:00 の少し後から始める
+    now = Date.parse('2026-12-19T15:00:00Z') + 1000;
+    const { token } = store.create();
+    const id = store.byToken(token)!.id;
+    const results = Array.from({ length: 22 }, () => store.addResult(id, 25, true)!);
+    expect(results.slice(0, 10).every((r) => r.gained === 25 && r.note === undefined)).toBe(true);
+    expect(results.slice(10, 20).every((r) => r.gained === 12 && r.note === 'half')).toBe(true);
+    expect(results.slice(20).every((r) => r.gained === 0 && r.note === 'capped')).toBe(true);
+    // 試合数・1位の回数は上限のあとも数える
+    expect(results.at(-1)!.after.profile).toMatchObject({ games: 22, wins: 22, xp: 25 * 10 + 12 * 10 });
+    // 日本時間の0時を過ぎると、満額に戻る
+    now = Date.parse('2026-12-20T15:00:00Z');
+    expect(store.addResult(id, 25, false)).toMatchObject({ gained: 25 });
+    expect(dailyXp(30, 9)).toEqual({ gained: 30 });
+    expect(dailyXp(15, 10)).toEqual({ gained: 7, note: 'half' });
+    expect(jstDay(Date.parse('2026-12-20T14:59:59Z'))).toBe('2026-12-20');
+    expect(jstDay(Date.parse('2026-12-20T15:00:00Z'))).toBe('2026-12-21');
+  });
+
+  it('1日の上限の欄がない古いデータベースを開くと、データを残したまま欄を足す', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'delipake-'));
+    const path = join(dir, 'old.db');
+    const old = new Database(path);
+    old.exec(`CREATE TABLE users (
+      id INTEGER PRIMARY KEY, public_id TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL UNIQUE, transfer_code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0, games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)`);
+    old.prepare("INSERT INTO users (public_id, token_hash, transfer_code, name, xp, games, created_at, last_seen) VALUES ('12345678', 'h', 'AAAA-BBBB-CCCC', 'まえの人', 70, 3, 0, 0)").run();
+    old.close();
+    const upgraded = new UserStore(path, () => now);
+    try {
+      expect(upgraded.addResult(1, 20, true)).toMatchObject({ gained: 20, after: { profile: { name: 'まえの人', xp: 90, games: 4 } } });
+    } finally {
+      upgraded.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('アクティブユーザー数は、最後に来た日時で数える', () => {
@@ -101,16 +145,34 @@ describe('オンライン対戦の経験値', () => {
   let manager: RoomManager;
   beforeEach(() => {
     vi.useFakeTimers();
+    // 盤面の乱数の種（Math.random で決まる）を固定して、試合の流れを毎回同じにする
+    vi.spyOn(Math, 'random').mockReturnValue(0.42);
     store = new UserStore(':memory:');
     manager = new RoomManager(OPTS, {}, Date.now, store);
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     store.close();
   });
 
-  /** アカウントで名乗る人（token あり）とゲスト（token なし）でルームを作り、何もせず最後のターンまで進める */
-  function playMatch(tokens: (string | null)[], leaveIndex?: number) {
+  /** その席として、ボットの考え方で今のフェーズを操作して終える（idle なら何もせず終えるだけ） */
+  function act(c: Client, seat: string, idle = false) {
+    const g = c.room.game!;
+    if (!idle && g.phase === 'build') {
+      const b = decideRaceBuild(g, seat, { aggression: 0, caution: 0 });
+      c.session.handle({ t: 'action', action: { type: 'build', adds: b.adds } });
+    } else if (!idle && g.phase === 'route') {
+      c.session.handle({ t: 'action', action: { type: 'route', route: decideRaceRoute(g, seat) } });
+    }
+    c.session.handle({ t: 'action', action: { type: 'done' } });
+  }
+
+  /**
+   * アカウントで名乗る人（token あり）とゲスト（token なし）でルームを作り、最後のターンまで進める。
+   * 全員ボットの考え方で操作する（idle の席は何もしない）
+   */
+  function playMatch(tokens: (string | null)[], leaveIndex?: number, idle: number[] = []) {
     const clients = tokens.map(() => new Client(manager));
     clients.forEach((c, i) => {
       if (tokens[i]) c.session.handle({ t: 'auth', token: tokens[i]! });
@@ -122,8 +184,21 @@ describe('オンライン対戦の経験値', () => {
     if (leaveIndex !== undefined) clients[leaveIndex]!.session.handle({ t: 'leave' });
     const host = clients[0]!;
     for (let i = 0; i < 200 && host.room.game?.phase !== 'finished'; i++) {
-      if (host.room.execution) vi.advanceTimersByTime(OPTS.settleMs);
-      else for (const c of clients) c.session.handle({ t: 'action', action: { type: 'done' } });
+      if (host.room.execution) vi.advanceTimersByTime(OPTS.settleMs + 3_000);
+      else {
+        let acted = false;
+        clients.forEach((c, i) => {
+          if (i === leaveIndex) return;
+          const g = c.room.game!;
+          if (g.phase !== 'build' && g.phase !== 'route') return;
+          const pk = g.packets.find((p) => p.player === `P${i + 1}`);
+          if (pk && isFinished(pk, g)) return;
+          act(c, `P${i + 1}`, idle.includes(i));
+          acted = true;
+        });
+        // 操作できる人がいなければ（全員ゴールして、残りはCPUだけ）、時間を進める
+        if (!acted) vi.advanceTimersByTime(1_000);
+      }
     }
     vi.advanceTimersByTime(10_000);
     expect(host.room.game?.phase).toBe('finished');
@@ -173,6 +248,26 @@ describe('オンライン対戦の経験値', () => {
     expect(store.byToken(c.token)!.profile.games).toBe(0);
   });
 
+  it('何もしなかった人は経験値の対象にならず、操作したアカウントの人が2人そろわなければ誰にも付かない', () => {
+    // 1人で2つのアカウントを使い、片方を放置して稼ぐ形
+    const [a, b] = [store.create(), store.create()];
+    const [ca, cb] = playMatch([a.token, b.token], undefined, [1]);
+    expect(ca!.rewards).toMatchObject([{ gained: 0, note: 'solo' }]);
+    expect(cb!.rewards).toMatchObject([{ gained: 0, note: 'inactive' }]);
+    expect(store.byToken(a.token)!.profile).toMatchObject({ xp: 0, games: 0 });
+    expect(store.byToken(b.token)!.profile).toMatchObject({ xp: 0, games: 0 });
+  });
+
+  it('操作した2人には経験値が付き、何もしなかった3人目には付かない', () => {
+    const [a, b, c] = [store.create(), store.create(), store.create()];
+    const [ca, cb, cc] = playMatch([a.token, b.token, c.token], undefined, [2]);
+    expect(ca!.rewards[0]!.gained).toBeGreaterThan(0);
+    expect(cb!.rewards[0]!.gained).toBeGreaterThan(0);
+    expect(ca!.rewards[0]!.note).toBeUndefined();
+    expect(cc!.rewards).toMatchObject([{ gained: 0, note: 'inactive' }]);
+    expect(store.byToken(c.token)!.profile.games).toBe(0);
+  });
+
   it('自分でゴールした後に退出した人は、CPUに替わらず、試合が終わると順位の経験値が保存される', () => {
     const [a, b] = [store.create(), store.create()];
     const [ca, cb] = [new Client(manager), new Client(manager)];
@@ -181,7 +276,7 @@ describe('オンライン対戦の経験値', () => {
     ca.session.handle({ t: 'create', name: 'ホスト' });
     cb.session.handle({ t: 'join', code: ca.room.code, name: 'ゲスト' });
     ca.session.handle({ t: 'start' });
-    // ホストはボットの考え方でゴールまで進め、ゲストは何もしない
+    // ホストはボットの考え方でゴールまで進める。ゲストは最初の3ターンだけ操作して（操作した人に数えられる）、あとは何もしない
     const hostDone = () => {
       const g = ca.room.game!;
       return isFinished(packetOf(g, 'P1')!, g);
@@ -192,11 +287,11 @@ describe('オンライン対戦の経験値', () => {
       else if (g.phase === 'build') {
         ca.session.handle({ t: 'action', action: { type: 'build', adds: decideRaceBuild(g, 'P1', { aggression: 0, caution: 0 }).adds } });
         ca.session.handle({ t: 'action', action: { type: 'done' } });
-        cb.session.handle({ t: 'action', action: { type: 'done' } });
+        act(cb, 'P2', g.turn > 3);
       } else if (g.phase === 'route') {
         ca.session.handle({ t: 'action', action: { type: 'route', route: decideRaceRoute(g, 'P1') } });
         ca.session.handle({ t: 'action', action: { type: 'done' } });
-        cb.session.handle({ t: 'action', action: { type: 'done' } });
+        act(cb, 'P2', g.turn > 3);
       }
     }
     expect(hostDone()).toBe(true);
@@ -204,12 +299,15 @@ describe('オンライン対戦の経験値', () => {
     ca.session.handle({ t: 'leave' });
     expect(cb.room.members.find((m) => m.playerId === 'P1')?.cpu).toBeUndefined();
     for (let i = 0; i < 200 && cb.room.game?.phase !== 'finished'; i++) {
+      const g = cb.room.game!;
       if (cb.room.execution) vi.advanceTimersByTime(OPTS.settleMs + 3_000);
-      else cb.session.handle({ t: 'action', action: { type: 'done' } });
+      else if (isFinished(packetOf(g, 'P2')!, g)) vi.advanceTimersByTime(1_000);
+      else act(cb, 'P2', true);
     }
     vi.advanceTimersByTime(10_000);
     expect(cb.room.game?.phase).toBe('finished');
-    expect(store.byToken(a.token)!.profile).toMatchObject({ games: 1, wins: 1, xp: xpForRank(1, 2) });
+    const rankA = cb.room.game!.ranking!.findIndex((g) => g.includes('P1')) + 1;
+    expect(store.byToken(a.token)!.profile).toMatchObject({ games: 1, xp: xpForRank(rankA, 2) });
     expect(store.byToken(b.token)!.profile.games).toBe(1);
   });
 });

@@ -1,7 +1,12 @@
-import { MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, type RoomView } from '@delipake/protocol';
-import { useState } from 'react';
-import { PacketSprite } from '../components/PacketSprite';
-import { playerStyle } from '../theme';
+import {
+  MAX_NAME_LENGTH,
+  MIN_PLAYERS,
+  type PublicRoomView,
+  type RoomView,
+  type RoomVisibility,
+} from '@delipake/protocol';
+import { useEffect, useState } from 'react';
+import { LobbySeats } from '../components/LobbySeats';
 import { loadName, saveName, useConnection } from './connection';
 import { RaceScreen } from '../race/RaceScreen';
 import { useOnlineRace } from './useOnlineRace';
@@ -40,14 +45,17 @@ export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onB
           onStart={() => conn.send({ t: 'start' })}
           onAddBot={() => conn.send({ t: 'addBot' })}
           onRemoveBot={(playerId) => conn.send({ t: 'removeBot', playerId })}
+          onVisibility={(visibility) => conn.send({ t: 'setVisibility', visibility })}
           onLeave={leave}
         />
       ) : (
         <Entry
           initialCode={initialCode}
           disabled={conn.status !== 'open'}
-          onCreate={(name) => conn.send({ t: 'create', name })}
+          publicRooms={conn.publicRooms}
+          onCreate={(name, visibility) => conn.send({ t: 'create', name, visibility })}
           onJoin={(code, name) => conn.send({ t: 'join', code, name })}
+          onListRooms={conn.listRooms}
           onBack={onBack}
         />
       )}
@@ -56,43 +64,92 @@ export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onB
   );
 }
 
+/** 公開ルームの一覧を取り直す間隔 */
+const LIST_POLL_MS = 3000;
+
 function Entry(props: {
   initialCode: string;
   disabled: boolean;
-  onCreate: (name: string) => void;
+  publicRooms: readonly PublicRoomView[] | null;
+  onCreate: (name: string, visibility: RoomVisibility) => void;
   onJoin: (code: string, name: string) => void;
+  onListRooms: () => void;
   onBack: () => void;
 }) {
   const [name, setName] = useState(loadName);
   const [code, setCode] = useState(props.initialCode);
+  const [visibility, setVisibility] = useState<RoomVisibility>('private');
+  const [browsing, setBrowsing] = useState(false);
   const validName = name.trim().length > 0;
   const commitName = () => saveName(name.trim());
 
+  const nameField = (
+    <label className="field">
+      <span>あなたの名前</span>
+      <input
+        value={name}
+        maxLength={MAX_NAME_LENGTH}
+        placeholder="パケ太郎"
+        autoComplete="nickname"
+        onChange={(e) => setName(e.target.value)}
+      />
+    </label>
+  );
+
+  if (browsing) {
+    return (
+      <>
+        {nameField}
+        <PublicRoomList
+          rooms={props.publicRooms}
+          disabled={props.disabled || !validName}
+          onRefresh={props.onListRooms}
+          onJoin={(roomCode) => {
+            commitName();
+            props.onJoin(roomCode, name);
+          }}
+        />
+        <button className="ghost" onClick={() => setBrowsing(false)}>
+          ← もどる
+        </button>
+      </>
+    );
+  }
+
   return (
     <>
-      <label className="field">
-        <span>あなたの名前</span>
-        <input
-          value={name}
-          maxLength={MAX_NAME_LENGTH}
-          placeholder="パケ太郎"
-          autoComplete="nickname"
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
+      {nameField}
 
+      <div className="visibility-pick" role="radiogroup" aria-label="ルームの種類">
+        {(['private', 'public'] as const).map((v) => (
+          <button
+            key={v}
+            role="radio"
+            aria-checked={visibility === v}
+            className={visibility === v ? 'on' : ''}
+            onClick={() => setVisibility(v)}
+          >
+            {VISIBILITY_LABEL[v]}
+          </button>
+        ))}
+      </div>
+      <p className="hint small">{VISIBILITY_HINT[visibility]}</p>
       <button
         className="primary big"
         disabled={props.disabled || !validName}
         onClick={() => {
           commitName();
-          props.onCreate(name);
+          props.onCreate(name, visibility);
         }}
       >
         ルームを作る
       </button>
 
       <div className="divider">または</div>
+
+      <button disabled={props.disabled} onClick={() => setBrowsing(true)}>
+        公開ルームを探す
+      </button>
 
       <form
         className="join-row"
@@ -107,12 +164,13 @@ function Entry(props: {
           value={code}
           maxLength={4}
           placeholder="コード"
+          aria-label="ルームコード"
           autoCapitalize="characters"
           autoComplete="off"
           onChange={(e) => setCode(e.target.value.toUpperCase())}
         />
         <button type="submit" disabled={props.disabled || !validName || code.trim().length !== 4}>
-          参加
+          コードで参加
         </button>
       </form>
 
@@ -123,12 +181,58 @@ function Entry(props: {
   );
 }
 
+const VISIBILITY_LABEL: Record<RoomVisibility, string> = { private: '非公開', public: '公開' };
+const VISIBILITY_HINT: Record<RoomVisibility, string> = {
+  private: 'コードを知っている人だけが入れます',
+  public: '「公開ルームを探す」に表示され、だれでも入れます',
+};
+
+function PublicRoomList(props: {
+  rooms: readonly PublicRoomView[] | null;
+  disabled: boolean;
+  onRefresh: () => void;
+  onJoin: (code: string) => void;
+}) {
+  const { onRefresh } = props;
+  useEffect(() => {
+    onRefresh();
+    const id = setInterval(onRefresh, LIST_POLL_MS);
+    return () => clearInterval(id);
+  }, [onRefresh]);
+
+  return (
+    <section className="room-list">
+      <h2>公開ルーム</h2>
+      {props.rooms === null ? (
+        <p className="hint">読み込み中…</p>
+      ) : props.rooms.length === 0 ? (
+        <p className="hint">いま参加できる公開ルームはありません。自分で作ってみましょう</p>
+      ) : (
+        <ul>
+          {props.rooms.map((r) => (
+            <li key={r.code}>
+              <span className="pname">{r.hostName}のルーム</span>
+              <span className="room-count">
+                {r.players}/{r.maxPlayers}人
+              </span>
+              <button className="small" disabled={props.disabled} onClick={() => props.onJoin(r.code)}>
+                参加
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function WaitingRoom(props: {
   view: RoomView;
   me: string;
   onStart: () => void;
   onAddBot: () => void;
   onRemoveBot: (playerId: string) => void;
+  onVisibility: (visibility: RoomVisibility) => void;
   onLeave: () => void;
 }) {
   const { view, me } = props;
@@ -153,43 +257,31 @@ function WaitingRoom(props: {
         <strong>{view.code}</strong>
       </div>
       <button onClick={copy}>{copied ? 'コピーしました' : '招待リンクをコピー'}</button>
+      <div className="room-visibility">
+        <span className={`vis-tag ${view.visibility}`}>{VISIBILITY_LABEL[view.visibility]}のルーム</span>
+        {isHost && (
+          <button
+            className="small"
+            onClick={() => props.onVisibility(view.visibility === 'public' ? 'private' : 'public')}
+          >
+            {view.visibility === 'public' ? '非公開にする' : '公開にする'}
+          </button>
+        )}
+      </div>
+      <p className="hint small">{VISIBILITY_HINT[view.visibility]}</p>
 
-      <ul className="players lobby">
-        {view.members.map((m) => {
-          const st = playerStyle(m.playerId);
-          return (
-            <li key={m.playerId} className={m.connected ? '' : 'offline'}>
-              <svg viewBox="-24 -24 48 48" className="lobby-sprite">
-                <PacketSprite tapeColor={st.color} pixel={3.5} />
-              </svg>
-              <span className="pname">
-                {m.name}
-                {m.playerId === me && <span className="you">あなた</span>}
-                {m.bot && <span className="cpu-tag">CPU</span>}
-              </span>
-              <span className="pstatus">
-                {m.playerId === view.hostId ? 'ホスト' : ''}
-                {!m.connected ? ' 切断中' : ''}
-                {m.bot && isHost && (
-                  <button className="ghost small" onClick={() => props.onRemoveBot(m.playerId)} aria-label={`${m.name}を外す`}>
-                    外す
-                  </button>
-                )}
-              </span>
-            </li>
-          );
-        })}
-        {Array.from({ length: MAX_PLAYERS - view.members.length }, (_, i) => (
-          <li key={`empty-${i}`} className="empty">
-            <span className="pname">参加待ち…</span>
-            {isHost && i === 0 && (
-              <button className="small" onClick={props.onAddBot}>
-                ＋ CPUを追加
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+      <LobbySeats
+        seats={view.members.map((m) => ({
+          playerId: m.playerId,
+          name: m.name,
+          you: m.playerId === me,
+          cpu: m.bot,
+          host: m.playerId === view.hostId,
+          offline: !m.connected,
+          onRemove: m.bot && isHost ? () => props.onRemoveBot(m.playerId) : undefined,
+        }))}
+        onAdd={isHost ? props.onAddBot : undefined}
+      />
 
       {isHost ? (
         <button className="primary big" disabled={view.members.length < MIN_PLAYERS} onClick={props.onStart}>

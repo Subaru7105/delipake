@@ -65,6 +65,9 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
     return () => window.clearTimeout(t);
   }, [planNote]);
 
+  // 試合の途中で退出する確認（オンライン対戦）
+  const [leaving, setLeaving] = useState(false);
+
   const lowTime = mode !== 'view' && ctl.remainingMs !== null && ctl.remainingMs > 0 && ctl.remainingMs <= WARN_MS;
   useOnce(lowTime, `low-${race.turn}-${phase}`, feelWarn);
 
@@ -113,6 +116,11 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
               </button>
             </span>
           )}
+          {ctl.leave && !ctl.pause && !finished && (
+            <button className="leave-btn" onClick={() => setLeaving(true)} title="試合から退出" aria-label="試合から退出">
+              退出
+            </button>
+          )}
           {ctl.pause && !finished && (
             <button className="pause-btn" onClick={ctl.pause.toggle} title="一時停止" aria-label="一時停止">
               <span className="pause-icon" aria-hidden="true" />
@@ -138,6 +146,8 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             infected={executing ? ctl.infected : []}
             shields={ctl.shields}
             shielded={executing ? ctl.shielded : []}
+            cpu={ctl.cpu ?? []}
+            offline={ctl.offline ?? []}
             onDraw={ctl.draw}
             onStroke={ctl.stroke}
             onStrokeEnd={ctl.strokeEnd}
@@ -149,10 +159,31 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             packetNote={phase === 'build' ? planNote : null}
           />
         </div>
+        {!finished &&
+          (ctl.offline ?? []).filter((id) => id !== me).map((id) => (
+            <p key={`cpu-${id}`} className="cpu-note" role="status">
+              🤖 {nameOf(id)}
+              {ctl.left?.includes(id)
+                ? 'が退出したので、試合の最後までCPUが代わりに操作します'
+                : 'の回線が切れたので、CPUが代わりに操作しています（戻ってきたら本人に戻ります）'}
+            </p>
+          ))}
         {!finished && <PhasePanel ctl={ctl} phase={phase} color={color} nameOf={nameOf} danger={danger} />}
       </div>
 
       {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} />}
+      {leaving && ctl.leave && !finished && (
+        <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="退出の確認">
+          <div className="pause-card">
+            <div className="pause-title">退出しますか？</div>
+            <p className="hint">あなたの席は、試合の最後までCPUが代わりに操作します。この試合には戻れません。</p>
+            <button className="primary big" onClick={() => setLeaving(false)} autoFocus>
+              続ける
+            </button>
+            <button onClick={ctl.leave}>退出する</button>
+          </div>
+        </div>
+      )}
 
       <aside className="side">
         {finished ? (

@@ -68,6 +68,14 @@ export interface RaceController {
   readonly restart: (() => void) | null;
   /** 再戦を待つ間の説明（オンライン対戦でホスト以外） */
   readonly waitingRestartText?: string | undefined;
+  /** CPUが操作している人（オンライン対戦のCPUの席と、回線が切れてCPUに切り替わった人。コマに札を出す） */
+  readonly cpu?: readonly PlayerId[];
+  /** 回線が切れて、CPUが代わりに操作している人（オンライン対戦） */
+  readonly offline?: readonly PlayerId[];
+  /** offline のうち、自分で退出した人（もう戻らない） */
+  readonly left?: readonly PlayerId[];
+  /** 試合の途中で退出する（オンライン対戦。抜けた席はCPUが引き継ぐ） */
+  readonly leave?: (() => void) | undefined;
 }
 
 /** 実行の再生途中のパケット */

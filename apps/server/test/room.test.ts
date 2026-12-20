@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
 import { DEFAULT_ROOM_OPTIONS } from '../src/room.js';
 
-const OPTS = { ...DEFAULT_ROOM_OPTIONS, buildMs: 10_000, routeMs: 5_000, stepMs: 100, introMs: 0, settleMs: 100, lobbyGraceMs: 5_000, emptyRoomMs: 60_000 };
+const OPTS = { ...DEFAULT_ROOM_OPTIONS, buildMs: 10_000, routeMs: 5_000, stepMs: 100, introMs: 0, settleMs: 100, lobbyGraceMs: 5_000, emptyRoomMs: 60_000, takeoverMs: 2_000 };
 
 /** テスト用のクライアント。受信メッセージを記録する。 */
 class Client {
@@ -291,6 +291,8 @@ describe('試合進行', () => {
   });
 
   it('残りが切断した人だけなら締め切りを短くし、戻ってきたら時間を数え直す', () => {
+    // この試験では、切断した人をCPUに切り替えない（切り替えは下の「回線が切れた人はCPUに切り替わる」で確かめる）
+    manager = new RoomManager({ ...OPTS, takeoverMs: 10 ** 9 });
     const { host, others } = setupRoom(2);
     const guest = others[0]!;
     host.session.handle({ t: 'start' });
@@ -441,6 +443,111 @@ describe('CPUの席', () => {
     expect(others[0]!.room.hostId).toBe('P2');
     others[0]!.session.handle({ t: 'leave' });
     expect(manager.get(code)).toBeUndefined();
+  });
+});
+
+describe('公開ルームと非公開ルーム', () => {
+  function listFrom(c: Client) {
+    c.session.handle({ t: 'listRooms' });
+    const last = [...c.inbox].reverse().find((m) => m.t === 'rooms');
+    if (!last || last.t !== 'rooms') throw new Error('no rooms message');
+    return last.rooms;
+  }
+
+  it('公開ルームだけが一覧に出て、非公開はコードで入る。ルームに入っていなくても一覧はもらえる', () => {
+    const pub = new Client(manager);
+    pub.session.handle({ t: 'create', name: 'こうかい', visibility: 'public' });
+    const priv = new Client(manager);
+    priv.session.handle({ t: 'create', name: 'ひみつ' });
+    expect(pub.room.visibility).toBe('public');
+    expect(priv.room.visibility).toBe('private');
+    const looker = new Client(manager);
+    expect(listFrom(looker)).toEqual([{ code: pub.room.code, hostName: 'こうかい', players: 1, maxPlayers: 4 }]);
+    // 一覧から選んだコードで入れる。非公開もコードがあれば入れる
+    looker.session.handle({ t: 'join', code: pub.room.code, name: 'みる' });
+    expect(looker.room.members).toHaveLength(2);
+    expect(listFrom(new Client(manager))[0]?.players).toBe(2);
+    const friend = new Client(manager);
+    friend.session.handle({ t: 'join', code: priv.room.code, name: 'ともだち' });
+    expect(friend.room.code).toBe(priv.room.code);
+  });
+
+  it('満席・対戦中・ホストが切断中の公開ルームは一覧に出ない。ホストは公開・非公開を切り替えられる', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'setVisibility', visibility: 'public' });
+    expect(others[0]!.room.visibility).toBe('public');
+    others[0]!.session.handle({ t: 'setVisibility', visibility: 'private' });
+    expect(others[0]!.lastError).toBe('not_host');
+    expect(listFrom(new Client(manager))).toHaveLength(1);
+    host.session.handle({ t: 'addBot' });
+    host.session.handle({ t: 'addBot' });
+    expect(listFrom(new Client(manager))).toHaveLength(0);
+    host.session.handle({ t: 'removeBot', playerId: 'P4' });
+    expect(listFrom(new Client(manager))).toHaveLength(1);
+    host.session.close();
+    expect(listFrom(new Client(manager))).toHaveLength(0);
+    host.reconnect();
+    host.session.handle({ t: 'start' });
+    expect(listFrom(new Client(manager))).toHaveLength(0);
+    host.session.handle({ t: 'setVisibility', visibility: 'private' });
+    expect(host.lastError).toBe('game_in_progress');
+  });
+
+  it('作るときの公開範囲の指定が不正なら受け付けない', () => {
+    const c = new Client(manager);
+    c.session.handle({ t: 'create', name: 'a', visibility: 'secret' as never });
+    expect(c.room.visibility).toBe('private');
+  });
+});
+
+describe('回線が切れた人はCPUに切り替わる', () => {
+  it('試合中に切れて、猶予が過ぎても戻らなければCPUが代わりに操作し、戻ったら本人に戻る', () => {
+    const { host, others } = setupRoom(3);
+    host.session.handle({ t: 'start' });
+    const guest = others[0]!;
+    guest.session.close();
+    // 猶予の間はまだCPUにならない（再読み込みなら戻れる）
+    vi.advanceTimersByTime(OPTS.takeoverMs - 1);
+    expect(host.room.members[1]).toMatchObject({ playerId: 'P2', connected: false });
+    expect(host.room.members[1]?.cpu).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    expect(host.room.members[1]).toMatchObject({ playerId: 'P2', name: 'ゲスト1', connected: false, cpu: true });
+    expect(host.room.members[1]?.left).toBeUndefined();
+    // CPUが今のフェーズをすぐ決めて終える
+    expect(host.room.done).toContain('P2');
+    // ほかの人が終えると、CPUを待たずに次へ。次のフェーズもCPUがすぐ終える
+    allDone([host, others[1]!]);
+    expect(host.room.game?.phase).toBe('route');
+    expect(host.room.done).toEqual(['P2']);
+    // 戻ってくると、本人の操作に戻る
+    guest.reconnect();
+    expect(host.room.members[1]).toMatchObject({ connected: true });
+    expect(host.room.members[1]?.cpu).toBeUndefined();
+  });
+
+  it('猶予の間に戻れば、CPUにはならない', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    others[0]!.session.close();
+    vi.advanceTimersByTime(OPTS.takeoverMs / 2);
+    others[0]!.reconnect();
+    vi.advanceTimersByTime(OPTS.takeoverMs);
+    expect(host.room.members[1]?.cpu).toBeUndefined();
+    expect(host.room.done).toEqual([]);
+  });
+
+  it('試合中に自分から退出したら、待たずにCPUが代わりに操作して、最後まで進む', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    others[0]!.session.handle({ t: 'leave' });
+    // 自分で抜けたことも伝える（回線切れと違って戻ってこない）
+    expect(host.room.members[1]).toMatchObject({ connected: false, cpu: true, left: true });
+    expect(host.room.done).toEqual(['P2']);
+    for (let i = 0; i < 200 && host.room.game?.phase !== 'finished'; i++) {
+      if (host.room.execution) vi.advanceTimersByTime(5_000);
+      else allDone([host]);
+    }
+    expect(host.room.game?.phase).toBe('finished');
   });
 });
 

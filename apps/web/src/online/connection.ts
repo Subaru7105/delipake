@@ -1,5 +1,5 @@
 import type { PlayerId } from '@delipake/core';
-import type { ClientMessage, ErrorCode, RoomView, ServerMessage } from '@delipake/protocol';
+import type { ClientMessage, ErrorCode, PublicRoomView, RoomView, ServerMessage } from '@delipake/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WS_URL_OVERRIDE } from '../config';
 import { RACE_ERROR_TEXT } from '../race/draft';
@@ -76,6 +76,8 @@ export function useConnection() {
   const [session, setSession] = useState<OnlineSession | null>(loadSession);
   const [room, setRoom] = useState<ReceivedRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 公開ルームの一覧（listRooms の返事。まだもらっていなければ null） */
+  const [publicRooms, setPublicRooms] = useState<readonly PublicRoomView[] | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -99,6 +101,9 @@ export function useConnection() {
           return;
         case 'room':
           setRoom({ view: msg.room, receivedAt: Date.now() });
+          return;
+        case 'rooms':
+          setPublicRooms(msg.rooms);
           return;
         case 'left':
           updateSession(null);
@@ -163,5 +168,11 @@ export function useConnection() {
     setRoom(null);
   }, [send, updateSession]);
 
-  return { status, session, room, error, send, leave };
+  // 一覧の取り直しは定期的に走るので、つながっていないときも黙って何もしない
+  const listRooms = useCallback(() => {
+    const ws = wsRef.current;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'listRooms' } satisfies ClientMessage));
+  }, []);
+
+  return { status, session, room, error, send, leave, publicRooms, listRooms };
 }

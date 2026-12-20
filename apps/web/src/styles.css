@@ -357,6 +357,11 @@ button.big { font-size: 1.25rem; padding: 16px; }
 .server-symbol { font-size: 30px; }
 .selection-symbol { font-size: 26px; font-weight: 700; }
 .badge-text { font-size: 16px; font-weight: 800; }
+/* CPUが操作しているコマの札。回線が切れた人の代わりなら、ゆっくり点滅させて気づかせる */
+.cpu-badge-text { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
+.cpu-badge.offline { animation: cpu-blink 1.6s ease-in-out infinite; }
+@keyframes cpu-blink { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .cpu-badge.offline { animation: none; } }
 /* 盾：持っている間はゆっくり光り、ウイルスを防いだら弾けて消える */
 .shield-badge { animation: shield-glow 1.6s ease-in-out infinite; }
 .shield-badge.used { animation: shield-break 0.7s ease-out forwards; transform-box: fill-box; transform-origin: center; }
@@ -411,6 +416,11 @@ button.big { font-size: 1.25rem; padding: 16px; }
 /* 一時停止の印（絵文字だと端末によって色が変わるので、2本の棒で描く） */
 .pause-icon { display: inline-flex; gap: 4px; height: 14px; }
 .pause-icon::before, .pause-icon::after { content: ''; width: 4px; height: 100%; border-radius: 1px; background: currentColor; }
+
+/* オンライン対戦の試合中の退出 */
+.leave-btn { min-height: 40px; padding: 4px 12px; font-size: 0.95rem; white-space: nowrap; }
+/* 回線が切れて、CPUが代わりに操作している人の知らせ */
+.cpu-note { margin: 6px 0 0; padding: 6px 10px; border: 1px dashed #94a3b8; border-radius: 10px; color: #e2e8f0; font-size: 0.85rem; font-weight: 700; background: #0b0f1a99; }
 
 /* 一時停止（CPU対戦のみ） */
 .pause-btn {
@@ -535,6 +545,9 @@ legend { color: var(--muted); padding: 0 6px; }
 /* 途中のCPU対戦の「続きから」 */
 .continue-btn { display: grid; gap: 2px; justify-items: center; }
 .continue-btn small { font-size: 0.8rem; font-weight: 400; opacity: 0.8; }
+.cpu-btn { display: grid; gap: 2px; justify-items: center; }
+.cpu-btn small { font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+.setup-heading { margin: 0; font-size: 1.1rem; }
 .tutorial { gap: 12px; padding-top: 20px; text-align: left; }
 .tutorial-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tutorial-head .title { min-width: 0; white-space: nowrap; letter-spacing: 0.08em; font-size: clamp(1.4rem, 7vw, 1.8rem); }
@@ -774,4 +787,17 @@ input[type='text'], .field input, .code-input {
 .cpu-tag { margin-left: 6px; font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); vertical-align: middle; }
 button.small { min-height: 32px; padding: 4px 10px; font-size: 0.8rem; }
 .lobby-sprite { width: 36px; height: 36px; }
+.hint.small { font-size: 0.78rem; margin: 0; }
+.visibility-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 2px solid var(--line); border-radius: 12px; overflow: hidden; }
+.visibility-pick button { border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.visibility-pick button.on { background: var(--accent); color: #04111a; font-weight: 800; }
+.room-visibility { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; }
+.vis-tag { font-size: 0.75rem; font-weight: 800; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); }
+.vis-tag.public { border-color: var(--accent); color: var(--accent); }
+.room-list { display: grid; gap: 8px; text-align: left; }
+.room-list h2 { margin: 0; font-size: 1rem; }
+.room-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.room-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-height: 52px; }
+.room-list .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-count { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 fieldset .toggle { margin: 12px 0; }

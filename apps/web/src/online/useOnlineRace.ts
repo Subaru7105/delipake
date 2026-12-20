@@ -95,6 +95,10 @@ export function useOnlineRace(conn: Connection): RaceController | null {
   );
   const routes = useMemo(() => (exec ? new Map(Object.entries(exec.base.routes)) : null), [exec]);
   const names = useMemo(() => new Map<PlayerId, string>(view?.members.map((m) => [m.playerId, m.name]) ?? []), [view]);
+  const members = view?.members;
+  const cpu = useMemo(() => members?.filter((m) => m.bot || m.cpu).map((m) => m.playerId) ?? [], [members]);
+  const offline = useMemo(() => members?.filter((m) => m.cpu).map((m) => m.playerId) ?? [], [members]);
+  const left = useMemo(() => members?.filter((m) => m.left).map((m) => m.playerId) ?? [], [members]);
 
   if (!view || !race) return null;
   const isHost = view.hostId === me;
@@ -143,5 +147,9 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     quit: conn.leave,
     restart: isHost ? () => send({ t: 'start' }) : null,
     waitingRestartText: isHost ? undefined : 'ホストが再戦を始めるのを待っています',
+    cpu,
+    offline,
+    left,
+    leave: conn.leave,
   };
 }

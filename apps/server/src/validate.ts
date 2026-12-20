@@ -1,5 +1,5 @@
 import type { EdgePair, Point } from '@delipake/core';
-import { MAX_NAME_LENGTH, type ClientMessage, type ClientRaceAction } from '@delipake/protocol';
+import { MAX_NAME_LENGTH, type ClientMessage, type ClientRaceAction, type RoomVisibility } from '@delipake/protocol';
 
 /** 受信した JSON 文字列をクライアントメッセージとして検証する。不正なら null。 */
 export function parseClientMessage(raw: string): ClientMessage | null {
@@ -12,8 +12,15 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   if (!isObject(data) || typeof data.t !== 'string') return null;
 
   switch (data.t) {
-    case 'create':
-      return typeof data.name === 'string' ? { t: 'create', name: data.name } : null;
+    case 'create': {
+      if (typeof data.name !== 'string') return null;
+      if (data.visibility === undefined) return { t: 'create', name: data.name };
+      return isVisibility(data.visibility) ? { t: 'create', name: data.name, visibility: data.visibility } : null;
+    }
+    case 'listRooms':
+      return { t: 'listRooms' };
+    case 'setVisibility':
+      return isVisibility(data.visibility) ? { t: 'setVisibility', visibility: data.visibility } : null;
     case 'join':
       return typeof data.name === 'string' && typeof data.code === 'string'
         ? { t: 'join', name: data.name, code: data.code }
@@ -89,6 +96,10 @@ function parsePoint(v: unknown): Point | null {
   if (!isObject(v)) return null;
   const { x, y } = v;
   return Number.isInteger(x) && Number.isInteger(y) ? { x: x as number, y: y as number } : null;
+}
+
+function isVisibility(v: unknown): v is RoomVisibility {
+  return v === 'public' || v === 'private';
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

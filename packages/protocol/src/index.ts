@@ -52,8 +52,28 @@ export type ClientRaceAction =
   /** 今のフェーズを終える（構築なら「準備OK」、ルートなら「決定」）。全員がそろうか時間切れで次へ */
   | { readonly type: 'done' };
 
+/** ルームの公開範囲。公開ルームは「公開ルームを探す」の一覧に出る。非公開ルームはコードを知っている人だけが入れる */
+export type RoomVisibility = 'public' | 'private';
+
+/** 公開ルームの一覧に出す、1つのルームの情報（待機中で空きがあるものだけ） */
+export interface PublicRoomView {
+  readonly code: string;
+  readonly hostName: string;
+  /** 座っている人数（CPUを含む） */
+  readonly players: number;
+  readonly maxPlayers: number;
+}
+
+/** 公開ルームの一覧に一度に出す数の上限 */
+export const MAX_LISTED_ROOMS = 30;
+
 export type ClientMessage =
-  | { readonly t: 'create'; readonly name: string }
+  /** visibility を省略したら非公開 */
+  | { readonly t: 'create'; readonly name: string; readonly visibility?: RoomVisibility }
+  /** 公開ルームの一覧をもらう（ルームに入っていなくても送れる） */
+  | { readonly t: 'listRooms' }
+  /** ホストのみ。試合をしていない間に、公開・非公開を切り替える */
+  | { readonly t: 'setVisibility'; readonly visibility: RoomVisibility }
   | { readonly t: 'join'; readonly code: string; readonly name: string }
   /** 切断後の復帰。welcome で受け取った token を使う。 */
   | { readonly t: 'resume'; readonly code: string; readonly token: string }
@@ -74,6 +94,10 @@ export interface MemberView {
   readonly connected: boolean;
   /** サーバーが操作するCPUの席 */
   readonly bot?: true;
+  /** 試合中に回線が切れたので、戻ってくるまでCPUが代わりに操作している */
+  readonly cpu?: true;
+  /** 試合中に自分で退出した（cpu と一緒に付く。戻ってこない） */
+  readonly left?: true;
 }
 
 export interface ExecutionView {
@@ -87,6 +111,7 @@ export interface ExecutionView {
 export interface RoomView {
   readonly code: string;
   readonly hostId: PlayerId;
+  readonly visibility: RoomVisibility;
   /** 座席順 */
   readonly members: readonly MemberView[];
   /**
@@ -126,5 +151,7 @@ export type ErrorCode =
 export type ServerMessage =
   | { readonly t: 'welcome'; readonly code: string; readonly token: string; readonly playerId: PlayerId }
   | { readonly t: 'room'; readonly room: RoomView }
+  /** listRooms への返事 */
+  | { readonly t: 'rooms'; readonly rooms: readonly PublicRoomView[] }
   | { readonly t: 'left' }
   | { readonly t: 'error'; readonly code: ErrorCode; readonly detail?: string };

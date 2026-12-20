@@ -7,6 +7,11 @@ describe('parseClientMessage', () => {
     expect(parseClientMessage('{"t":"action","action":{"type":"done"}}')).toEqual({ t: 'action', action: { type: 'done' } });
     expect(parseClientMessage('{"t":"course","course":"wide"}')).toBeNull();
     expect(parseClientMessage('{"t":"addBot"}')).toEqual({ t: 'addBot' });
+    expect(parseClientMessage('{"t":"create","name":"a","visibility":"public"}')).toEqual({ t: 'create', name: 'a', visibility: 'public' });
+    expect(parseClientMessage('{"t":"create","name":"a","visibility":"secret"}')).toBeNull();
+    expect(parseClientMessage('{"t":"listRooms"}')).toEqual({ t: 'listRooms' });
+    expect(parseClientMessage('{"t":"setVisibility","visibility":"private"}')).toEqual({ t: 'setVisibility', visibility: 'private' });
+    expect(parseClientMessage('{"t":"setVisibility","visibility":1}')).toBeNull();
     expect(parseClientMessage('{"t":"removeBot","playerId":"P3"}')).toEqual({ t: 'removeBot', playerId: 'P3' });
     expect(parseClientMessage('{"t":"removeBot"}')).toBeNull();
     expect(

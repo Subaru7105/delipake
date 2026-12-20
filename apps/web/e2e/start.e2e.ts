@@ -21,13 +21,21 @@ async function skipTutorial(page: Page) {
   await page.addInitScript(() => localStorage.setItem('delipake.tutorial.v1', 'done'));
 }
 
+/** 「CPU対戦」の準備画面を開き、CPUを足して始める。timer=false なら制限時間なしにする */
+async function startCpu(page: Page, { bots = 3, timer = true } = {}) {
+  await page.getByRole('button', { name: /^CPU対戦/ }).click();
+  for (let i = 0; i < bots; i++) await page.getByRole('button', { name: '＋ CPUを追加' }).click();
+  if (!timer) await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
+  await page.getByRole('button', { name: '対戦開始' }).click();
+}
+
 test('初めて開くとチュートリアルから始まり、スキップしてゲームを開始できる', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'ようこそ！' })).toBeVisible();
   await page.getByRole('button', { name: 'スキップ' }).click();
 
-  await page.getByRole('button', { name: 'CPUと対戦' }).click();
+  await startCpu(page);
   const panel = page.locator('.phase-panel');
   await expect(panel).toContainText('ルート構築');
   await expect(page.locator('svg.race-board')).toBeVisible();
@@ -40,8 +48,7 @@ test('タイトルから開始して、構築 → ルート決定 → 実行 →
   await page.goto('/');
 
   // 制限時間なしにして、締め切りを自分で押す
-  await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
-  await page.getByRole('button', { name: 'CPUと対戦' }).click();
+  await startCpu(page, { timer: false });
   await expect(page.locator('.phase-panel.tone-build')).toContainText('ルート構築');
 
   // 「準備OK」は押すとキャンセル待ちになり、数秒後にそのまま締め切る
@@ -61,8 +68,7 @@ test('タイトルから開始して、構築 → ルート決定 → 実行 →
 test('「準備OK」は、締め切り前にもう一度押すとキャンセルできる', async ({ page }) => {
   await skipTutorial(page);
   await page.goto('/');
-  await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
-  await page.getByRole('button', { name: 'CPUと対戦' }).click();
+  await startCpu(page, { timer: false });
   const ready = page.locator('.phase-panel .end-turn');
   await expect(ready).toHaveText('準備OK（締め切る）', { timeout: 10_000 });
   await ready.click();
@@ -82,7 +88,7 @@ test('チュートリアルを開いて閉じ、もう一度ゲームを開始�
   await page.getByRole('button', { name: /チュートリアル/ }).click();
   await expect(page.getByRole('heading', { name: 'チュートリアル' })).toBeVisible();
   await page.getByRole('button', { name: 'とじる' }).click();
-  await page.getByRole('button', { name: 'CPUと対戦' }).click();
+  await startCpu(page);
   await expect(page.locator('.phase-panel')).toContainText('ルート構築');
   expect(errors).toEqual([]);
 });
@@ -91,8 +97,7 @@ test('CPU対戦の途中で再読み込みしても、タイトルの「続き�
   const errors = watchErrors(page);
   await skipTutorial(page);
   await page.goto('/');
-  await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
-  await page.getByRole('button', { name: 'CPUと対戦' }).click();
+  await startCpu(page, { timer: false });
   await page.locator('.phase-panel .end-turn').click();
   await expect(page.locator('.phase-panel.tone-route')).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: /ここで待つ|この道で決定/ }).click();
@@ -108,5 +113,30 @@ test('CPU対戦の途中で再読み込みしても、タイトルの「続き�
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
   // 制限時間なしの設定も引き継ぐ（残り時間のバーを出さない）
   await expect(page.locator('.phase-panel .end-turn')).toHaveText('準備OK（締め切る）');
+  expect(errors).toEqual([]);
+});
+
+test('CPU対戦の準備は、待合室と同じ枠でCPUを足し外しでき、次回も同じ人数から始まる', async ({ page }) => {
+  const errors = watchErrors(page);
+  await skipTutorial(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^CPU対戦/ }).click();
+
+  const start = page.getByRole('button', { name: /対戦開始|開始できます/ });
+  await expect(start).toBeDisabled();
+  await page.getByRole('button', { name: '＋ CPUを追加' }).click();
+  await page.getByRole('button', { name: '＋ CPUを追加' }).click();
+  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(2);
+  await expect(start).toBeEnabled();
+  // 外せるのは最後に足したCPUだけ
+  await expect(page.getByRole('button', { name: /を外す$/ })).toHaveCount(1);
+  await page.getByRole('button', { name: /を外す$/ }).click();
+  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(1);
+
+  await page.getByRole('button', { name: '← タイトルへ' }).click();
+  await page.getByRole('button', { name: /^CPU対戦/ }).click();
+  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(1);
+  await start.click();
+  await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import type { ClientMessage, ServerMessage } from '@delipake/protocol';
+import { MAX_LISTED_ROOMS, type ClientMessage, type PublicRoomView, type RoomVisibility, type ServerMessage } from '@delipake/protocol';
 import { WindowLimiter } from './limits.js';
 import { DEFAULT_ROOM_OPTIONS, Room, type RoomOptions, type Sender } from './room.js';
 import { normalizeCode, normalizeName } from './validate.js';
@@ -44,8 +44,19 @@ export class RoomManager {
     return this.rooms.get(normalizeCode(code));
   }
 
+  /** 公開ルームの一覧（待機中で空きのあるもの。新しく作られた順に、上限まで） */
+  listPublicRooms(): PublicRoomView[] {
+    const out: PublicRoomView[] = [];
+    for (const room of [...this.rooms.values()].reverse()) {
+      const summary = room.publicSummary;
+      if (summary) out.push(summary);
+      if (out.length >= MAX_LISTED_ROOMS) break;
+    }
+    return out;
+  }
+
   /** ルームを作る。サーバーが満杯か、その接続元が作りすぎていれば null */
-  createRoom(client = ''): Room | null {
+  createRoom(client = '', visibility: RoomVisibility = 'private'): Room | null {
     if (this.rooms.size >= this.limits.maxRooms) return null;
     if (!this.creations.take(client)) return null;
     let code: string;
@@ -53,6 +64,7 @@ export class RoomManager {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     } while (this.rooms.has(code));
     const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code));
+    room.initVisibility(visibility);
     this.rooms.set(code, room);
     return room;
   }
@@ -82,7 +94,7 @@ export class Session {
       case 'create': {
         const name = normalizeName(msg.name);
         if (!name) return this.error('invalid_name');
-        const room = this.manager.createRoom(this.client);
+        const room = this.manager.createRoom(this.client, msg.visibility === 'public' ? 'public' : 'private');
         if (!room) return this.error('too_many_rooms');
         this.enter(room, room.join(name, this.send));
         return;
@@ -104,6 +116,16 @@ export class Session {
       case 'start': {
         if (!this.room || !this.token) return this.error('not_in_room');
         const r = this.room.start(this.token);
+        if (!r.ok) this.error(r.error, r.detail);
+        return;
+      }
+      case 'listRooms': {
+        this.send({ t: 'rooms', rooms: this.manager.listPublicRooms() });
+        return;
+      }
+      case 'setVisibility': {
+        if (!this.room || !this.token) return this.error('not_in_room');
+        const r = this.room.setVisibility(this.token, msg.visibility);
         if (!r.ok) this.error(r.error, r.detail);
         return;
       }

@@ -5,12 +5,14 @@ import { ONLINE_ENABLED } from './config';
 import { markTutorialSeen, tutorialSeen } from './game/tutorial';
 import { loadSession } from './online/connection';
 import { OnlineScreen } from './online/OnlineScreen';
+import { LobbySeats } from './components/LobbySeats';
+import { MAX_PLAYERS, MIN_PLAYERS, RACE_BOTS } from '@delipake/protocol';
 import { PLAYER_STYLES } from './theme';
 import { RaceScreen } from './race/RaceScreen';
 import { BUILD_MS, ROUTE_MS, useRaceGame } from './race/useRaceGame';
 import { loadCpuGame, type CpuSave } from './race/cpuSave';
 
-type Mode = 'title' | 'tutorial' | 'cpu' | 'online';
+type Mode = 'title' | 'tutorial' | 'cpuSetup' | 'cpu' | 'online';
 
 /** 遊び方の図解（チュートリアル）は開いたときに読み込む（最初の表示を軽くする） */
 const RulesGuide = lazy(() => import('./components/RulesGuide').then((m) => ({ default: m.RulesGuide })));
@@ -50,12 +52,21 @@ export function App() {
     return <RaceScreen ctl={{ ...cpu.controller, quit: () => { cpu.controller?.quit(); setMode('title'); } }} />;
   }
 
+  if (mode === 'cpuSetup') {
+    return (
+      <CpuSetupScreen
+        onStart={(players, timer) => {
+          cpu.start(players, timer);
+          setMode('cpu');
+        }}
+        onBack={() => setMode('title')}
+      />
+    );
+  }
+
   return (
     <TitleScreen
-      onCpu={(players, timer) => {
-        cpu.start(players, timer);
-        setMode('cpu');
-      }}
+      onCpu={() => setMode('cpuSetup')}
       onContinue={(save) => {
         cpu.resume(save);
         setMode('cpu');
@@ -88,13 +99,11 @@ function TutorialScreen({ onClose }: { onClose: () => void }) {
 }
 
 function TitleScreen(props: {
-  onCpu: (players: number, timer: boolean) => void;
+  onCpu: () => void;
   onContinue: (save: CpuSave) => void;
   onOnline: () => void;
   onTutorial: () => void;
 }) {
-  const [players, setPlayers] = useState(4);
-  const [timer, setTimer] = useState(true);
   // 途中のCPU対戦があれば、いちばん上に「続きから」を出す（うっかり再読み込みしても戻れる）
   const [save] = useState(loadCpuGame);
   return (
@@ -131,26 +140,85 @@ function TitleScreen(props: {
         <p className="notice">オンライン対戦は準備中です。CPU対戦で遊べます。</p>
       )}
 
-      <fieldset>
-        <legend>CPU対戦（あなた以外はボットが操作）</legend>
-        <div className="segmented">
-          {[2, 3, 4].map((n) => (
-            <button key={n} className={n === players ? 'on' : ''} onClick={() => setPlayers(n)}>
-              {n}人
-            </button>
-          ))}
-        </div>
-        <p className="hint">あなた＋ボット{players - 1}人</p>
-        <label className="toggle">
-          <input type="checkbox" checked={timer} onChange={(e) => setTimer(e.target.checked)} />
-          制限時間あり（構築{BUILD_MS / 1000}秒・ルート{ROUTE_MS / 1000}秒）
-        </label>
-        <button className="big" onClick={() => props.onCpu(players, timer)}>
-          CPUと対戦
-        </button>
-      </fieldset>
+      <button className="big cpu-btn" onClick={props.onCpu}>
+        CPU対戦
+        <small>あなた以外はCPUが操作</small>
+      </button>
 
       <FeelToggles />
+    </div>
+  );
+}
+
+// 前回のCPU対戦の準備（人数と制限時間）を覚えておき、次は同じ状態から始める
+const CPU_SETUP_KEY = 'delipake.cpuSetup.v1';
+interface CpuSetup {
+  readonly bots: number;
+  readonly timer: boolean;
+}
+
+function loadCpuSetup(): CpuSetup {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(CPU_SETUP_KEY) ?? 'null');
+    if (v && typeof v === 'object') {
+      const { bots, timer } = v as Record<string, unknown>;
+      if (Number.isInteger(bots) && typeof timer === 'boolean') {
+        return { bots: Math.min(MAX_PLAYERS - 1, Math.max(0, bots as number)), timer };
+      }
+    }
+  } catch {
+    // 壊れた値や使えないストレージは、初期値で始める
+  }
+  return { bots: 0, timer: true };
+}
+
+function saveCpuSetup(setup: CpuSetup) {
+  try {
+    localStorage.setItem(CPU_SETUP_KEY, JSON.stringify(setup));
+  } catch {
+    // 保存できなくても遊べる
+  }
+}
+
+/** CPU対戦の準備。オンラインの待合室と同じ並びで、空き枠に「＋ CPUを追加」して人数を決める */
+function CpuSetupScreen(props: { onStart: (players: number, timer: boolean) => void; onBack: () => void }) {
+  const [setup, setSetup] = useState(loadCpuSetup);
+  const update = (next: CpuSetup) => {
+    setSetup(next);
+    saveCpuSetup(next);
+  };
+  const players = setup.bots + 1;
+  // CPUは席の順に決まった相手が入るので、外せるのは最後に足したCPUだけ
+  const seats = PLAYER_STYLES.slice(0, players).map((p, i) =>
+    i === 0
+      ? { playerId: p.id, name: 'あなた' }
+      : {
+          playerId: p.id,
+          name: RACE_BOTS[i - 1]!.name,
+          cpu: true,
+          onRemove: i === players - 1 ? () => update({ ...setup, bots: setup.bots - 1 }) : undefined,
+        },
+  );
+
+  return (
+    <div className="setup">
+      <h1 className="title small">DELIPAKE</h1>
+      <h2 className="setup-heading">CPU対戦</h2>
+      <LobbySeats
+        seats={seats}
+        emptyLabel="空き"
+        onAdd={players < MAX_PLAYERS ? () => update({ ...setup, bots: setup.bots + 1 }) : undefined}
+      />
+      <label className="toggle">
+        <input type="checkbox" checked={setup.timer} onChange={(e) => update({ ...setup, timer: e.target.checked })} />
+        制限時間あり（構築{BUILD_MS / 1000}秒・ルート{ROUTE_MS / 1000}秒）
+      </label>
+      <button className="primary big" disabled={players < MIN_PLAYERS} onClick={() => props.onStart(players, setup.timer)}>
+        {players < MIN_PLAYERS ? 'CPUを追加すると開始できます' : '対戦開始'}
+      </button>
+      <button className="ghost" onClick={props.onBack}>
+        ← タイトルへ
+      </button>
     </div>
   );
 }

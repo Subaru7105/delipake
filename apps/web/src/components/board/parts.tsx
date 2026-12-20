@@ -66,6 +66,18 @@ export function ShieldBadge({ used = false }: { used?: boolean }) {
   );
 }
 
+/**
+ * CPUが操作しているコマの札（コマの下）。offline は、回線が切れた人の代わりにCPUが操作している（枠を点線にする）
+ */
+export function CpuBadge({ offline = false }: { offline?: boolean }) {
+  return (
+    <g transform="translate(0 31)" className={`cpu-badge ${offline ? 'offline' : ''}`}>
+      <rect x={-19} y={-9} width={38} height={18} rx={9} fill="#0b0f1a" stroke="#e2e8f0" strokeWidth={2.5} strokeDasharray={offline ? '4 3' : undefined} />
+      <text className="cpu-badge-text" fill="#e2e8f0">CPU</text>
+    </g>
+  );
+}
+
 export function Badge({ text, color }: { text: string; color: string }) {
   return (
     <g transform="translate(18 -26)">

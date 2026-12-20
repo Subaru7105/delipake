@@ -28,7 +28,7 @@ import {
   type Drag,
   type Gesture,
 } from '../components/board/hitTest';
-import { Badge, DraftMark, DragLine, LayerCount, ShieldBadge } from '../components/board/parts';
+import { Badge, CpuBadge, DraftMark, DragLine, LayerCount, ShieldBadge } from '../components/board/parts';
 import {
   bubbleSide,
   draftTrap,
@@ -75,6 +75,10 @@ interface Props {
   shields?: readonly PlayerId[];
   /** 盾でウイルスを防いだ人（実行中） */
   shielded?: readonly PlayerId[];
+  /** CPUが操作している人（オンライン対戦のCPUの席と、回線が切れてCPUに切り替わった人） */
+  cpu?: readonly PlayerId[];
+  /** 回線が切れて、CPUが代わりに操作している人 */
+  offline?: readonly PlayerId[];
   onDraw: (slot: Slot) => void;
   /** 一筆書きの構築：なぞり始めの下書きに、なぞった点の列を反映する（なぞっている間、何度も呼ぶ） */
   onStroke?: (base: RaceBuild, path: readonly Point[], noStock: boolean) => void;
@@ -840,6 +844,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     {props.infected?.includes(p.player) && !p.finished && <Badge text="✕" color="#c026d3" />}
                     {!p.finished && props.shields?.includes(p.player) && <ShieldBadge />}
                     {!p.finished && !props.shields?.includes(p.player) && props.shielded?.includes(p.player) && <ShieldBadge used />}
+                    {props.cpu?.includes(p.player) && <CpuBadge offline={!!props.offline?.includes(p.player)} />}
                   </g>
                 );
               })}

@@ -22,7 +22,9 @@ import {
   TIMING,
   type ClientRaceAction,
   type ErrorCode,
+  type PublicRoomView,
   type RoomView,
+  type RoomVisibility,
   type ServerMessage,
 } from '@delipake/protocol';
 
@@ -45,6 +47,8 @@ export interface RoomOptions {
   readonly emptyRoomMs: number;
   /** 操作できる人（接続していてゴールしていない人）が誰もいないときの、構築・ルート決定の時間 */
   readonly idlePhaseMs: number;
+  /** 試合中に回線が切れてから、CPUが代わりに操作し始めるまでの猶予（再読み込みならその間に戻れる） */
+  readonly takeoverMs: number;
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
@@ -56,7 +60,11 @@ export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   lobbyGraceMs: 15_000,
   emptyRoomMs: 10 * 60_000,
   idlePhaseMs: 3_000,
+  takeoverMs: 5_000,
 };
+
+/** 回線が切れた人の代わりに操作するCPUの性格（CPU対戦のハコスケと同じ） */
+const TAKEOVER_BOT = RACE_BOTS[0]!;
 
 export interface Member {
   readonly token: string;
@@ -66,6 +74,12 @@ export interface Member {
   graceTimer: ReturnType<typeof setTimeout> | null;
   /** CPUの席なら、その性格（サーバーが操作する。接続はない） */
   readonly bot?: (typeof RACE_BOTS)[number];
+  /** 試合中に回線が切れたので、戻ってくるまでCPUが代わりに操作している */
+  cpu?: boolean;
+  /** 試合中に自分で退出した */
+  left?: boolean;
+  /** 回線が切れてから、CPUに切り替えるまでのタイマー */
+  takeoverTimer?: ReturnType<typeof setTimeout> | null;
 }
 
 interface Execution {
@@ -98,6 +112,8 @@ export class Room {
   private executionTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  /** 公開ルームは「公開ルームを探す」の一覧に出る */
+  private visibility: RoomVisibility = 'private';
 
   constructor(
     readonly code: string,
@@ -107,6 +123,28 @@ export class Room {
 
   get memberCount(): number {
     return this.members.length;
+  }
+
+  /** 公開ルームの一覧に出す情報。公開で、待機中で、空きがあり、ホストがつないでいるときだけ */
+  get publicSummary(): PublicRoomView | null {
+    if (this.visibility !== 'public' || this.game || !this.freeSeat()) return null;
+    const host = this.members.find((m) => m.token === this.hostToken);
+    if (!host?.send) return null;
+    return { code: this.code, hostName: host.name, players: this.members.length, maxPlayers: MAX_PLAYERS };
+  }
+
+  /** ルームを作った直後に、公開範囲を決める */
+  initVisibility(visibility: RoomVisibility): void {
+    this.visibility = visibility;
+  }
+
+  /** ホストが、試合をしていない間に公開・非公開を切り替える */
+  setVisibility(token: string, visibility: RoomVisibility): RoomResult<null> {
+    const denied = this.checkLobbyHost(token);
+    if (denied) return denied;
+    this.visibility = visibility;
+    this.broadcast();
+    return { ok: true, value: null };
   }
 
   // ---------- メンバー管理 ----------
@@ -184,6 +222,10 @@ export class Room {
     if (old && old !== send) old({ t: 'error', code: 'session_expired', detail: '別の接続で再開されました' });
     if (member.graceTimer) clearTimeout(member.graceTimer);
     member.graceTimer = null;
+    this.cancelTakeover(member);
+    // CPUが代わりに操作していたら、本人に戻す（このフェーズでCPUが決めた分はそのまま）
+    member.cpu = false;
+    member.left = false;
     this.cancelEmptyTimer();
     // 誰もいないので急いで進めていたフェーズは、戻ってきた人のために時間を数え直す
     if (this.idlePhase && this.activeMembers().length > 0) this.startPhase();
@@ -200,6 +242,9 @@ export class Room {
     if (!this.game) {
       // 待機中は猶予の後に席を空ける（リロードなら resume で戻れる）
       member.graceTimer = setTimeout(() => this.remove(member.token), this.opts.lobbyGraceMs);
+    } else if (this.game.phase !== 'finished') {
+      // 試合中は、少し待っても戻らなければCPUが代わりに操作する
+      member.takeoverTimer = setTimeout(() => this.takeOver(member), this.opts.takeoverMs);
     }
     this.scheduleEmptyCheck();
     if (this.closeIfEveryoneDone()) return;
@@ -214,6 +259,12 @@ export class Room {
     if (this.game) {
       member.send = null;
       this.scheduleEmptyCheck();
+      // 自分から抜けたら、待たずにCPUが代わりに操作する
+      if (this.game.phase !== 'finished') {
+        member.left = true;
+        this.takeOver(member);
+        return;
+      }
       if (this.closeIfEveryoneDone()) return;
       this.hurryIfIdle();
       this.broadcast();
@@ -226,6 +277,7 @@ export class Room {
     const member = this.find(token);
     if (!member) return;
     if (member.graceTimer) clearTimeout(member.graceTimer);
+    this.cancelTakeover(member);
     this.members = this.members.filter((m) => m !== member);
     if (this.hostToken === token) this.hostToken = this.humans()[0]?.token ?? null;
     // 人がいなくなったら、CPUだけ残っていても破棄する
@@ -248,6 +300,11 @@ export class Room {
 
     this.game = createStandardRace(this.members.map((m) => m.playerId), undefined, Math.floor(Math.random() * 2 ** 31));
     this.execution = null;
+    // 始める時点でつないでいない人（再戦のとき）は、最初からCPUが代わりに操作する
+    for (const m of this.humans()) {
+      this.cancelTakeover(m);
+      m.cpu = m.send === null;
+    }
     this.startPhase();
     this.broadcast();
     return { ok: true, value: null };
@@ -325,19 +382,40 @@ export class Room {
    * 決めるときは、その席に見えてよい盤面（ほかの人の下書き・隠れた検問・乱数の種を除いたもの）だけを使う。
    */
   private playBots(): void {
-    for (const m of this.members) {
-      const game = this.game;
-      if (!m.bot || !game) continue;
-      const packet = packetOf(game, m.playerId);
-      if (!packet || isFinished(packet, game)) continue;
-      const seen = raceViewFor(game, m.playerId);
-      const result =
-        game.phase === 'build'
-          ? setBuild(game, m.playerId, decideRaceBuild(seen, m.playerId, { aggression: m.bot.aggression, caution: m.bot.caution }))
-          : setRoute(game, m.playerId, decideRaceRoute(seen, m.playerId));
-      if (result.ok) this.game = result.state;
-      this.done.add(m.playerId);
-    }
+    for (const m of this.members) if (m.bot || m.cpu) this.playFor(m);
+  }
+
+  /** CPUとして、この席の今のフェーズを決めて終える（ゴール済み・実行中・もう終えていれば何もしない） */
+  private playFor(m: Member): void {
+    const game = this.game;
+    if (!game || this.execution || (game.phase !== 'build' && game.phase !== 'route') || this.done.has(m.playerId)) return;
+    const packet = packetOf(game, m.playerId);
+    if (!packet || isFinished(packet, game)) return;
+    const bot = m.bot ?? TAKEOVER_BOT;
+    const seen = raceViewFor(game, m.playerId);
+    const result =
+      game.phase === 'build'
+        ? setBuild(game, m.playerId, decideRaceBuild(seen, m.playerId, { aggression: bot.aggression, caution: bot.caution }))
+        : setRoute(game, m.playerId, decideRaceRoute(seen, m.playerId));
+    if (result.ok) this.game = result.state;
+    this.done.add(m.playerId);
+  }
+
+  /** 回線が切れた人（または試合中に抜けた人）の席を、CPUが代わりに操作し始める */
+  private takeOver(member: Member): void {
+    this.cancelTakeover(member);
+    if (this.disposed || member.send !== null || !this.game || this.game.phase === 'finished' || !this.members.includes(member)) return;
+    member.cpu = true;
+    // 今のフェーズがまだなら、すぐに決める
+    this.playFor(member);
+    if (this.closeIfEveryoneDone()) return;
+    this.hurryIfIdle();
+    this.broadcast();
+  }
+
+  private cancelTakeover(member: Member): void {
+    if (member.takeoverTimer) clearTimeout(member.takeoverTimer);
+    member.takeoverTimer = null;
   }
 
   private setPhaseTimer(ms: number): void {
@@ -413,8 +491,11 @@ export class Room {
     return {
       code: this.code,
       hostId: host?.playerId ?? '',
+      visibility: this.visibility,
       members: this.members.map((m) =>
-        m.bot ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const } : { playerId: m.playerId, name: m.name, connected: m.send !== null },
+        m.bot
+          ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const }
+          : { playerId: m.playerId, name: m.name, connected: m.send !== null, ...(m.cpu && game ? { cpu: true as const, ...(m.left ? { left: true as const } : {}) } : {}) },
       ),
       game: this.execution ? raceViewFor(this.execution.base, viewer, true) : game && raceViewFor(game, viewer),
       execution: this.execution
@@ -457,7 +538,10 @@ export class Room {
     this.clearPhaseTimer();
     if (this.executionTimer) clearTimeout(this.executionTimer);
     this.cancelEmptyTimer();
-    for (const m of this.members) if (m.graceTimer) clearTimeout(m.graceTimer);
+    for (const m of this.members) {
+      if (m.graceTimer) clearTimeout(m.graceTimer);
+      this.cancelTakeover(m);
+    }
     this.members = [];
     this.onDispose(this);
   }

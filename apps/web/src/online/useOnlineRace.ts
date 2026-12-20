@@ -151,6 +151,5 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     offline,
     left,
     leave: conn.leave,
-    reloadWithoutConfirm: true,
   };
 }

@@ -69,8 +69,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
 
   // 試合の途中で退出する確認（オンライン対戦）
   const [leaving, setLeaving] = useState(false);
-  // 画面の再読み込みの確認。試合中は「引っぱって更新」を止めるので、その代わりのボタン
-  const [reloading, setReloading] = useState(false);
+  // 試合中は「引っぱって更新」を止める（代わりに上部バーの再読み込みボタンで、確認せずに読み込み直す）
   useNoPullToRefresh();
   // 試合が始まったら、ページの一番上（上部バー）から表示する。
   // オンライン対戦は待合室と同じ画面のまま切り替わるので、待合室で下の「対戦開始」へスクロールした位置が残ってしまう。
@@ -126,7 +125,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
               </button>
             </span>
           )}
-          <button className="reload-btn" onClick={() => (ctl.reloadWithoutConfirm ? reloadPage() : setReloading(true))} title="画面を再読み込み" aria-label="画面を再読み込み">
+          <button className="reload-btn" onClick={reloadPage} title="画面を再読み込み" aria-label="画面を再読み込み">
             <ReloadIcon />
           </button>
           {ctl.leave && !ctl.pause && !finished && (
@@ -196,19 +195,6 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             {/* オンライン対戦には一時停止がないので、効果音・振動の切り替えはここに置く */}
             <FeelToggles />
             <button onClick={ctl.leave}>退出する</button>
-          </div>
-        </div>
-      )}
-
-      {reloading && (
-        <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="再読み込みの確認">
-          <div className="pause-card">
-            <div className="pause-title">再読み込みしますか？</div>
-            <p className="hint">表示がおかしいときに使います。試合はそのまま続きから再開しますが、描きかけの線や道は消えることがあります。</p>
-            <button className="primary big" onClick={reloadPage} autoFocus>
-              再読み込みする
-            </button>
-            <button onClick={() => setReloading(false)}>やめる</button>
           </div>
         </div>
       )}

@@ -126,12 +126,8 @@ test('試合中は引っぱって更新を止めて右上の再読み込みボ�
   await startCpu(page, { timer: false });
   await expect(html).toHaveClass(/no-pull/);
 
-  // 再読み込みボタン → 確認 → タイトルを挟まずに同じ試合へ戻る
-  await page.getByRole('button', { name: '画面を再読み込み' }).click();
-  await page.getByRole('button', { name: 'やめる' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: '画面を再読み込み' }).click();
-  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '再読み込みする' }).click()]);
+  // 再読み込みボタン → 確認せずに読み込み直し、タイトルを挟まずに同じ試合へ戻る
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '画面を再読み込み' }).click()]);
   await expect(page.getByLabel('ターン 1/12')).toBeVisible();
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
 

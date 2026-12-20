@@ -78,8 +78,6 @@ export interface RaceController {
   readonly left?: readonly PlayerId[];
   /** 試合の途中で退出する（オンライン対戦。抜けた席はCPUが引き継ぐ） */
   readonly leave?: (() => void) | undefined;
-  /** 再読み込みのボタンで確認を出さない（オンライン対戦：試合はサーバーが進めるので、読み込み直してもすぐ戻れる） */
-  readonly reloadWithoutConfirm?: boolean | undefined;
 }
 
 /** 実行の再生途中のパケット */

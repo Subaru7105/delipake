@@ -677,6 +677,26 @@ legend { color: var(--muted); padding: 0 6px; }
 @keyframes cp-pulse { to { stroke-width: 8; } }
 .checkpoint.passed { opacity: 0.35; }
 .race-packet { transition: transform 240ms ease-out; }
+/* 実行中の疾走の演出：進んだ道に残る光の帯と、パケットの後ろへ流れる風の線（1歩ぶん＝約0.3秒で消える） */
+.dash-trail { stroke-linecap: round; stroke-dasharray: 1; opacity: 0; animation: 460ms ease-out; }
+.dash-trail.glow { animation-name: dash-glow; }
+.dash-trail.core { animation-name: dash-core; }
+/* パケットを追いかけて伸び（パケットの移動と同じ0.24秒）、細くなりながら消える */
+@keyframes dash-glow {
+  0% { opacity: 0.75; stroke-dashoffset: 1; stroke-width: 20; }
+  52% { opacity: 0.6; stroke-dashoffset: 0; stroke-width: 14; }
+  100% { opacity: 0; stroke-dashoffset: 0; stroke-width: 4; }
+}
+@keyframes dash-core {
+  0% { opacity: 0.9; stroke-dashoffset: 1; stroke-width: 6; }
+  52% { opacity: 0.7; stroke-dashoffset: 0; stroke-width: 4; }
+  100% { opacity: 0; stroke-dashoffset: 0; stroke-width: 1; }
+}
+.speed-lines { stroke: #e0f2fe; stroke-width: 3; stroke-linecap: round; opacity: 0; animation: speed-lines 360ms ease-out; }
+@keyframes speed-lines {
+  0% { opacity: 0.9; transform: translateX(10px); }
+  100% { opacity: 0; transform: translateX(-12px); }
+}
 .route-start { animation: route-start 1s linear infinite; }
 @keyframes route-start { to { stroke-dashoffset: -28; } }
 .route.editing .route-head-ring { animation: pulse 1s ease-in-out infinite; }
@@ -774,6 +794,7 @@ button.trap-status.recall { min-height: 30px; background: transparent; color: va
   .demo-finger, .demo-stick-knob { transition: none; }
   .tutorial-btn, .aim-arrow, .goal-ring { animation: none; }
   .race-packet { transition: none; }
+  .dash-trail, .speed-lines { animation: none; display: none; }
   .checkpoint.next .checkpoint-box, .route-start, .route.editing .route-head-ring, .edge-virus { animation: none; }
 }
 

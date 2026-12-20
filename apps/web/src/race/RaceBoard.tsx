@@ -142,6 +142,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const draftAdds = build?.adds ?? [];
   const myColor = playerStyle(me).color;
   const myPacket = packets.find((p) => p.player === me);
+  const dashes = useDashes(packets);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -822,6 +823,27 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
               <RoutePath points={myRoute} color={myColor} editing={mode === 'route'} />
             )}
 
+            {/* 疾走の残像：直前の点から今の点まで、進んだ向きに伸びて消える光の帯（実行中、1歩進むたび） */}
+            <g pointerEvents="none">
+              {[...dashes].map(([player, d]) => (
+                // 外側はプレイヤーの色の光、内側は白い芯（同じ色の道の上でも見えるように）
+                <g key={`${player}-${d.seq}`}>
+                  {(['glow', 'core'] as const).map((part) => (
+                    <line
+                      key={part}
+                      className={`dash-trail ${part}`}
+                      x1={toPx(d.from.x)}
+                      y1={toPx(d.from.y)}
+                      x2={toPx(d.to.x)}
+                      y2={toPx(d.to.y)}
+                      pathLength={1}
+                      stroke={part === 'glow' ? playerStyle(player).color : '#ffffff'}
+                    />
+                  ))}
+                </g>
+              ))}
+            </g>
+
             {/* パケット */}
             <g>
               {packets.map((p) => {
@@ -835,6 +857,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     className="packet race-packet"
                     style={{ transform: `translate(${toPx(p.position.x) + dx}px, ${toPx(p.position.y) + dy}px)` }}
                   >
+                    {dashes.get(p.player) && !p.trapped && <SpeedLines key={dashes.get(p.player)!.seq} dash={dashes.get(p.player)!} />}
                     {p.player === me && !p.finished && (
                       <circle className="active-ring" r={30} fill="none" stroke={st.color} strokeWidth={3} />
                     )}
@@ -1060,6 +1083,53 @@ export function RoutePath({ points, color, editing }: { points: readonly Point[]
       <g transform={`translate(${toPx(last.x)} ${toPx(last.y)}) rotate(${angle})`}>
         {editing && <circle className="route-head-ring" r={34} fill="none" stroke={color} strokeWidth={3} />}
         <path d="M 26 0 L -6 -20 L 0 0 L -6 20 Z" fill={color} stroke="#0b0f1a" strokeWidth={4} strokeLinejoin="round" filter="url(#glow-box)" />
+      </g>
+    </g>
+  );
+}
+
+/** 1歩ぶんの移動（疾走の演出に使う）。seq は歩くたびに増え、演出を最初から再生し直すための key にする */
+interface Dash {
+  readonly from: Point;
+  readonly to: Point;
+  readonly seq: number;
+}
+
+/**
+ * パケットが隣の点へ1歩進んだら、その向きを覚えておく（実行フェーズで疾走の演出を出すため）。
+ * 隣でない動き（ウイルスで中継局へ戻る・ターンの切り替わり）は演出しない
+ */
+function useDashes(packets: readonly RacePacketView[]): ReadonlyMap<PlayerId, Dash> {
+  const prev = useRef(new Map<PlayerId, Point>());
+  const [dashes, setDashes] = useState<ReadonlyMap<PlayerId, Dash>>(new Map());
+  useLayoutEffect(() => {
+    const moved: [PlayerId, Point, Point][] = [];
+    for (const p of packets) {
+      const before = prev.current.get(p.player);
+      if (before && Math.abs(before.x - p.position.x) + Math.abs(before.y - p.position.y) === 1) {
+        moved.push([p.player, before, p.position]);
+      }
+      prev.current.set(p.player, p.position);
+    }
+    if (moved.length === 0) return;
+    setDashes((cur) => {
+      const next = new Map(cur);
+      for (const [player, from, to] of moved) next.set(player, { from, to, seq: (cur.get(player)?.seq ?? 0) + 1 });
+      return next;
+    });
+  }, [packets]);
+  return dashes;
+}
+
+/** 進む向きの後ろへ流れる3本の風の線（パケットの絵の後ろに重ねる） */
+function SpeedLines({ dash }: { dash: Dash }) {
+  const angle = (Math.atan2(dash.to.y - dash.from.y, dash.to.x - dash.from.x) * 180) / Math.PI;
+  return (
+    <g transform={`rotate(${angle})`} pointerEvents="none">
+      <g className="speed-lines">
+        <line x1={-26} y1={-11} x2={-48} y2={-11} />
+        <line x1={-30} y1={0} x2={-60} y2={0} />
+        <line x1={-26} y1={11} x2={-44} y2={11} />
       </g>
     </g>
   );

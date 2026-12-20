@@ -778,7 +778,6 @@ button.trap-status.recall { min-height: 30px; background: transparent; color: va
 }
 
 /* ---------- オンライン ---------- */
-.room-badge { font-weight: 700; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 0.85rem; }
 .conn-banner {
   position: fixed; top: 0; left: 0; right: 0; z-index: 10;
   background: #7c2d12; color: #fed7aa; text-align: center; padding: 6px; font-size: 0.9rem;

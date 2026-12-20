@@ -25,7 +25,7 @@ export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onB
     return (
       <>
         {statusBanner}
-        <RaceScreen ctl={ctl} badge={<span className="room-badge">#{view.code}</span>} />
+        <RaceScreen ctl={ctl} />
       </>
     );
   }

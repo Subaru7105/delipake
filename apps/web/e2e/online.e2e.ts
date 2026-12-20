@@ -61,8 +61,16 @@ test('ルームを作り、招待リンクで入り、CPUを足して1ターン�
   await host.getByRole('button', { name: '対戦開始' }).click();
   for (const page of [host, guest]) {
     await expect(page.locator('.phase-panel.tone-build')).toContainText('ルート構築', { timeout: 15_000 });
-    await expect(page.locator('.room-badge')).toHaveText(`#${code}`);
+    // 試合中はルームコードを出さず、右上の「退出」まで画面に収まる
+    await expect(page.getByText(`#${code}`)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '試合から退出' })).toBeInViewport({ ratio: 1 });
+    // 待合室で下へスクロールしていても、試合は一番上（上部バー）から表示する
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   }
+
+  // オンライン対戦の再読み込みは確認を出さずにすぐ読み込み直し、同じ試合へ戻る
+  await Promise.all([guest.waitForEvent('load'), guest.getByRole('button', { name: '画面を再読み込み' }).click()]);
+  await expect(guest.locator('.phase-panel.tone-build')).toContainText('ルート構築', { timeout: 15_000 });
 
   // 2人とも終えると、CPUを待たずに次へ進み、実行の後に2ターン目になる
   await Promise.all([playTurn(host), playTurn(guest)]);

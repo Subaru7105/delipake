@@ -1,5 +1,5 @@
 import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, virusReach, type PlayerId, type RaceState } from '@delipake/core';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { FeelToggles } from '../feel/FeelToggles';
@@ -16,8 +16,8 @@ import type { RaceController } from './controller';
 /** 実行が終わったとき、自分のコマから「次の地点まであと何本・何歩」の吹き出しを出しておく時間（遊びながら調整する） */
 export const PLAN_NOTE_MS = 2000;
 
-/** レース画面。badge はロゴの横に出す（オンライン対戦のルームコード） */
-export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactNode }) {
+/** レース画面（CPU対戦・オンライン対戦で共通） */
+export function RaceScreen({ ctl }: { ctl: RaceController }) {
   const { race, me, names } = ctl;
   const nameOf = useCallback((id: PlayerId) => names.get(id) ?? playerStyle(id).name, [names]);
   const executing = ctl.execution !== null;
@@ -72,6 +72,12 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
   // 画面の再読み込みの確認。試合中は「引っぱって更新」を止めるので、その代わりのボタン
   const [reloading, setReloading] = useState(false);
   useNoPullToRefresh();
+  // 試合が始まったら、ページの一番上（上部バー）から表示する。
+  // オンライン対戦は待合室と同じ画面のまま切り替わるので、待合室で下の「対戦開始」へスクロールした位置が残ってしまう。
+  // 新しいブラウザの scrollTo は Promise を返すので、矢印関数の省略形で書かない
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   const lowTime = mode !== 'view' && ctl.remainingMs !== null && ctl.remainingMs > 0 && ctl.remainingMs <= WARN_MS;
   useOnce(lowTime, `low-${race.turn}-${phase}`, feelWarn);
@@ -107,7 +113,6 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
       <div className="head">
         <header className="topbar">
           <span className="logo">DELIPAKE</span>
-          {badge}
           <span className="round compact" aria-label={`ターン ${race.turn}/${race.config.maxTurns}`}>
             T{race.turn}/{race.config.maxTurns}
           </span>
@@ -121,7 +126,7 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
               </button>
             </span>
           )}
-          <button className="reload-btn" onClick={() => setReloading(true)} title="画面を再読み込み" aria-label="画面を再読み込み">
+          <button className="reload-btn" onClick={() => (ctl.reloadWithoutConfirm ? reloadPage() : setReloading(true))} title="画面を再読み込み" aria-label="画面を再読み込み">
             <ReloadIcon />
           </button>
           {ctl.leave && !ctl.pause && !finished && (

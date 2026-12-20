@@ -17,18 +17,18 @@ primary_region = "nrt" # 東京
   internal_port = 8787
   force_https = true
   # ルームはサーバーのメモリにだけあるので、マシンは1台で動かす（fly scale count 1）。
-  # 誰もつないでいないときは止めて料金を抑え、アクセスがあれば自動で起動する（起動に数秒かかる）。
-  # 止まるのは接続が1本もないときだけなので、遊んでいる途中のルームは消えない。
-  # 公開して起動の待ち時間をなくしたくなったら、min_machines_running = 1 にする。
-  auto_stop_machines = "stop"
+  # 最初の接続で起動を待たせないよう、自動では止めずに常に1台動かしておく。
+  # 費用を抑えたくなったら auto_stop_machines = "stop"・min_machines_running = 0 に戻す
+  # （接続が1本もないときだけ止まり、次のアクセスで数秒かけて起動する）。
+  auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 0
+  min_machines_running = 1
 
   [http_service.concurrency]
-    # 1接続＝1人。測った重さ（1接続あたり約0.1MB）から、512MB のマシンで余裕を持たせた値
+    # 1接続＝1人。測った重さ（1接続あたり約0.1MB）から、256MB のマシンで余裕を持たせた値
     type = "connections"
-    soft_limit = 800
-    hard_limit = 1200
+    soft_limit = 400
+    hard_limit = 600
 
   [[http_service.checks]]
     grace_period = "10s"
@@ -39,4 +39,4 @@ primary_region = "nrt" # 東京
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  memory = "256mb"

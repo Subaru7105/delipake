@@ -552,7 +552,7 @@ legend { color: var(--muted); padding: 0 6px; }
 .segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .segmented .on { border-color: var(--accent); color: var(--accent); }
 .feel-toggles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.feel-toggles button { min-height: 40px; font-size: 0.9rem; color: var(--muted); }
+.feel-toggles button { min-height: 40px; padding: 6px 8px; font-size: 0.9rem; color: var(--muted); white-space: nowrap; }
 .feel-toggles button.on { border-color: var(--accent); color: var(--accent); }
 .toggle { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .toggle input { width: 20px; height: 20px; }

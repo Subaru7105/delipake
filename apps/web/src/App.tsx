@@ -1,5 +1,4 @@
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
-import { FeelToggles } from './feel/FeelToggles';
 import { PacketSprite } from './components/PacketSprite';
 import { ONLINE_ENABLED } from './config';
 import { markTutorialSeen, tutorialSeen } from './game/tutorial';
@@ -165,8 +164,6 @@ function TitleScreen(props: {
         CPU対戦
         <small>あなた以外はCPUが操作</small>
       </button>
-
-      <FeelToggles />
     </div>
   );
 }

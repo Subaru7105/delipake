@@ -2,6 +2,7 @@ import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, virusReach, type Playe
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
 import { PauseOverlay } from '../components/game/PauseOverlay';
+import { FeelToggles } from '../feel/FeelToggles';
 import { reloadPage, useNoPullToRefresh } from '../components/pageReload';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
@@ -187,6 +188,8 @@ export function RaceScreen({ ctl, badge }: { ctl: RaceController; badge?: ReactN
             <button className="primary big" onClick={() => setLeaving(false)} autoFocus>
               続ける
             </button>
+            {/* オンライン対戦には一時停止がないので、効果音・振動の切り替えはここに置く */}
+            <FeelToggles />
             <button onClick={ctl.leave}>退出する</button>
           </div>
         </div>

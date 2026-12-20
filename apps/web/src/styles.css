@@ -181,11 +181,26 @@ button.big { font-size: 1.25rem; padding: 16px; }
 }
 .history-text { font-size: 0.8rem; }
 .topbar button, .history button { white-space: nowrap; }
-/* 幅の狭い縦画面：上部を1行に収める */
-@media (max-width: 400px) {
-  .logo { letter-spacing: 0.06em; font-size: 0.9rem; }
+/* ボタンは縮めず、幅が足りないときはロゴの方を縮める（右端の一時停止・退出がはみ出して押せなくならないように） */
+.topbar > * { flex: none; }
+.topbar > .logo { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; }
+/* スマホの縦画面：ボタンの文字を隠し、上部を1行に収める（再読み込み・一時停止まで並ぶので、幅の広いスマホでも隠す） */
+@media (max-width: 520px) {
   .history-text { display: none; }
   .history button { padding: 4px 10px; }
+  .topbar { gap: 6px; }
+}
+@media (max-width: 400px) {
+  .logo { letter-spacing: 0.06em; font-size: 0.9rem; }
+  .topbar { gap: 4px; }
+  .history { gap: 4px; }
+  .history button { padding: 4px 8px; }
+  .topbar .reload-btn, .topbar .pause-btn { min-width: 40px; padding: 4px 8px; }
+  .topbar .leave-btn { padding: 4px 8px; }
+}
+/* とても狭い画面（幅320px級）：オンライン対戦はルームコードの札も並ぶので、ロゴを隠してボタンを収める */
+@media (max-width: 340px) {
+  .topbar > .logo { display: none; }
 }
 
 .board-col { grid-area: board; min-width: 0; }

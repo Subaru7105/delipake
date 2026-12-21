@@ -37,6 +37,8 @@ export interface ServerOptions {
   readonly store?: UserStore;
   /** /api/stats を見るための鍵（省略時は /api/stats を使えない） */
   readonly statsKey?: string;
+  /** 開発者のアカウントのユーザID（8桁。プロフィールに dev を付ける） */
+  readonly devUserIds?: readonly string[];
   readonly apiLimits?: Partial<ApiLimits>;
   /** エラーの記録と通知。省略時は記録しない */
   readonly errors?: ErrorMonitor;
@@ -45,7 +47,7 @@ export interface ServerOptions {
 export function createGameServer(opts: ServerOptions = {}): { http: Server; manager: RoomManager } {
   const manager = new RoomManager({ ...DEFAULT_ROOM_OPTIONS, ...opts.room }, opts.limits, Date.now, opts.store ?? null);
   const serveStatic = opts.webRoot ? createStaticHandler(opts.webRoot) : null;
-  const api = opts.store ? createApiHandler(opts.store, { statsKey: opts.statsKey, limits: opts.apiLimits ?? {}, errors: opts.errors }) : null;
+  const api = opts.store ? createApiHandler(opts.store, { statsKey: opts.statsKey, devUserIds: opts.devUserIds, limits: opts.apiLimits ?? {}, errors: opts.errors }) : null;
 
   /** 接続元。プロキシの後ろなら X-Forwarded-For の先頭（直接公開ならヘッダーは偽れるので信用しない） */
   const clientOf = (req: IncomingMessage): string => {

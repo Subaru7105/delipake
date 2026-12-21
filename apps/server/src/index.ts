@@ -18,6 +18,8 @@ const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL('../data/', import
 const store = new UserStore(join(dataDir, 'delipake.db'));
 // /api/stats（アクティブユーザー数）を見る鍵。設定しなければ /api/stats は使えない
 const statsKey = process.env.STATS_KEY;
+/** 開発者のアカウントのユーザID（カンマ区切り。プロフィールの顔の絵が黒い段ボールになる） */
+const devUserIds = (process.env.DEV_USER_IDS ?? '').split(',').map((s) => s.trim()).filter((s) => /^\d{8}$/.test(s));
 
 // エラーの記録（同じファイルの errors 表）と、Discord への通知（ALERT_WEBHOOK_URL に Webhook の URL を設定したときだけ）
 const webhook = process.env.ALERT_WEBHOOK_URL ?? '';
@@ -38,7 +40,7 @@ process.on('unhandledRejection', (e) => {
   void errors.reportServer(e, 'unhandled rejection');
 });
 
-const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, errors, ...(statsKey ? { statsKey } : {}) });
+const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, errors, devUserIds, ...(statsKey ? { statsKey } : {}) });
 
 http.listen(port, host, () => {
   console.log(`DELIPAKE server listening on http://${host}:${port} (ws: ${WS_PATH})`);

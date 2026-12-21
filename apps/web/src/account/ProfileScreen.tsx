@@ -48,7 +48,7 @@ function ProfileBody({ profile }: { profile: Extract<ReturnType<typeof useAccoun
     <>
       <section className="profile-card">
         <svg className="profile-avatar" viewBox="-24 -24 48 48" aria-hidden="true">
-          <PacketSprite tapeColor={PLAYER_STYLES[0]!.color} pixel={3.5} />
+          <PacketSprite tapeColor={PLAYER_STYLES[0]!.color} pixel={3.5} {...(profile.dev ? { variant: 'dev' as const } : {})} />
         </svg>
         <div className="profile-who">
           <div className="profile-name">{profile.name}</div>

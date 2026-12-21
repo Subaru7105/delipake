@@ -183,6 +183,8 @@ export interface AccountProfile {
   readonly wins: number;
   /** 別の端末へ引き継ぐためのコード（本人以外に見せない。使うと新しいコードに変わる） */
   readonly transferCode: string;
+  /** 開発者のアカウント（サーバーの設定 DEV_USER_IDS に載っているユーザID）。プロフィールの顔の絵が黒い段ボールになる */
+  readonly dev?: true;
 }
 
 /** アカウントを作ったとき・引き継いだときの返事 */

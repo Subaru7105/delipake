@@ -53,12 +53,22 @@ class HttpError extends Error {
 
 export function createApiHandler(
   store: UserStore,
-  opts: { readonly statsKey?: string | undefined; readonly limits?: Partial<ApiLimits>; readonly errors?: ErrorMonitor | undefined } = {},
+  opts: {
+    readonly statsKey?: string | undefined;
+    /** 開発者のアカウントのユーザID（プロフィールに dev を付ける） */
+    readonly devUserIds?: readonly string[] | undefined;
+    readonly limits?: Partial<ApiLimits>;
+    readonly errors?: ErrorMonitor | undefined;
+  } = {},
 ): (req: IncomingMessage, res: ServerResponse, client: string) => Promise<void> {
   const limits = { ...DEFAULT_API_LIMITS, ...opts.limits };
   const accounts = new WindowLimiter(limits.accountsPerClient, limits.windowMs);
   const transfers = new WindowLimiter(limits.transfersPerClient, limits.windowMs);
   const errorReports = new WindowLimiter(limits.errorsPerClient, limits.windowMs);
+  const devIds = new Set(opts.devUserIds ?? []);
+  /** 本人に返すプロフィール（開発者なら dev を付ける） */
+  const present = (profile: AccountProfile): AccountProfile => (devIds.has(profile.userId) ? { ...profile, dev: true } : profile);
+  const presentSession = (s: AccountSession): AccountSession => ({ ...s, profile: present(s.profile) });
   const keyOk = (url: URL) => !!opts.statsKey && sameSecret(url.searchParams.get('key') ?? '', opts.statsKey);
 
   const route = async (req: IncomingMessage, client: string): Promise<[number, unknown]> => {
@@ -72,14 +82,14 @@ export function createApiHandler(
       return [201, created];
     }
     if (path === '/api/me' && method === 'GET') {
-      return [200, authorize(req).profile satisfies AccountProfile];
+      return [200, present(authorize(req).profile) satisfies AccountProfile];
     }
     if (path === '/api/me/name' && method === 'PUT') {
       const user = authorize(req);
       const body = await readJson(req);
       const name = typeof body.name === 'string' ? normalizeName(body.name) : null;
       if (!name) throw new HttpError(400, 'invalid_name');
-      return [200, store.rename(user.id, name)!.profile];
+      return [200, present(store.rename(user.id, name)!.profile)];
     }
     if (path === '/api/me/cpu-bonus' && method === 'POST') {
       const user = authorize(req);
@@ -98,7 +108,7 @@ export function createApiHandler(
       const body = await readJson(req);
       const moved = typeof body.code === 'string' ? store.redeemTransfer(body.code) : null;
       if (!moved) throw new HttpError(404, 'transfer_not_found');
-      return [200, moved];
+      return [200, presentSession(moved)];
     }
     if (path === '/api/stats' && method === 'GET') {
       if (!keyOk(url)) throw new HttpError(404, 'not_found');

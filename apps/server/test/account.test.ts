@@ -405,6 +405,20 @@ describe('アカウントの HTTP API', () => {
     expect(again.body).toEqual({ gained: 0, xp: CPU_BONUS_XP, levelBefore: 1, levelAfter: 1, note: 'cpu_done' });
   });
 
+  it('開発者のユーザIDに載っている人だけ、プロフィールに dev が付く', async () => {
+    const devStore = new UserStore(':memory:');
+    const dev = devStore.create();
+    const other = devStore.create();
+    const { http } = createGameServer({ store: devStore, devUserIds: [dev.profile.userId] });
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/api/me`;
+    const me = async (token: string) => (await (await fetch(url, { headers: { authorization: `Bearer ${token}` } })).json()) as AccountProfile;
+    expect((await me(dev.token)).dev).toBe(true);
+    expect((await me(other.token)).dev).toBeUndefined();
+    await new Promise<void>((r) => http.close(() => r()));
+    devStore.close();
+  });
+
   it('引継ぎコードの総当たりは回数で止める', async () => {
     const tries = [];
     for (let i = 0; i < 4; i++) tries.push((await call('/api/transfer', { method: 'POST', body: JSON.stringify({ code: 'AAAA-AAAA-AAAA' }) })).status);

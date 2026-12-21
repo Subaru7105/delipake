@@ -17,6 +17,7 @@ const IGNORED = [
   /^Load failed$/i, // 通信が切れたときの fetch（オンライン対戦はつなぎ直す）
   /^Failed to fetch$/i,
   /^NetworkError/i,
+  /window\.ethereum/, // iPhone の Brave などが自分で差し込む暗号資産ウォレットの処理（このゲームとは関係ない）
 ];
 const EXTENSION_URL = /(chrome|moz|safari(-web)?)-extension:\/\//;
 

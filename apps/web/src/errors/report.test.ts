@@ -10,6 +10,8 @@ describe('画面のエラーの報告', () => {
     expect(shouldReport('Failed to fetch')).toBe(false);
     expect(shouldReport('Error: x', 'at y (chrome-extension://abc/content.js:1:1)')).toBe(false);
     expect(shouldReport('  ')).toBe(false);
+    // iPhone の Brave が差し込むウォレットの処理
+    expect(shouldReport("TypeError: undefined is not an object (evaluating 'window.ethereum.selectedAddress = undefined')", 'global code@https://delipake.fly.dev/:1:16')).toBe(false);
   });
 
   it('送る中身は文言・スタック・場所（クエリなし）・ブラウザ・版だけ', () => {

@@ -285,11 +285,33 @@ function WaitingRoom(props: {
 
   return (
     <>
-      <div className="room-code">
-        <span>ルームコード</span>
-        <strong>{view.code}</strong>
+      <div className="room-code-wrap">
+        <div className="room-code">
+          <span>ルームコード</span>
+          <strong>{view.code}</strong>
+          <button
+            className={`copy-btn${copied ? ' done' : ''}`}
+            onClick={copy}
+            aria-label="招待リンクをコピー"
+            title="招待リンクをコピー"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {copied ? (
+                <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              ) : (
+                <>
+                  <rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M15.5 5.5v-.5a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 5v8A1.5 1.5 0 0 0 6 14.5h.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </>
+              )}
+            </svg>
+          </button>
+        </div>
+        {/* 何がコピーされたか（コードではなく招待リンク）をここで伝える。高さが変わらないよう枠の下に重ねて出す */}
+        <p className={`copy-note${copied ? ' show' : ''}`} role="status">
+          {copied ? '招待リンクをコピーしました' : ''}
+        </p>
       </div>
-      <button onClick={copy}>{copied ? 'コピーしました' : '招待リンクをコピー'}</button>
       <div className="room-visibility">
         <span className={`vis-tag ${view.visibility}`}>{VISIBILITY_LABEL[view.visibility]}のルーム</span>
         {isHost && (

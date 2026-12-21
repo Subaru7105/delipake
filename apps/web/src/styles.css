@@ -853,9 +853,18 @@ input[type='text'], .field input, .code-input {
 .join-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .code-input { text-align: center; letter-spacing: 0.4em; font-weight: 800; font-size: 1.2rem; text-transform: uppercase; }
 
-.room-code { display: grid; gap: 4px; background: var(--panel); border: 2px dashed var(--accent); border-radius: 14px; padding: 14px; }
-.room-code span { color: var(--muted); font-size: 0.85rem; }
-.room-code strong { font-size: 2.4rem; letter-spacing: 0.35em; color: var(--accent); text-shadow: 0 0 14px #22d3ee88; padding-left: 0.35em; }
+/* ルームコード：見出し・コード・コピーのマークを1行に。コピー後の一言は枠の下に重ねて、画面をガタつかせない */
+.room-code-wrap { position: relative; }
+.room-code { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; background: var(--panel); border: 2px dashed var(--accent); border-radius: 14px; padding: 2px 2px 2px 14px; min-height: 56px; }
+.room-code span { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.room-code strong { font-size: 1.7rem; line-height: 1; letter-spacing: 0.3em; padding-left: 0.3em; text-align: center; color: var(--accent); text-shadow: 0 0 14px #22d3ee88; white-space: nowrap; }
+button.copy-btn { width: 48px; height: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: var(--accent); border-radius: 10px; }
+button.copy-btn svg { width: 22px; height: 22px; }
+button.copy-btn:active { transform: scale(0.92); }
+button.copy-btn.done { color: #4ade80; }
+.copy-note { position: absolute; left: 50%; top: calc(100% - 11px); transform: translateX(-50%); margin: 0; padding: 2px 10px; border-radius: 999px; background: var(--panel); border: 1px solid #4ade8088; white-space: nowrap; font-size: 0.75rem; color: var(--text); opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 1; }
+.copy-note.show { opacity: 1; }
+.copy-note:empty { display: none; }
 
 .players.lobby li { grid-template-columns: 40px minmax(0, 1fr) auto; min-height: 52px; }
 .players.lobby li.offline { opacity: 0.5; }

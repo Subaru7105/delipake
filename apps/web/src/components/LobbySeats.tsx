@@ -32,9 +32,9 @@ export function LobbySeats({ seats, onAdd, emptyLabel = '参加待ち…' }: {
           <svg viewBox="-24 -24 48 48" className="lobby-sprite">
             <PacketSprite tapeColor={playerStyle(m.playerId).color} pixel={3.5} />
           </svg>
-          <span className="pname">
+          <span className="pname seat-name">
             {m.level !== undefined && <span className="level-tag">Lv.{m.level}</span>}
-            {m.name}
+            <span className="seat-name-text">{m.name}</span>
             {m.you && <span className="you">あなた</span>}
             {m.cpu && <span className="cpu-tag">CPU</span>}
           </span>

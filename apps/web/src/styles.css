@@ -868,6 +868,10 @@ button.copy-btn.done { color: #4ade80; }
 
 .players.lobby li { grid-template-columns: 40px minmax(0, 1fr) auto; min-height: 52px; }
 .players.lobby li.offline { opacity: 0.5; }
+/* 名前が長いときは名前だけを「…」で縮め、Lv.・あなた・CPU の札は切らない */
+.pname.seat-name { display: flex; align-items: center; min-width: 0; overflow: visible; }
+.seat-name > .level-tag, .seat-name > .you, .seat-name > .cpu-tag { flex: none; }
+.seat-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .players.lobby li.empty { grid-template-columns: minmax(0, 1fr) auto; color: var(--muted); border: 1px dashed var(--line); background: transparent; }
 .cpu-tag { margin-left: 6px; font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); vertical-align: middle; }
 button.small { min-height: 32px; padding: 4px 10px; font-size: 0.8rem; }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { decideRaceBuild, decideRaceRoute, isFinished, packetOf } from '@delipake/core';
-import { dailyXp, jstDay, levelOf, xpForRank, xpToNextLevel, type AccountProfile, type AccountSession, type RoomView, type ServerMessage } from '@delipake/protocol';
+import { CPU_BONUS_XP, dailyXp, jstDay, levelOf, xpForRank, xpToNextLevel, type AccountProfile, type AccountSession, type RoomView, type ServerMessage } from '@delipake/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
 import { DEFAULT_ROOM_OPTIONS } from '../src/room.js';
@@ -71,6 +71,23 @@ describe('UserStore', () => {
     const result = store.addResult(id, 10, false)!;
     expect(result.after.profile).toMatchObject({ xp: 40, games: 2, wins: 1 });
     expect(result.gained).toBe(10);
+  });
+
+  it('CPU対戦のボーナスは日本時間の1日に1回だけ。対戦数・1位の回数には数えない', () => {
+    // 1970-01-01 23:00 JST の少し前
+    now = 14 * 3600_000 - 60_000;
+    const { token } = store.create();
+    const id = store.byToken(token)!.id;
+    const first = store.claimCpuBonus(id, 15)!;
+    expect(first).toMatchObject({ gained: 15, already: false });
+    expect(first.after.profile).toMatchObject({ xp: 15, games: 0, wins: 0 });
+    const again = store.claimCpuBonus(id, 15)!;
+    expect(again).toMatchObject({ gained: 0, already: true });
+    expect(again.after.profile.xp).toBe(15);
+    // 日本時間で日付が変わると、また受け取れる
+    now += 2 * 3600_000;
+    expect(store.claimCpuBonus(id, 15)!.after.profile.xp).toBe(30);
+    expect(store.claimCpuBonus(999, 15)).toBeNull();
   });
 
   it('1日（日本時間）に経験値が満額付くのは10試合まで、20試合までは半分、その先は0。日付が変わると戻る', () => {
@@ -377,6 +394,15 @@ describe('アカウントの HTTP API', () => {
     expect(moved.status).toBe(200);
     expect((moved.body as unknown as AccountSession).profile.name).toBe('はこぶ');
     expect((await call('/api/me', { token })).status).toBe(401);
+  });
+
+  it('CPU対戦のボーナスは鍵が要り、2回目は0で cpu_done', async () => {
+    const { token } = (await call('/api/account', { method: 'POST' })).body as unknown as AccountSession;
+    expect((await call('/api/me/cpu-bonus', { method: 'POST' })).status).toBe(401);
+    const first = await call('/api/me/cpu-bonus', { method: 'POST', token });
+    expect(first.body).toEqual({ gained: CPU_BONUS_XP, xp: CPU_BONUS_XP, levelBefore: 1, levelAfter: 1 });
+    const again = await call('/api/me/cpu-bonus', { method: 'POST', token });
+    expect(again.body).toEqual({ gained: 0, xp: CPU_BONUS_XP, levelBefore: 1, levelAfter: 1, note: 'cpu_done' });
   });
 
   it('引継ぎコードの総当たりは回数で止める', async () => {

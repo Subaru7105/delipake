@@ -1,5 +1,7 @@
 import type { PlayerId } from '@delipake/core';
-import { levelOf, MIN_ACTIVE_TURNS, XP_FULL_GAMES_PER_DAY, XP_HALF_GAMES_PER_DAY, type MatchReward, type RewardNote } from '@delipake/protocol';
+import { CPU_BONUS_XP, levelOf, MIN_ACTIVE_TURNS, XP_FULL_GAMES_PER_DAY, XP_HALF_GAMES_PER_DAY, type MatchReward, type RewardNote } from '@delipake/protocol';
+import { XpBar } from '../../account/XpBar';
+import { useAnimatedXp } from '../../account/xpAnim';
 import { playerStyle } from '../../theme';
 
 export function ResultPanel(props: {
@@ -8,7 +10,7 @@ export function ResultPanel(props: {
   me: PlayerId | null;
   onRestart: (() => void) | null;
   waitingText: string | undefined;
-  /** この試合でもらった経験値（オンライン対戦で、アカウントで遊んだときだけ） */
+  /** この試合でもらった経験値（オンライン対戦で、アカウントで遊んだとき。CPU対戦は1日1回のボーナス） */
   reward?: MatchReward | null;
   onQuit: () => void;
 }) {
@@ -53,22 +55,43 @@ const REWARD_NOTES: Record<RewardNote, string> = {
   capped: `今日の経験値は上限（${XP_HALF_GAMES_PER_DAY}試合）に達しました。試合数と1位の回数は記録されます`,
   inactive: `自分で操作したターンが${MIN_ACTIVE_TURNS}回に届かなかったので、経験値は付きません`,
   solo: '自分で操作したアカウントの人が2人そろわなかったので、経験値は付きません',
+  cpu_done: `CPU対戦のボーナスは、今日はもう受け取りました。明日また +${CPU_BONUS_XP} EXP もらえます`,
 };
 
-/** もらった経験値と、次のレベルまでのバー（レベルが上がったら知らせる） */
+/** 結果が出てから、バーが伸び始めるまでの間（順位を先に見てもらう） */
+const REWARD_DELAY_MS = 500;
+
+/**
+ * もらった経験値と、次のレベルまでのバー。
+ * もらう前の長さから伸ばし、数字も数え上げる。レベルが上がったところで「レベルアップ！」を出す
+ */
 function RewardBox({ reward }: { reward: MatchReward }) {
-  const lv = levelOf(reward.xp);
-  const up = reward.levelAfter > reward.levelBefore;
+  const from = reward.xp - reward.gained;
+  const shown = useAnimatedXp(from, reward.xp, REWARD_DELAY_MS);
+  const lv = levelOf(shown);
+  const up = lv.level > reward.levelBefore;
+  const done = shown >= reward.xp;
+  const finalLv = levelOf(reward.xp);
+  const summary =
+    `${reward.kind === 'cpu' ? '今日のCPU対戦ボーナス ' : ''}経験値 +${reward.gained}。` +
+    (reward.levelAfter > reward.levelBefore ? `レベルアップ、レベル${reward.levelAfter}。` : `レベル${reward.levelAfter}。`) +
+    `次のレベルまで あと${finalLv.need - finalLv.into}。`;
   return (
-    <div className={`reward${up ? ' level-up' : ''}`} role="status">
-      <div className="reward-head">
-        <span className="reward-gain">+{reward.gained} EXP</span>
-        <span className="reward-level">{up ? `レベルアップ！ Lv.${reward.levelBefore} → Lv.${reward.levelAfter}` : `Lv.${lv.level}`}</span>
+    <div className={`reward${up ? ' level-up' : ''}${done && reward.gained > 0 ? ' done' : ''}`}>
+      <p className="sr-only" role="status">
+        {summary}
+      </p>
+      {reward.kind === 'cpu' && <div className="reward-kind" aria-hidden="true">今日のCPU対戦ボーナス</div>}
+      <div className="reward-head" aria-hidden="true">
+        <span className="reward-gain">+{shown - from} EXP</span>
+        <span className="reward-level" key={up ? 'up' : 'lv'}>
+          {up ? `レベルアップ！ Lv.${reward.levelBefore} → Lv.${lv.level}` : `Lv.${lv.level}`}
+        </span>
       </div>
-      <div className="xp-bar" aria-label={`次のレベルまで ${lv.need - lv.into} EXP`}>
-        <div className="xp-fill" style={{ transform: `scaleX(${lv.into / lv.need})` }} />
+      <XpBar xp={shown} />
+      <div className="reward-next" aria-hidden="true">
+        次のレベルまで あと {lv.need - lv.into} EXP
       </div>
-      <div className="reward-next">次のレベルまで あと {lv.need - lv.into} EXP</div>
       {reward.note && <p className="reward-note">{REWARD_NOTES[reward.note]}</p>}
     </div>
   );

@@ -1,4 +1,4 @@
-import type { AccountProfile, AccountSession } from '@delipake/protocol';
+import type { AccountProfile, AccountSession, CpuBonus } from '@delipake/protocol';
 import { useSyncExternalStore } from 'react';
 
 /**
@@ -107,6 +107,22 @@ export function refreshAccount(): void {
 export async function renameAccount(name: string): Promise<void> {
   const profile = await api<AccountProfile>('/api/me/name', { method: 'PUT', body: JSON.stringify({ name }) }, loadAccountToken());
   set({ status: 'ready', profile });
+}
+
+/**
+ * CPU対戦を最後まで遊んだボーナスを受け取る（日本時間の1日に1回。2回目からは gained が0で note が 'cpu_done'）。
+ * アカウントがない・つながらないときは null
+ */
+export async function claimCpuBonus(): Promise<CpuBonus | null> {
+  const token = loadAccountToken();
+  if (!token) return null;
+  try {
+    const bonus = await api<CpuBonus>('/api/me/cpu-bonus', { method: 'POST' }, token);
+    if (state.status === 'ready') set({ status: 'ready', profile: { ...state.profile, xp: bonus.xp } });
+    return bonus;
+  } catch {
+    return null;
+  }
 }
 
 /** 引継ぎコードで、この端末へアカウントを移す（今のこの端末のアカウントからは離れる） */

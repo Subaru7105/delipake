@@ -13,6 +13,7 @@ import { MAX_PLAYERS, MIN_PLAYERS, RACE_BOTS } from '@delipake/protocol';
 import { PLAYER_STYLES } from './theme';
 import { RaceScreen } from './race/RaceScreen';
 import { BUILD_MS, ROUTE_MS, useRaceGame } from './race/useRaceGame';
+import { useCpuBonus } from './race/useCpuBonus';
 import { loadCpuGame, type CpuSave } from './race/cpuSave';
 import { takeReloadResume, useNoPullToRefresh } from './components/pageReload';
 
@@ -30,6 +31,8 @@ export function App() {
     ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : tutorialSeen() ? 'title' : 'tutorial',
   );
   const cpu = useRaceGame();
+  // CPU対戦を最後まで遊んだら、1日1回の経験値ボーナス（アカウントがあるオンライン版だけ）
+  const cpuReward = useCpuBonus(mode === 'cpu' ? cpu.controller : null, ONLINE_ENABLED);
   // CPU対戦の再読み込みボタンで読み込み直したときは、タイトルを挟まずに続きから再開する
   // （オンライン対戦は、保存してある参加情報で自動でつなぎ直す）
   useLayoutEffect(() => {
@@ -67,6 +70,7 @@ export function App() {
       <RaceScreen
         ctl={{
           ...ctl,
+          reward: cpuReward,
           quit: () => { ctl.quit(); setMode('title'); },
           end: () => { ctl.end?.(); setMode('title'); },
         }}

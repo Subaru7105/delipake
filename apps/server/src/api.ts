@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { AccountProfile, AccountSession } from '@delipake/protocol';
+import { CPU_BONUS_XP, levelOf, type AccountProfile, type AccountSession, type CpuBonus } from '@delipake/protocol';
 import type { ErrorMonitor } from './errors.js';
 import { WindowLimiter } from './limits.js';
 import type { UserStore } from './store.js';
@@ -12,6 +12,7 @@ import { normalizeName } from './validate.js';
  *   POST /api/account          アカウントを作る → AccountSession
  *   GET  /api/me               自分のプロフィール（Authorization: Bearer <token>）→ AccountProfile
  *   PUT  /api/me/name          名前を変える { name } → AccountProfile
+ *   POST /api/me/cpu-bonus     CPU対戦を最後まで遊んだボーナス（1日1回）→ CpuBonus
  *   POST /api/transfer         引継ぎコードで、この端末へ移す { code } → AccountSession
  *   GET  /api/stats?key=...    アクティブユーザー数（STATS_KEY を設定したときだけ）
  *   GET  /api/stats/daily?key=...&days=30   日ごとの来た人数・新しいアカウント・オンライン対戦の数（管理ページのグラフ）
@@ -79,6 +80,18 @@ export function createApiHandler(
       const name = typeof body.name === 'string' ? normalizeName(body.name) : null;
       if (!name) throw new HttpError(400, 'invalid_name');
       return [200, store.rename(user.id, name)!.profile];
+    }
+    if (path === '/api/me/cpu-bonus' && method === 'POST') {
+      const user = authorize(req);
+      const claimed = store.claimCpuBonus(user.id, CPU_BONUS_XP)!;
+      const bonus: CpuBonus = {
+        gained: claimed.gained,
+        xp: claimed.after.profile.xp,
+        levelBefore: levelOf(claimed.before.profile.xp).level,
+        levelAfter: levelOf(claimed.after.profile.xp).level,
+        ...(claimed.already ? { note: 'cpu_done' as const } : {}),
+      };
+      return [200, bonus];
     }
     if (path === '/api/transfer' && method === 'POST') {
       if (!transfers.take(client)) throw new HttpError(429, 'rate_limited');

@@ -17,6 +17,17 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-21-cpu-bonus',
+    date: '2026-12-21',
+    tag: 'new',
+    title: 'CPU対戦でも1日1回、経験値がもらえます',
+    body: [
+      'CPU対戦を最後まで遊ぶと、1日1回 +15 EXP のボーナスがもらえます（順位に関係なく同じです。日付は日本時間で変わります）。',
+      'もらった経験値は、結果画面でバーが伸びて見えます。プロフィールでも、前に開いたときから増えた分だけバーが伸びます。',
+    ],
+    online: true,
+  },
+  {
     id: '2026-12-20-moods',
     date: '2026-12-20',
     tag: 'new',

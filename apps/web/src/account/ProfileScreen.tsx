@@ -1,12 +1,18 @@
-import { MAX_NAME_LENGTH, levelOf } from '@delipake/protocol';
-import { useState } from 'react';
+import { CPU_BONUS_XP, MAX_NAME_LENGTH, levelOf } from '@delipake/protocol';
+import { useEffect, useState } from 'react';
 import { PacketSprite } from '../components/PacketSprite';
 import { PLAYER_STYLES } from '../theme';
 import { accountErrorText, redeemTransferCode, refreshAccount, renameAccount, useAccount } from './account';
+import { XpBar } from './XpBar';
+import { loadSeenXp, saveSeenXp, useAnimatedXp, xpStartFor } from './xpAnim';
+
+/** 画面を開いてから、バーが伸び始めるまでの間 */
+const PROFILE_XP_DELAY_MS = 350;
 
 /**
  * プロフィール：名前（最初は自動で決まる。変えられる）・ユーザID・レベルと経験値・成績・引継ぎコード。
- * 経験値はオンライン対戦の順位でたまる（CPU対戦ではたまらない）。
+ * 経験値はオンライン対戦の順位でたまる（CPU対戦は1日1回のボーナス）。
+ * 前にこの画面を見たときから増えた分は、バーを前の長さから伸ばして見せる。
  */
 export function ProfileScreen({ onBack }: { onBack: () => void }) {
   const account = useAccount();
@@ -31,7 +37,13 @@ export function ProfileScreen({ onBack }: { onBack: () => void }) {
 }
 
 function ProfileBody({ profile }: { profile: Extract<ReturnType<typeof useAccount>, { status: 'ready' }>['profile'] }) {
-  const lv = levelOf(profile.xp);
+  // 前にこの画面で見た経験値（この端末に覚えておく）から、今の値まで伸ばす
+  const [start] = useState(() => xpStartFor(loadSeenXp(profile.userId), profile.xp));
+  useEffect(() => saveSeenXp(profile.userId, profile.xp), [profile.userId, profile.xp]);
+  const shown = useAnimatedXp(start, profile.xp, PROFILE_XP_DELAY_MS);
+  const lv = levelOf(shown);
+  const finalLv = levelOf(profile.xp);
+  const leveledUp = lv.level > levelOf(start).level;
   return (
     <>
       <section className="profile-card">
@@ -42,18 +54,24 @@ function ProfileBody({ profile }: { profile: Extract<ReturnType<typeof useAccoun
           <div className="profile-name">{profile.name}</div>
           <div className="profile-id">ユーザID {profile.userId}</div>
         </div>
-        <div className="profile-level" aria-label={`レベル ${lv.level}`}>
+        <div className={`profile-level${leveledUp ? ' up' : ''}`} key={lv.level} aria-label={`レベル ${finalLv.level}`}>
           <small>Lv.</small>
           {lv.level}
         </div>
       </section>
 
       <section className="profile-xp">
-        <div className="xp-bar" aria-hidden="true">
-          <div className="xp-fill" style={{ transform: `scaleX(${lv.into / lv.need})` }} />
-        </div>
+        {start < profile.xp && (
+          <div className="profile-gain" aria-label={`前回から 経験値 +${profile.xp - start}`}>
+            前回から <strong aria-hidden="true">+{shown - start} EXP</strong>
+            {leveledUp && <span className="profile-gain-up" aria-hidden="true">レベルアップ！</span>}
+          </div>
+        )}
+        <XpBar xp={shown} />
         <div className="profile-xp-text">
-          <span>次のレベルまで あと {lv.need - lv.into} EXP</span>
+          <span aria-label={`次のレベルまで あと ${finalLv.need - finalLv.into} EXP`}>
+            <span aria-hidden="true">次のレベルまで あと {lv.need - lv.into} EXP</span>
+          </span>
           <span>合計 {profile.xp} EXP</span>
         </div>
         <div className="profile-stats">
@@ -64,7 +82,9 @@ function ProfileBody({ profile }: { profile: Extract<ReturnType<typeof useAccoun
             1位 <strong>{profile.wins}</strong> 回
           </span>
         </div>
-        <p className="hint small">経験値は、アカウントの2人以上で遊んだオンライン対戦の順位でたまります（CPU対戦ではたまりません）。</p>
+        <p className="hint small">
+          経験値は、アカウントの2人以上で遊んだオンライン対戦の順位でたまります。CPU対戦は、最後まで遊ぶと1日1回 +{CPU_BONUS_XP} EXP のボーナスがもらえます。
+        </p>
       </section>
 
       <NameForm current={profile.name} />

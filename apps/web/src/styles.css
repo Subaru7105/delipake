@@ -928,15 +928,33 @@ fieldset .toggle { margin: 12px 0; }
   font-size: 1.05rem; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 /* 経験値のバー（プロフィールと結果画面） */
-.xp-bar { width: 100%; height: 10px; border-radius: 999px; background: #24304f; overflow: hidden; }
-.xp-fill { height: 100%; background: linear-gradient(90deg, #facc15, #fde047); transform-origin: left; transition: transform 0.8s ease-out; }
+.xp-bar { position: relative; width: 100%; height: 10px; border-radius: 999px; background: #24304f; overflow: hidden; }
+/* 長さは画面の側で少しずつ変える（CSS の transition を付けると、レベルが上がって0に戻るときに逆向きに縮んで見える） */
+.xp-fill { height: 100%; background: linear-gradient(90deg, #facc15, #fde047); transform-origin: left; }
+/* レベルが上がった瞬間：満タンのバーが白く光って消える */
+.xp-burst { position: absolute; inset: 0; border-radius: inherit; background: #fffbe6; animation: xp-burst 0.6s ease-out forwards; pointer-events: none; }
+@keyframes xp-burst { from { opacity: 0.95; } to { opacity: 0; } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* プロフィール：前に見たときから増えた分 */
+.profile-gain { display: flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 0.85rem; }
+.profile-gain strong { color: #fde047; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.profile-gain-up { color: #fde047; font-weight: 800; animation: level-up 0.8s ease-out 2; }
+.profile-level.up { animation: level-pop 0.5s ease-out; }
+@keyframes level-pop { 40% { transform: scale(1.35); } }
 /* 結果画面：もらった経験値 */
 .reward { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #fde04766; border-radius: 12px; background: #fde0470f; }
 .reward-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.reward-gain { font-size: 1.2rem; font-weight: 800; color: #fde047; }
-.reward-level { font-size: 0.9rem; font-weight: 800; }
+.reward-kind { color: #fde047; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.04em; }
+.reward-gain { font-size: 1.2rem; font-weight: 800; color: #fde047; font-variant-numeric: tabular-nums; }
+.reward.done .reward-gain { animation: gain-pop 0.45s ease-out; }
+@keyframes gain-pop { 40% { transform: scale(1.18); } }
+.reward-gain { display: inline-block; transform-origin: left center; }
+.reward-level { display: inline-block; font-size: 0.9rem; font-weight: 800; transform-origin: right center; }
 .reward.level-up .reward-level { color: #fde047; animation: level-up 0.8s ease-out 2; }
 .reward-next { color: var(--muted); font-size: 0.8rem; }
 .reward-note { margin: 4px 0 0; color: #fbbf24; font-size: 0.8rem; line-height: 1.5; }
 @keyframes level-up { 50% { transform: scale(1.12); } }
-@media (prefers-reduced-motion: reduce) { .xp-fill { transition: none; } .reward.level-up .reward-level { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .reward.level-up .reward-level, .reward.done .reward-gain, .xp-burst, .profile-gain-up, .profile-level.up { animation: none; }
+  .xp-burst { display: none; }
+}

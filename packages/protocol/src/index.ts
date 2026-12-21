@@ -169,7 +169,7 @@ export type ServerMessage =
 
 // ---------- アカウント・経験値・レベル ----------
 // アカウントは登録なしで作る（端末に秘密の鍵 token を保存）。別の端末へは引継ぎコードで移す。
-// 経験値はオンライン対戦の順位でたまる（CPU対戦ではたまらない）。HTTP の /api/* で読み書きする。
+// 経験値はオンライン対戦の順位でたまる（CPU対戦は1日1回のボーナスだけ）。HTTP の /api/* で読み書きする。
 
 /** プロフィール（本人にだけ返す） */
 export interface AccountProfile {
@@ -198,11 +198,30 @@ export interface AccountSession {
  * - capped：今日の上限に達したので0（XP_HALF_GAMES_PER_DAY を超えた。試合数・1位の回数は数える）
  * - inactive：自分で操作したターンが少なかったので0（試合数にも数えない）
  * - solo：自分で操作したアカウントの人が2人そろわなかったので0（試合数にも数えない）
+ * - cpu_done：CPU対戦のボーナスは今日もう受け取ったので0
  */
-export type RewardNote = 'half' | 'capped' | 'inactive' | 'solo';
+export type RewardNote = 'half' | 'capped' | 'inactive' | 'solo' | 'cpu_done';
+
+/**
+ * CPU対戦のボーナス：最後まで遊ぶと、日本時間の1日に1回だけもらえる経験値（順位に関係なく同じ）。
+ * CPU対戦は端末の中だけで動き、サーバーは結果を確かめられないので、順位では変えず、量もオンライン対戦の最下位（10）に近い少なめにする
+ */
+export const CPU_BONUS_XP = 15;
+
+/** CPU対戦のボーナスを受け取ったときの返事（POST /api/me/cpu-bonus） */
+export interface CpuBonus {
+  readonly gained: number;
+  readonly xp: number;
+  readonly levelBefore: number;
+  readonly levelAfter: number;
+  /** 今日もう受け取っていたら 'cpu_done'（gained は0） */
+  readonly note?: 'cpu_done';
+}
 
 /** 試合でもらった経験値 */
 export interface MatchReward {
+  /** CPU対戦のボーナスなら 'cpu'（オンライン対戦は付けない） */
+  readonly kind?: 'cpu';
   readonly rank: number;
   readonly gained: number;
   /** もらった後の経験値の合計 */

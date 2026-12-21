@@ -12,6 +12,7 @@ import { dailyXp, jstDay, type AccountProfile, type AccountSession, type RewardN
  * - 最後に来た日（last_seen）で、アクティブユーザー数を数える
  * - 管理ページのグラフのため、日本時間の日ごとに「来た人」（activity）と「オンライン対戦の数」（match_days）を数える
  * - 経験値の1日の上限のため、日本時間の日付（xp_day）と、その日に経験値の対象になった試合数（xp_day_games）を持つ
+ * - CPU対戦のボーナスを最後に受け取った日本時間の日付（cpu_bonus_day）を持つ（1日1回）
  */
 
 /** 引継ぎコードの文字（読み間違えやすい 0/O, 1/I/L を除く）。4文字×3組＝12文字 */
@@ -35,6 +36,14 @@ export interface RecordedResult {
   /** 1日の上限を当てたあとの、実際に足した経験値 */
   readonly gained: number;
   readonly note?: Extract<RewardNote, 'half' | 'capped'>;
+}
+
+/** CPU対戦のボーナスを受け取ったときの返事。今日もう受け取っていたら gained は0で already が true */
+export interface ClaimedBonus {
+  readonly before: StoredUser;
+  readonly after: StoredUser;
+  readonly gained: number;
+  readonly already: boolean;
 }
 
 /** 日本時間の1日の数字（管理ページのグラフ用） */
@@ -88,6 +97,7 @@ interface Row {
   transfer_code: string;
   xp_day: string;
   xp_day_games: number;
+  cpu_bonus_day: string;
 }
 
 const toUser = (row: Row): StoredUser => ({
@@ -124,7 +134,8 @@ export class UserStore {
         created_at INTEGER NOT NULL,
         last_seen INTEGER NOT NULL,
         xp_day TEXT NOT NULL DEFAULT '',
-        xp_day_games INTEGER NOT NULL DEFAULT 0
+        xp_day_games INTEGER NOT NULL DEFAULT 0,
+        cpu_bonus_day TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS users_last_seen ON users (last_seen);
     `);
@@ -132,6 +143,7 @@ export class UserStore {
     const columns = new Set((this.db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map((c) => c.name));
     if (!columns.has('xp_day')) this.db.exec("ALTER TABLE users ADD COLUMN xp_day TEXT NOT NULL DEFAULT ''");
     if (!columns.has('xp_day_games')) this.db.exec('ALTER TABLE users ADD COLUMN xp_day_games INTEGER NOT NULL DEFAULT 0');
+    if (!columns.has('cpu_bonus_day')) this.db.exec("ALTER TABLE users ADD COLUMN cpu_bonus_day TEXT NOT NULL DEFAULT ''");
     // 日ごとの記録。表がなかったら作り、今あるアカウントの「最後に来た日」「作った日」を来た日として入れておく
     const hadActivity = !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'activity'").get();
     this.db.exec(`
@@ -236,6 +248,23 @@ export class UserStore {
         )
         .run(gained, won ? 1 : 0, now, day, gamesToday + 1, id);
       return { before: toUser(row), after: this.byId(id)!, gained, ...(note ? { note } : {}) };
+    })();
+  }
+
+  /**
+   * CPU対戦のボーナスを渡す（日本時間の1日に1回。今日もう渡していたら足さない）。
+   * 対戦数・1位の回数には数えない（プロフィールの成績はオンライン対戦だけ）
+   */
+  claimCpuBonus(id: number, amount: number): ClaimedBonus | null {
+    return this.db.transaction((): ClaimedBonus | null => {
+      const row = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as Row | undefined;
+      if (!row) return null;
+      const now = this.now();
+      const day = jstDay(now);
+      const before = toUser(row);
+      if (row.cpu_bonus_day === day) return { before, after: before, gained: 0, already: true };
+      this.db.prepare('UPDATE users SET xp = xp + ?, last_seen = ?, cpu_bonus_day = ? WHERE id = ?').run(amount, now, day, id);
+      return { before, after: this.byId(id)!, gained: amount, already: false };
     })();
   }
 

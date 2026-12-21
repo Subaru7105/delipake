@@ -24,14 +24,12 @@ export function markTutorialSeen(): void {
   }
 }
 
-// ---------- 慣れた人向け：チュートリアルをタイトル左上のアイコンへ移す ----------
+// ---------- タイトル左上のアイコン（チュートリアルの入口）と、その説明の吹き出し ----------
 
-/** このレベルになったら、タイトル中央の大きなチュートリアルのボタンをやめ、左上（お知らせの右）のアイコンにする */
-export const TUTORIAL_CORNER_LEVEL = 2;
-/** 移したあと、「ここに移動しました」の吹き出しを出すタイトル画面の回数（1回だと読まずに進んでしまうことがあるので2回） */
+/** 「チュートリアルは、ここからいつでも見られます」の吹き出しを出すタイトル画面の回数（1回だと読まずに進んでしまうことがあるので2回） */
 export const MOVED_HINT_VIEWS = 2;
 
-/** 移したあとにタイトル画面を出した回数（この端末に保存）。まだ移していなければ null */
+/** タイトル画面を出した回数（この端末に保存。吹き出しの回数を数える）。まだ一度も出していなければ null */
 const CORNER_KEY = 'delipake.tutorial-corner.v1';
 
 export function tutorialCornerViews(storage: Pick<Storage, 'getItem'> | null = safeStorage()): number | null {
@@ -43,7 +41,7 @@ export function tutorialCornerViews(storage: Pick<Storage, 'getItem'> | null = s
   }
 }
 
-/** タイトル画面を1回出したことを数え、今回が何回目かを返す（初めてなら、ここで「移した」ことになる） */
+/** タイトル画面を1回出したことを数え、今回が何回目かを返す */
 export function countTutorialCornerView(storage: Pick<Storage, 'getItem' | 'setItem'> | null = safeStorage()): number {
   const next = (tutorialCornerViews(storage) ?? 0) + 1;
   try {

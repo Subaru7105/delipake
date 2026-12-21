@@ -30,11 +30,14 @@ const reducedMotion = (): boolean => {
 /**
  * タイトル画面のいちばん下で、CPUどうしの試合（盤面だけ）を自動で流す。
  * 試合はその場で作るので毎回ちがう。画面の外にあるとき・別のタブのときは止める。
- * 動きを減らす設定の端末では、試合の終わりの盤面を止めた絵で出す。
+ * 動きを減らす設定の端末（Windows の「アニメーション効果」オフなど）では、勝手には動かさず、
+ * 試合の終わりの盤面を止めた絵で出して「▶ 再生」を置く（押したら流す）。
  */
 export function TitleReplay() {
   const ref = useRef<HTMLDivElement>(null);
   const reduced = useMemo(reducedMotion, []);
+  // 動きを減らす設定の端末では、押されるまで止めておく
+  const [playing, setPlaying] = useState(() => !reducedMotion());
   const [round, setRound] = useState(0);
   const [match, setMatch] = useState<readonly DemoTurn[] | null>(null);
   const [pos, setPos] = useState({ turn: 0, played: 0 });
@@ -76,7 +79,7 @@ export function TitleReplay() {
 
   // 1歩ずつ進める
   useEffect(() => {
-    if (!match || !visible || reduced) return;
+    if (!match || !visible || !playing) return;
     const turn = match[pos.turn]!;
     let delay: number;
     let step: () => void;
@@ -92,19 +95,36 @@ export function TitleReplay() {
     }
     const id = setTimeout(step, delay);
     return () => clearTimeout(id);
-  }, [match, pos, visible, reduced]);
+  }, [match, pos, visible, playing]);
 
   const last = match ? match.length - 1 : 0;
-  const shown = match ? (reduced ? { turn: last, played: match[last]!.frames.length } : pos) : null;
+  const shown = match ? (playing ? pos : { turn: last, played: match[last]!.frames.length }) : null;
   const turn = match && shown ? match[shown.turn]! : null;
   const executing = !!turn && !!shown && shown.played < turn.frames.length;
 
   return (
     <section className="title-replay" ref={ref} aria-label="CPUどうしの対戦（デモ）">
-      <div className="title-replay-head" aria-hidden="true">
-        <span className="title-replay-tag">DEMO</span>
-        CPUどうしの対戦
-        {turn && <span className="title-replay-turn">ターン {turn.base.turn}</span>}
+      <div className="title-replay-head">
+        <span className="title-replay-tag" aria-hidden="true">
+          DEMO
+        </span>
+        <span aria-hidden="true">CPUどうしの対戦</span>
+        {reduced && !playing && match && (
+          <button
+            className="small title-replay-play"
+            onClick={() => {
+              setPos({ turn: 0, played: 0 });
+              setPlaying(true);
+            }}
+          >
+            ▶ 再生
+          </button>
+        )}
+        {turn && (
+          <span className="title-replay-turn" aria-hidden="true">
+            ターン {turn.base.turn}
+          </span>
+        )}
       </div>
       <div className="title-replay-board" aria-hidden="true">
         {turn && shown && (

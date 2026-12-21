@@ -6,8 +6,6 @@ import {
   countTutorialCornerView,
   markTutorialSeen,
   MOVED_HINT_VIEWS,
-  TUTORIAL_CORNER_LEVEL,
-  tutorialCornerViews,
   tutorialSeen,
 } from './game/tutorial';
 import { loadSession } from './online/connection';
@@ -158,7 +156,7 @@ function TitleScreen(props: {
       <div className="title-top">
         <div className="title-top-left">
           <NewsButton online={ONLINE_ENABLED} />
-          {corner.moved && <TutorialCornerButton onClick={props.onTutorial} hint={corner.hint} onCloseHint={corner.closeHint} />}
+          <TutorialCornerButton onClick={props.onTutorial} hint={corner.hint} onCloseHint={corner.closeHint} />
         </div>
         {ONLINE_ENABLED && <ProfileChip onClick={props.onProfile} />}
       </div>
@@ -181,12 +179,6 @@ function TitleScreen(props: {
         </button>
       )}
 
-      {!corner.moved && (
-        <button className="big tutorial-btn" onClick={props.onTutorial}>
-          <span aria-hidden="true">📖</span> チュートリアル
-          <small>遊び方を図解で見る</small>
-        </button>
-      )}
 
       {ONLINE_ENABLED ? (
         <button className="primary big" onClick={() => props.onOnline()}>
@@ -210,28 +202,23 @@ function TitleScreen(props: {
 }
 
 /**
- * Lv.2 になったら、タイトル中央のチュートリアルのボタンをやめて、左上（お知らせの右）のアイコンにする。
- * 一度移したらこの端末では戻さない（読み込み中にボタンが出たり消えたりしないよう、移したことを保存しておく）。
- * 移してからタイトル画面を出した2回目までは「ここに移動しました」の吹き出しを出す
+ * チュートリアルの入口は、タイトル左上（お知らせの右）のアイコン。初めて開いたときはタイトルより先にチュートリアルを見せるので、
+ * 中央に大きなボタンは置かない。そのあとタイトル画面を出した2回目までは「ここからいつでも見られます」の吹き出しを出す
  */
-function useTutorialCorner(): { moved: boolean; hint: boolean; closeHint: () => void } {
-  const account = useAccount(ONLINE_ENABLED);
-  const level = account.status === 'ready' ? levelOf(account.profile.xp).level : 0;
-  const [stored] = useState(tutorialCornerViews);
-  const moved = ONLINE_ENABLED && (stored !== null || level >= TUTORIAL_CORNER_LEVEL);
-  // 今回のタイトル画面が、移してから何回目か（1回の表示で1回だけ数える）
+function useTutorialCorner(): { hint: boolean; closeHint: () => void } {
+  // 今回のタイトル画面が何回目か（1回の表示で1回だけ数える）
   const [view, setView] = useState<number | null>(null);
   const counted = useRef(false);
   useEffect(() => {
-    if (!moved || counted.current) return;
+    if (counted.current) return;
     counted.current = true;
     setView(countTutorialCornerView());
-  }, [moved]);
+  }, []);
   const [closed, setClosed] = useState(false);
-  return { moved, hint: view !== null && view <= MOVED_HINT_VIEWS && !closed, closeHint: () => setClosed(true) };
+  return { hint: view !== null && view <= MOVED_HINT_VIEWS && !closed, closeHint: () => setClosed(true) };
 }
 
-/** タイトル左上の、チュートリアルのボタン（本の形）と、移動したことを知らせる吹き出し */
+/** タイトル左上の、チュートリアルのボタン（本の形）と、その説明の吹き出し（押すと消える） */
 function TutorialCornerButton({ onClick, hint, onCloseHint }: { onClick: () => void; hint: boolean; onCloseHint: () => void }) {
   return (
     <div className="tutorial-corner">
@@ -247,11 +234,11 @@ function TutorialCornerButton({ onClick, hint, onCloseHint }: { onClick: () => v
         </svg>
       </button>
       {hint && (
-        <button className="corner-hint" onClick={onCloseHint} aria-label="チュートリアルはここに移動しました（とじる）">
-          チュートリアルは
+        <div className="corner-hint" role="note" onClick={onCloseHint}>
+          チュートリアルは、
           <br />
-          ここに移動しました
-        </button>
+          ここからいつでも見られます
+        </div>
       )}
     </div>
   );

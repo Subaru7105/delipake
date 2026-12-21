@@ -10,6 +10,7 @@ import { dailyXp, jstDay, type AccountProfile, type AccountSession, type RewardN
  * - 端末の秘密の鍵（token）は、そのまま保存せずハッシュだけ持つ
  * - 引継ぎコードは本人がプロフィールで見るので、そのまま持つ。使うと、鍵もコードも新しくなる（前の端末の鍵は使えなくなる）
  * - 最後に来た日（last_seen）で、アクティブユーザー数を数える
+ * - 管理ページのグラフのため、日本時間の日ごとに「来た人」（activity）と「オンライン対戦の数」（match_days）を数える
  * - 経験値の1日の上限のため、日本時間の日付（xp_day）と、その日に経験値の対象になった試合数（xp_day_games）を持つ
  */
 
@@ -35,6 +36,23 @@ export interface RecordedResult {
   readonly gained: number;
   readonly note?: Extract<RewardNote, 'half' | 'capped'>;
 }
+
+/** 日本時間の1日の数字（管理ページのグラフ用） */
+export interface DailyStats {
+  /** YYYY-MM-DD（日本時間） */
+  readonly day: string;
+  /** その日に来た人数（アカウントを使った人） */
+  readonly active: number;
+  /** その日に作られたアカウントの数 */
+  readonly newUsers: number;
+  /** その日に終わったオンライン対戦の数 */
+  readonly matches: number;
+}
+
+/** 日ごとの記録を残す日数（それより古いものは起動時に消す） */
+const KEEP_DAYS = 400;
+/** SQL で、ミリ秒の日時を日本時間の日付（YYYY-MM-DD）にする */
+const JST_DAY_SQL = (col: string) => `date(${col} / 1000 + 9 * 3600, 'unixepoch')`;
 
 export interface UserStats {
   readonly users: number;
@@ -114,6 +132,26 @@ export class UserStore {
     const columns = new Set((this.db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map((c) => c.name));
     if (!columns.has('xp_day')) this.db.exec("ALTER TABLE users ADD COLUMN xp_day TEXT NOT NULL DEFAULT ''");
     if (!columns.has('xp_day_games')) this.db.exec('ALTER TABLE users ADD COLUMN xp_day_games INTEGER NOT NULL DEFAULT 0');
+    // 日ごとの記録。表がなかったら作り、今あるアカウントの「最後に来た日」「作った日」を来た日として入れておく
+    const hadActivity = !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'activity'").get();
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS activity (day TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY (day, user_id)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS match_days (day TEXT PRIMARY KEY, matches INTEGER NOT NULL);
+    `);
+    if (!hadActivity) {
+      this.db.exec(`
+        INSERT OR IGNORE INTO activity (day, user_id) SELECT ${JST_DAY_SQL('last_seen')}, id FROM users;
+        INSERT OR IGNORE INTO activity (day, user_id) SELECT ${JST_DAY_SQL('created_at')}, id FROM users;
+      `);
+    }
+    const oldest = jstDay(this.now() - KEEP_DAYS * DAY_MS);
+    this.db.prepare('DELETE FROM activity WHERE day < ?').run(oldest);
+    this.db.prepare('DELETE FROM match_days WHERE day < ?').run(oldest);
+  }
+
+  /** 今日（日本時間）来たことを記録する */
+  private markActive(id: number): void {
+    this.db.prepare('INSERT OR IGNORE INTO activity (day, user_id) VALUES (?, ?)').run(jstDay(this.now()), id);
   }
 
   /** 新しいアカウントを作る（名前は自動で決める） */
@@ -129,6 +167,7 @@ export class UserStore {
             'INSERT INTO users (public_id, token_hash, transfer_code, name, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?)',
           )
           .run(publicId, hashToken(token), newTransferCode(), randomUserName(), now, now);
+        this.markActive(Number(info.lastInsertRowid));
         return { token, profile: this.byId(Number(info.lastInsertRowid))!.profile };
       } catch (e) {
         if (!(e instanceof Error) || !/UNIQUE/.test(e.message)) throw e;
@@ -142,6 +181,7 @@ export class UserStore {
     const row = this.db.prepare('SELECT * FROM users WHERE token_hash = ?').get(hashToken(token)) as Row | undefined;
     if (!row) return null;
     this.db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(this.now(), row.id);
+    this.markActive(row.id);
     return toUser(row);
   }
 
@@ -170,6 +210,7 @@ export class UserStore {
         this.db
           .prepare('UPDATE users SET token_hash = ?, transfer_code = ?, last_seen = ? WHERE id = ?')
           .run(hashToken(token), newTransferCode(), this.now(), row.id);
+        this.markActive(row.id);
         return { token, profile: this.byId(row.id)!.profile };
       } catch (e) {
         if (!(e instanceof Error) || !/UNIQUE/.test(e.message)) throw e;
@@ -205,6 +246,27 @@ export class UserStore {
       (this.db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen >= ?').get(now - sinceMs) as { n: number }).n;
     const users = (this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
     return { users, day: count(DAY_MS), week: count(7 * DAY_MS), month: count(30 * DAY_MS) };
+  }
+
+  /** オンライン対戦が1つ終わったことを数える（アカウントがいなくても数える） */
+  countMatch(): void {
+    this.db
+      .prepare('INSERT INTO match_days (day, matches) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET matches = matches + 1')
+      .run(jstDay(this.now()));
+  }
+
+  /** 今日までの days 日分（日本時間、古い順）。記録のない日も0で入れる */
+  daily(days: number): DailyStats[] {
+    const n = Math.max(1, Math.min(KEEP_DAYS, Math.floor(days)));
+    const today = this.now();
+    const list = Array.from({ length: n }, (_, i) => jstDay(today - (n - 1 - i) * DAY_MS));
+    const from = list[0]!;
+    const count = (sql: string) =>
+      new Map((this.db.prepare(sql).all(from) as { day: string; n: number }[]).map((r) => [r.day, r.n]));
+    const active = count('SELECT day, COUNT(*) AS n FROM activity WHERE day >= ? GROUP BY day');
+    const created = count(`SELECT ${JST_DAY_SQL('created_at')} AS day, COUNT(*) AS n FROM users WHERE ${JST_DAY_SQL('created_at')} >= ? GROUP BY day`);
+    const matches = count('SELECT day, matches AS n FROM match_days WHERE day >= ?');
+    return list.map((day) => ({ day, active: active.get(day) ?? 0, newUsers: created.get(day) ?? 0, matches: matches.get(day) ?? 0 }));
   }
 
   close(): void {

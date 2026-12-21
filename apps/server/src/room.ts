@@ -80,6 +80,8 @@ export interface FinishEntry {
 export interface RoomHooks {
   /** 試合が終わったら呼ぶ。返した経験値を、その人に知らせる（userId ごと） */
   readonly onFinish?: (entries: readonly FinishEntry[]) => ReadonlyMap<number, MatchReward>;
+  /** 試合が最後まで終わったら呼ぶ（経験値の有無にかかわらず。日ごとの対戦数を数える） */
+  readonly onMatchEnd?: () => void;
 }
 
 /** 経験値がたまるのは、アカウントで入った人がこの人数以上で始めた試合だけ（CPUだけを相手に稼げないように） */
@@ -521,7 +523,10 @@ export class Room {
       }
       this.startPhase();
       this.broadcast();
-      if (state.phase === 'finished') this.reward(state);
+      if (state.phase === 'finished') {
+        this.hooks.onMatchEnd?.();
+        this.reward(state);
+      }
     }, duration);
     this.broadcast();
   }

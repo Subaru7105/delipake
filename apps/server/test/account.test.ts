@@ -106,10 +106,32 @@ describe('UserStore', () => {
     const upgraded = new UserStore(path, () => now);
     try {
       expect(upgraded.addResult(1, 20, true)).toMatchObject({ gained: 20, after: { profile: { name: 'まえの人', xp: 90, games: 4 } } });
+      // 日ごとの記録の表もでき、今あるアカウントの「作った日・最後に来た日」（どちらも 1970-01-01）が入る
+      expect(upgraded.daily(1)[0]).toEqual({ day: '1970-01-01', active: 1, newUsers: 1, matches: 0 });
     } finally {
       upgraded.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('日ごと（日本時間）に、来た人数・新しいアカウント・オンライン対戦の数を数える。記録のない日も0で返す', () => {
+    now = Date.parse('2026-12-18T03:00:00Z'); // 日本時間 12/18 12:00
+    const a = store.create();
+    store.countMatch();
+    now = Date.parse('2026-12-20T14:00:00Z'); // 日本時間 12/20 23:00
+    store.byToken(a.token);
+    store.byToken(a.token); // 同じ日に何度来ても1人
+    const b = store.create();
+    store.countMatch();
+    store.countMatch();
+    now = Date.parse('2026-12-20T15:30:00Z'); // 日本時間 12/21 0:30
+    store.byToken(b.token);
+    expect(store.daily(4)).toEqual([
+      { day: '2026-12-18', active: 1, newUsers: 1, matches: 1 },
+      { day: '2026-12-19', active: 0, newUsers: 0, matches: 0 },
+      { day: '2026-12-20', active: 2, newUsers: 1, matches: 2 },
+      { day: '2026-12-21', active: 1, newUsers: 0, matches: 0 },
+    ]);
   });
 
   it('アクティブユーザー数は、最後に来た日時で数える', () => {
@@ -230,6 +252,8 @@ describe('オンライン対戦の経験値', () => {
       expect(reward?.gained).toBe(xpForRank(rankOf(seat) === 1 ? 1 : 2, 2));
       expect(store.byToken(session.token)!.profile).toMatchObject({ xp: reward!.xp, games: 1 });
     }
+    // 日ごとのオンライン対戦の数にも数える
+    expect(store.daily(1)[0]!.matches).toBe(1);
   });
 
   it('アカウントが1人だけの試合（相手がゲストやCPU）では、経験値はたまらない', () => {
@@ -365,5 +389,9 @@ describe('アカウントの HTTP API', () => {
     await call('/api/account', { method: 'POST' });
     expect((await call('/api/stats')).status).toBe(404);
     expect((await call('/api/stats?key=secret')).body).toMatchObject({ users: 1, day: 1 });
+    expect((await call('/api/stats/daily?days=3')).status).toBe(404);
+    const daily = (await call('/api/stats/daily?key=secret&days=3')).body as unknown as { active: number }[];
+    expect(daily).toHaveLength(3);
+    expect(daily.at(-1)).toMatchObject({ active: 1, newUsers: 1 });
   });
 });

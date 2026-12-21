@@ -75,7 +75,7 @@ export class RoomManager {
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     } while (this.rooms.has(code));
-    const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code), { onFinish: (entries) => this.reward(entries) });
+    const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code), { onFinish: (entries) => this.reward(entries), onMatchEnd: () => this.store?.countMatch() });
     room.initVisibility(visibility);
     this.rooms.set(code, room);
     return room;

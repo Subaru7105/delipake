@@ -93,6 +93,8 @@ interface Props {
   tour?: { readonly id: number; readonly goal: Point; readonly home: Point } | null;
   /** 自分のコマから出す短い吹き出し（id が変わるたびに出し直し、ms かけて消える） */
   packetNote?: { readonly id: number; readonly text: string; readonly ms: number } | null;
+  /** 実行で、道どおり進めた人（happy：♪）と、途中で止められた人（grumpy：もやもや）。コマの横に吹き出しで出す */
+  moods?: ReadonlyMap<PlayerId, Mood> | null;
   /** 図解用：操作しなくても、なぞり中の線・選んだ線（点）と吹き出しを表示する */
   demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null; readonly selectedNode?: Point | null };
   className?: string;
@@ -868,6 +870,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     {!p.finished && props.shields?.includes(p.player) && <ShieldBadge />}
                     {!p.finished && !props.shields?.includes(p.player) && props.shielded?.includes(p.player) && <ShieldBadge used />}
                     {props.cpu?.includes(p.player) && <CpuBadge offline={!!props.offline?.includes(p.player)} />}
+                    {props.moods?.get(p.player) && <MoodBubble mood={props.moods.get(p.player)!} below={p.position.y === 0} />}
                   </g>
                 );
               })}
@@ -1119,6 +1122,54 @@ function useDashes(packets: readonly RacePacketView[]): ReadonlyMap<PlayerId, Da
     });
   }, [packets]);
   return dashes;
+}
+
+export type Mood = 'happy' | 'grumpy';
+
+/** もやもや（からまった線）。決まった形にするため、読み込み時に1回だけ作る */
+const SCRIBBLE = (() => {
+  const pts: string[] = [];
+  // 丸い輪をずらしながら何周も重ねて、毛糸玉のようにからませる
+  for (let i = 0; i <= 140; i++) {
+    const t = (i / 140) * Math.PI * 2 * 3.3;
+    const x = 9 * Math.cos(t) + 4.6 * Math.cos(t * 0.37 + 1);
+    const y = 8.5 * Math.sin(t) + 4.6 * Math.sin(t * 0.29 + 2);
+    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return `M${pts.join('L')}`;
+})();
+
+/**
+ * コマの右上（いちばん上の列では右下）に出す、気分の吹き出し。
+ * happy：ご機嫌な「♪」（はずむ）。grumpy：不機嫌なもやもや（ぷるぷる震えて、湯気が上がる）
+ */
+function MoodBubble({ mood, below }: { mood: Mood; below: boolean }) {
+  const cy = below ? 36 : -36;
+  return (
+    <g className={`mood mood-${mood}`} transform={`translate(30, ${cy})`} pointerEvents="none" aria-hidden="true">
+      <g className="mood-pop">
+        {/* しっぽ（コマの方へ向ける） */}
+        <path className="mood-bubble" d={below ? 'M-15,-10 L-26,-25 L-4,-15 Z' : 'M-15,10 L-26,25 L-4,15 Z'} />
+        <circle className="mood-bubble" r={22} />
+        {mood === 'happy' ? (
+          // 八分音符（文字の「♪」は端末によって絵文字になるので、形で描く）
+          <g className="mood-note">
+            <ellipse cx={-4} cy={8} rx={6.2} ry={4.6} transform="rotate(-22 -4 8)" />
+            <rect x={0.6} y={-12} width={2.8} height={20} rx={1.2} />
+            <path d="M2,-13 C6,-10 11,-7 10,1 C9,-3 6,-5 2,-6 Z" />
+          </g>
+        ) : (
+          <>
+            <path className="mood-scribble" d={SCRIBBLE} />
+            <g className="mood-puffs">
+              <circle cx={16} cy={-21} r={3.2} />
+              <circle cx={22} cy={-28} r={2.2} />
+            </g>
+          </>
+        )}
+      </g>
+    </g>
+  );
 }
 
 /** 進む向きの後ろへ流れる3本の風の線（パケットの絵の後ろに重ねる） */

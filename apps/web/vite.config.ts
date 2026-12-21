@@ -22,6 +22,15 @@ export default defineConfig({
       '@delipake/protocol': src('../../packages/protocol/src/index.ts'),
     },
   },
+  build: {
+    rollupOptions: {
+      // 管理ページ（/admin）は、ゲームサーバーのあるサイト（オンライン対戦あり）でだけ作る。数字はサーバーから読むため
+      input: {
+        main: src('index.html'),
+        ...(process.env.VITE_ONLINE === 'off' ? {} : { admin: src('admin.html') }),
+      },
+    },
+  },
   server: { proxy },
   preview: { proxy },
 });

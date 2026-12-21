@@ -4,7 +4,7 @@ import { feedbackUrl, markNewsSeen, newsFor, seenNews, type NewsItem } from './n
 const TAG_TEXT: Record<NewsItem['tag'], string> = { new: '新機能', change: '変更', bug: '不具合', info: 'お知らせ' };
 
 /**
- * タイトル右上の、お知らせのボタン（ベルの形）。まだ見ていないお知らせがあれば点を出す。
+ * タイトル左上の、お知らせのボタン（ベルの形）。まだ見ていないお知らせがあれば点を出す。
  * 押すとお知らせの一覧をポップアップで出し、開いたら全部を見たことにする。
  */
 export function NewsButton({ online }: { online: boolean }) {

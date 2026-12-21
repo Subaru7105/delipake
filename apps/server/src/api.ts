@@ -14,6 +14,7 @@ import { normalizeName } from './validate.js';
  *   PUT  /api/me/name          名前を変える { name } → AccountProfile
  *   POST /api/transfer         引継ぎコードで、この端末へ移す { code } → AccountSession
  *   GET  /api/stats?key=...    アクティブユーザー数（STATS_KEY を設定したときだけ）
+ *   GET  /api/stats/daily?key=...&days=30   日ごとの来た人数・新しいアカウント・オンライン対戦の数（管理ページのグラフ）
  *   POST /api/errors           画面で起きたエラーを知らせる { message, stack?, path?, ua?, version? } → 204
  *   GET  /api/errors?key=...   記録したエラーの一覧（最近起きた順。STATS_KEY を設定したときだけ）
  */
@@ -89,6 +90,11 @@ export function createApiHandler(
     if (path === '/api/stats' && method === 'GET') {
       if (!keyOk(url)) throw new HttpError(404, 'not_found');
       return [200, store.stats()];
+    }
+    if (path === '/api/stats/daily' && method === 'GET') {
+      if (!keyOk(url)) throw new HttpError(404, 'not_found');
+      const days = Number(url.searchParams.get('days') ?? 30);
+      return [200, store.daily(Number.isFinite(days) ? Math.min(180, days) : 30)];
     }
     if (path === '/api/errors' && method === 'POST' && opts.errors) {
       // 上限を超えた分は、黙って捨てる（画面の側で知らせ直すことはしない）

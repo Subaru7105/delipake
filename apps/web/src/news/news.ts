@@ -17,6 +17,15 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-20-moods',
+    date: '2026-12-20',
+    tag: 'new',
+    title: 'コマが気分を見せるようになりました',
+    body: [
+      '実行で、決めた道を最後まで進めたコマは「♪」でご機嫌に。検問やウイルスで途中で止められたコマは、もやもやして不機嫌になります。',
+    ],
+  },
+  {
     id: '2026-12-20-xp-rules',
     date: '2026-12-20',
     tag: 'change',

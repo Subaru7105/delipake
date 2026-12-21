@@ -16,7 +16,7 @@ const TYPES: Record<string, string> = {
 
 /**
  * ビルド済みの Web クライアント（apps/web/dist）を配信する。
- * 存在しないパスは index.html を返す（SPA）。ルート外へのアクセスは拒否する。
+ * 存在しないパスは index.html を返す（SPA）。ただし同じ名前の .html があればそれ（/admin → admin.html）。ルート外へのアクセスは拒否する。
  */
 export function createStaticHandler(rootDir: string) {
   const root = resolve(rootDir);
@@ -40,7 +40,9 @@ export function createStaticHandler(rootDir: string) {
       return;
     }
 
-    const file = (await isFile(target)) ? target : join(root, 'index.html');
+    // 拡張子のないパスは、同じ名前の .html があればそれを返す（/admin → admin.html。管理ページ）
+    const page = !extname(target) && (await isFile(`${target}.html`)) ? `${target}.html` : null;
+    const file = (await isFile(target)) ? target : (page ?? join(root, 'index.html'));
     if (!(await isFile(file))) {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('web client is not built');
       return;

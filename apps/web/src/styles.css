@@ -308,6 +308,21 @@ button.big { font-size: 1.25rem; padding: 16px; }
 @keyframes note-life { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .packet-note { animation: none; } }
 
+/* 実行で道どおり進めた（♪）・止められた（もやもや）ときの、コマの横の吹き出し */
+.mood-bubble { fill: #f8fafc; stroke: #0b0f1a; stroke-width: 2.5; stroke-linejoin: round; }
+.mood-note { fill: #e11d74; }
+.mood-scribble { fill: none; stroke: #111827; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.mood-puffs circle { fill: #cbd5e1; stroke: #0b0f1a; stroke-width: 1; }
+.mood-pop { animation: mood-pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.mood-happy .mood-note { animation: mood-bounce 0.5s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+.mood-grumpy .mood-pop { animation: mood-pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1) both, mood-shake 0.16s linear 0.3s infinite; }
+.mood-puffs { animation: mood-puff 0.9s ease-out infinite; }
+@keyframes mood-pop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes mood-bounce { from { transform: translateY(2px) rotate(-8deg); } to { transform: translateY(-3px) rotate(8deg); } }
+@keyframes mood-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-1.2px) rotate(-2deg); } 75% { transform: translateX(1.2px) rotate(2deg); } }
+@keyframes mood-puff { from { transform: translateY(2px); opacity: 1; } to { transform: translateY(-6px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mood-pop, .mood-happy .mood-note, .mood-grumpy .mood-pop, .mood-puffs { animation: none; } }
+
 /* 選んだ線の横に出す吹き出しボタン（線の中央を基準に、指と線を隠さない側へ出す） */
 .edge-bubble {
   position: absolute; z-index: 5;
@@ -858,8 +873,8 @@ fieldset .toggle { margin: 12px 0; }
   font-size: 0.72rem; font-weight: 800; color: #0b0f1a; background: #fde047; line-height: 1.5;
 }
 .profile-chip .level-tag { margin-right: 0; }
-/* タイトル右上：お知らせとプロフィール */
-.title-top { align-self: stretch; display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
+/* タイトルの上：左にお知らせ、右にプロフィール */
+.title-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
 .title-top .profile-chip { align-self: auto; min-width: 0; }
 .news-btn { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; }
 .title-top .profile-chip { min-height: 40px; }

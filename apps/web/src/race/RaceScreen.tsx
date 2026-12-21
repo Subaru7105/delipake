@@ -1,4 +1,4 @@
-import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, virusReach, type PlayerId, type RaceState } from '@delipake/core';
+import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, virusReach, type PlayerId, type Point, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
 import { PauseOverlay } from '../components/game/PauseOverlay';
@@ -10,11 +10,34 @@ import { feelTrapCaught, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap, planToNextCheckpoint } from './draft';
-import { RaceBoard, type RaceBoardMode } from './RaceBoard';
+import { RaceBoard, type Mood, type RaceBoardMode } from './RaceBoard';
 import type { RaceController } from './controller';
 
 /** 実行が終わったとき、自分のコマから「次の地点まであと何本・何歩」の吹き出しを出しておく時間（遊びながら調整する） */
 export const PLAN_NOTE_MS = 2000;
+/** 実行が終わったあとも、気分の吹き出し（♪・もやもや）を出しておく時間。自分の吹き出しが消えてから、上の目安を出す */
+export const MOOD_AFTER_MS = 1400;
+
+/**
+ * 実行中の各コマの気分。道を最後まで（またはゴールまで）進めたら happy、
+ * 検問・ウイルス・盾で途中で止められたら grumpy。まだ動いている人と、動かない（その場で待つ）人は出さない
+ */
+export function executionMoods(
+  packets: readonly { readonly player: PlayerId; readonly position: Point; readonly finished: boolean; readonly trapped?: boolean }[],
+  routes: ReadonlyMap<PlayerId, readonly Point[]> | null,
+  stopped: readonly PlayerId[],
+): Map<PlayerId, Mood> {
+  const moods = new Map<PlayerId, Mood>();
+  if (!routes) return moods;
+  for (const p of packets) {
+    const route = routes.get(p.player);
+    if (!route || route.length < 2) continue;
+    const end = route.at(-1)!;
+    if (p.trapped || stopped.includes(p.player)) moods.set(p.player, 'grumpy');
+    else if (p.finished || (p.position.x === end.x && p.position.y === end.y)) moods.set(p.player, 'happy');
+  }
+  return moods;
+}
 
 /** レース画面（CPU対戦・オンライン対戦で共通） */
 export function RaceScreen({ ctl }: { ctl: RaceController }) {
@@ -47,20 +70,45 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
     [tourId], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  // 実行中、道どおり進めた人には ♪、途中で止められた人にはもやもやを出す。実行が終わっても少しだけ残す
+  const liveMoods = useMemo(
+    () => (executing ? executionMoods(ctl.packets, ctl.routes, [...ctl.infected, ...ctl.shielded]) : null),
+    [executing, ctl.packets, ctl.routes, ctl.infected, ctl.shielded],
+  );
+  const lastMoods = useRef<ReadonlyMap<PlayerId, Mood> | null>(null);
+  if (liveMoods) lastMoods.current = liveMoods;
+  const [afterMoods, setAfterMoods] = useState<ReadonlyMap<PlayerId, Mood> | null>(null);
+  useEffect(() => {
+    if (!afterMoods) return;
+    const t = window.setTimeout(() => setAfterMoods(null), MOOD_AFTER_MS);
+    return () => window.clearTimeout(t);
+  }, [afterMoods]);
+
   // 実行が終わって次の構築に入ったら、自分のコマから次の地点までの目安を少しだけ出す
+  // （自分の気分の吹き出しが出ているときは、それが消えてから）
   const [planNote, setPlanNote] = useState<{ id: number; text: string; ms: number } | null>(null);
   const noteId = useRef(0);
   const wasExecuting = useRef(executing);
+  const noteTimer = useRef<number | null>(null);
   useEffect(() => {
     const ended = wasExecuting.current && !executing;
     wasExecuting.current = executing;
-    if (!ended || race.phase !== 'build') return;
+    if (!ended) return;
+    const moods = lastMoods.current;
+    lastMoods.current = null;
+    setAfterMoods(moods && moods.size > 0 ? moods : null);
+    if (race.phase !== 'build') return;
     const plan = planToNextCheckpoint(race, me, EMPTY_BUILD);
     if (!plan) return;
     noteId.current += 1;
     const text = plan.missing === 0 ? `${plan.label}まで つながっている・${plan.steps}歩` : `${plan.label}まで あと${plan.missing}本・${plan.steps}歩`;
-    setPlanNote({ id: noteId.current, text, ms: PLAN_NOTE_MS });
+    const note = { id: noteId.current, text, ms: PLAN_NOTE_MS };
+    if (moods?.has(me)) noteTimer.current = window.setTimeout(() => setPlanNote(note), MOOD_AFTER_MS);
+    else setPlanNote(note);
   }, [executing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    if (noteTimer.current !== null) window.clearTimeout(noteTimer.current);
+  }, []);
   useEffect(() => {
     if (!planNote) return;
     const t = window.setTimeout(() => setPlanNote(null), planNote.ms);
@@ -185,6 +233,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             follow={phase === 'route' || ctl.finishedMe ? null : follow}
             tour={tour}
             packetNote={phase === 'build' ? planNote : null}
+            moods={liveMoods ?? afterMoods}
           />
         </div>
         {!finished &&

@@ -58,6 +58,11 @@ export function createGameServer(opts: ServerOptions = {}): { http: Server; mana
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, rooms: manager.roomCount }));
       return;
     }
+    // 公開ルームの一覧（タイトル画面の「募集中の部屋」。WebSocket につながずに見られるように）
+    if (req.method === 'GET' && req.url?.split('?')[0] === '/api/rooms') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(manager.listPublicRooms()));
+      return;
+    }
     if (req.url?.startsWith('/api/')) {
       if (api) void api(req, res, clientOf(req));
       else res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'not_found' }));

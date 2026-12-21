@@ -580,6 +580,26 @@ legend { color: var(--muted); padding: 0 6px; }
 }
 .tutorial-btn small { font-size: 0.8rem; color: var(--muted); font-weight: 400; }
 @keyframes tutorial-glow { 50% { box-shadow: 0 0 4px -4px var(--accent); } }
+/* タイトル：募集中の部屋（公開ルーム） */
+.title-rooms { align-self: stretch; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: #0b0f1a66; text-align: left; }
+.title-rooms-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.95rem; }
+.title-rooms .hint { margin: 0; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; }
+.live-dot.on { background: #4ade80; box-shadow: 0 0 0 0 #4ade8099; animation: live-dot 1.8s ease-out infinite; }
+@keyframes live-dot { 70% { box-shadow: 0 0 0 7px #4ade8000; } 100% { box-shadow: 0 0 0 0 #4ade8000; } }
+.title-rooms-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.title-rooms-list li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.title-room-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.title-room-seats { flex: none; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+/* タイトル：いちばん下で流すCPUどうしの対戦（盤面全体を横幅に収める。さわれない） */
+.title-replay { align-self: stretch; display: grid; gap: 6px; margin-top: 8px; }
+.title-replay-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.8rem; }
+.title-replay-tag { padding: 1px 6px; border-radius: 6px; background: #334155; color: var(--text); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.08em; }
+.title-replay-turn { margin-left: auto; font-variant-numeric: tabular-nums; }
+.title-replay-board { min-height: 120px; pointer-events: none; border-radius: 12px; overflow: hidden; opacity: 0.92; }
+.title-replay-board .board-canvas { min-width: 0 !important; }
+.title-replay-board .board-more { display: none; }
+@media (prefers-reduced-motion: reduce) { .live-dot.on { animation: none; } }
 /* 途中のCPU対戦の「続きから」 */
 .continue-btn { display: grid; gap: 2px; justify-items: center; }
 .continue-btn small { font-size: 0.8rem; font-weight: 400; opacity: 0.8; }
@@ -876,6 +896,23 @@ fieldset .toggle { margin: 12px 0; }
 /* タイトルの上：左にお知らせ、右にプロフィール */
 .title-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
 .title-top .profile-chip { align-self: auto; min-width: 0; }
+/* 左上：お知らせ・チュートリアル（Lv.2 から） */
+.title-top-left { display: flex; align-items: center; gap: 8px; flex: none; }
+.tutorial-corner { position: relative; }
+/* 「ここに移動しました」の吹き出し（アイコンの下。しっぽで上のアイコンを指す）。押すと消える */
+.corner-hint {
+  position: absolute; top: calc(100% + 10px); left: -12px; z-index: 5; width: max-content; min-height: 0;
+  padding: 8px 12px; border: 2px solid var(--accent); border-radius: 12px; background: var(--panel);
+  color: var(--text); font-size: 0.85rem; font-weight: 700; line-height: 1.4; text-align: left;
+  box-shadow: 0 6px 18px -6px #000c; animation: corner-hint-in 0.35s ease-out, corner-hint-bob 2.2s ease-in-out 0.35s infinite;
+}
+.corner-hint::before {
+  content: ''; position: absolute; top: -8px; left: 26px; width: 12px; height: 12px;
+  background: var(--panel); border-left: 2px solid var(--accent); border-top: 2px solid var(--accent); transform: rotate(45deg);
+}
+@keyframes corner-hint-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes corner-hint-bob { 50% { transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { .corner-hint { animation: none; } }
 .news-btn { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; }
 .title-top .profile-chip { min-height: 40px; }
 .news-icon { width: 20px; height: 20px; color: var(--accent); }

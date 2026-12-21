@@ -6,17 +6,31 @@ import {
   type RoomView,
   type RoomVisibility,
 } from '@delipake/protocol';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAccount } from '../account/account';
 import { LobbySeats } from '../components/LobbySeats';
 import { loadName, saveName, useConnection } from './connection';
 import { RaceScreen } from '../race/RaceScreen';
 import { useOnlineRace } from './useOnlineRace';
 
-export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onBack: () => void }) {
+/** タイトルの「募集中の部屋」から来たとき：つながったら、すぐその部屋に入る／公開ルームを作る */
+export type OnlineAutoStart = { readonly t: 'join'; readonly code: string } | { readonly t: 'create' };
+
+export function OnlineScreen({ initialCode, autoStart, onBack }: { initialCode: string; autoStart?: OnlineAutoStart | null; onBack: () => void }) {
   const conn = useConnection();
   const ctl = useOnlineRace(conn);
   const view = conn.room?.view ?? null;
+  const account = useAccount();
+
+  // タイトルから来たときは1回だけ自動で入る（アカウントの名前で。つながらない・アカウントがないときは、入力欄に入れておくだけ）
+  const autoUsed = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoUsed.current || view || conn.status !== 'open' || account.status !== 'ready') return;
+    autoUsed.current = true;
+    const name = account.profile.name;
+    if (autoStart.t === 'join') conn.send({ t: 'join', code: autoStart.code, name });
+    else conn.send({ t: 'create', name, visibility: 'public' });
+  }, [autoStart, view, conn, account]);
 
   const statusBanner =
     conn.status !== 'open' ? (
@@ -52,7 +66,8 @@ export function OnlineScreen({ initialCode, onBack }: { initialCode: string; onB
         />
       ) : (
         <Entry
-          initialCode={initialCode}
+          initialCode={autoStart?.t === 'join' ? autoStart.code : initialCode}
+          initialVisibility={autoStart?.t === 'create' ? 'public' : 'private'}
           disabled={conn.status !== 'open'}
           publicRooms={conn.publicRooms}
           onCreate={(name, visibility) => conn.send({ t: 'create', name, visibility })}
@@ -71,6 +86,7 @@ const LIST_POLL_MS = 3000;
 
 function Entry(props: {
   initialCode: string;
+  initialVisibility: RoomVisibility;
   disabled: boolean;
   publicRooms: readonly PublicRoomView[] | null;
   onCreate: (name: string, visibility: RoomVisibility) => void;
@@ -81,7 +97,7 @@ function Entry(props: {
   const account = useAccount();
   const [typedName, setName] = useState(loadName);
   const [code, setCode] = useState(props.initialCode);
-  const [visibility, setVisibility] = useState<RoomVisibility>('private');
+  const [visibility, setVisibility] = useState<RoomVisibility>(props.initialVisibility);
   const [browsing, setBrowsing] = useState(false);
   // アカウントがあれば、その名前で入る（変えるのはプロフィールで）。サーバーにつながらないときだけ手で入れる
   const name = account.status === 'ready' ? account.profile.name : typedName;

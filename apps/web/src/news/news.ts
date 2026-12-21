@@ -17,6 +17,17 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-21-title-rooms',
+    date: '2026-12-21',
+    tag: 'new',
+    title: 'タイトルから募集中の部屋に入れます',
+    body: [
+      'タイトル画面の「募集中の部屋」に、いま参加できる公開ルームが出ます。「参加」を押すだけで入れます。',
+      '部屋がないときは「部屋を作って募集する」で、だれでも入れる部屋を作って待てます。',
+    ],
+    online: true,
+  },
+  {
     id: '2026-12-21-cpu-bonus',
     date: '2026-12-21',
     tag: 'new',

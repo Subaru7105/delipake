@@ -87,4 +87,16 @@ describe('WebSocket サーバー', () => {
     expect((await c.waitFor(isError)).code).toBe('bad_message');
     c.ws.close();
   });
+
+  it('公開ルームの一覧は HTTP の /api/rooms でも見られる（アカウントの保存先がなくても）', async () => {
+    const http = url.replace('ws://', 'http://').replace(WS_PATH, '');
+    const a = await connect();
+    a.send({ t: 'create', name: 'Alice', visibility: 'public' });
+    const { code } = await a.waitFor(isWelcome);
+    const res = await fetch(`${http}/api/rooms`);
+    expect(res.status).toBe(200);
+    const rooms = (await res.json()) as { code: string; hostName: string; players: number }[];
+    expect(rooms.find((r) => r.code === code)).toMatchObject({ hostName: 'Alice', players: 1 });
+    a.ws.close();
+  });
 });

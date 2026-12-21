@@ -1,10 +1,19 @@
-import { lazy, Suspense, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NewsButton } from './news/NewsButton';
 import { PacketSprite } from './components/PacketSprite';
 import { ONLINE_ENABLED } from './config';
-import { markTutorialSeen, tutorialSeen } from './game/tutorial';
+import {
+  countTutorialCornerView,
+  markTutorialSeen,
+  MOVED_HINT_VIEWS,
+  TUTORIAL_CORNER_LEVEL,
+  tutorialCornerViews,
+  tutorialSeen,
+} from './game/tutorial';
 import { loadSession } from './online/connection';
-import { OnlineScreen } from './online/OnlineScreen';
+import { OnlineScreen, type OnlineAutoStart } from './online/OnlineScreen';
+import { TitleReplay } from './title/TitleReplay';
+import { TitleRooms } from './title/TitleRooms';
 import { ProfileScreen } from './account/ProfileScreen';
 import { useAccount } from './account/account';
 import { levelOf } from '@delipake/protocol';
@@ -31,6 +40,8 @@ export function App() {
     ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : tutorialSeen() ? 'title' : 'tutorial',
   );
   const cpu = useRaceGame();
+  // タイトルの「募集中の部屋」から入るとき
+  const [autoStart, setAutoStart] = useState<OnlineAutoStart | null>(null);
   // CPU対戦を最後まで遊んだら、1日1回の経験値ボーナス（アカウントがあるオンライン版だけ）
   const cpuReward = useCpuBonus(mode === 'cpu' ? cpu.controller : null, ONLINE_ENABLED);
   // CPU対戦の再読み込みボタンで読み込み直したときは、タイトルを挟まずに続きから再開する
@@ -63,7 +74,7 @@ export function App() {
       />
     );
   }
-  if (mode === 'online' && ONLINE_ENABLED) return <OnlineScreen initialCode={inviteCode()} onBack={backToTitle} />;
+  if (mode === 'online' && ONLINE_ENABLED) return <OnlineScreen initialCode={inviteCode()} autoStart={autoStart} onBack={backToTitle} />;
   if (mode === 'cpu' && cpu.controller) {
     const ctl = cpu.controller;
     return (
@@ -99,7 +110,10 @@ export function App() {
         cpu.resume(save);
         setMode('cpu');
       }}
-      onOnline={() => setMode('online')}
+      onOnline={(start) => {
+        setAutoStart(start ?? null);
+        setMode('online');
+      }}
       onTutorial={() => setMode('tutorial')}
       onProfile={() => setMode('profile')}
     />
@@ -132,16 +146,20 @@ function TutorialScreen({ onClose }: { onClose: () => void }) {
 function TitleScreen(props: {
   onCpu: () => void;
   onContinue: (save: CpuSave) => void;
-  onOnline: () => void;
+  onOnline: (start?: OnlineAutoStart) => void;
   onTutorial: () => void;
   onProfile: () => void;
 }) {
   // 途中のCPU対戦があれば、いちばん上に「続きから」を出す（うっかり再読み込みしても戻れる）
   const [save] = useState(loadCpuGame);
+  const corner = useTutorialCorner();
   return (
     <div className="setup">
       <div className="title-top">
-        <NewsButton online={ONLINE_ENABLED} />
+        <div className="title-top-left">
+          <NewsButton online={ONLINE_ENABLED} />
+          {corner.moved && <TutorialCornerButton onClick={props.onTutorial} hint={corner.hint} onCloseHint={corner.closeHint} />}
+        </div>
         {ONLINE_ENABLED && <ProfileChip onClick={props.onProfile} />}
       </div>
       <h1 className="title">DELIPAKE</h1>
@@ -163,13 +181,15 @@ function TitleScreen(props: {
         </button>
       )}
 
-      <button className="big tutorial-btn" onClick={props.onTutorial}>
-        <span aria-hidden="true">📖</span> チュートリアル
-        <small>遊び方を図解で見る</small>
-      </button>
+      {!corner.moved && (
+        <button className="big tutorial-btn" onClick={props.onTutorial}>
+          <span aria-hidden="true">📖</span> チュートリアル
+          <small>遊び方を図解で見る</small>
+        </button>
+      )}
 
       {ONLINE_ENABLED ? (
-        <button className="primary big" onClick={props.onOnline}>
+        <button className="primary big" onClick={() => props.onOnline()}>
           オンライン対戦
         </button>
       ) : (
@@ -180,6 +200,59 @@ function TitleScreen(props: {
         CPU対戦
         <small>あなた以外はCPUが操作</small>
       </button>
+
+      {ONLINE_ENABLED && (
+        <TitleRooms onJoin={(code) => props.onOnline({ t: 'join', code })} onCreate={() => props.onOnline({ t: 'create' })} />
+      )}
+      <TitleReplay />
+    </div>
+  );
+}
+
+/**
+ * Lv.2 になったら、タイトル中央のチュートリアルのボタンをやめて、左上（お知らせの右）のアイコンにする。
+ * 一度移したらこの端末では戻さない（読み込み中にボタンが出たり消えたりしないよう、移したことを保存しておく）。
+ * 移してからタイトル画面を出した2回目までは「ここに移動しました」の吹き出しを出す
+ */
+function useTutorialCorner(): { moved: boolean; hint: boolean; closeHint: () => void } {
+  const account = useAccount(ONLINE_ENABLED);
+  const level = account.status === 'ready' ? levelOf(account.profile.xp).level : 0;
+  const [stored] = useState(tutorialCornerViews);
+  const moved = ONLINE_ENABLED && (stored !== null || level >= TUTORIAL_CORNER_LEVEL);
+  // 今回のタイトル画面が、移してから何回目か（1回の表示で1回だけ数える）
+  const [view, setView] = useState<number | null>(null);
+  const counted = useRef(false);
+  useEffect(() => {
+    if (!moved || counted.current) return;
+    counted.current = true;
+    setView(countTutorialCornerView());
+  }, [moved]);
+  const [closed, setClosed] = useState(false);
+  return { moved, hint: view !== null && view <= MOVED_HINT_VIEWS && !closed, closeHint: () => setClosed(true) };
+}
+
+/** タイトル左上の、チュートリアルのボタン（本の形）と、移動したことを知らせる吹き出し */
+function TutorialCornerButton({ onClick, hint, onCloseHint }: { onClick: () => void; hint: boolean; onCloseHint: () => void }) {
+  return (
+    <div className="tutorial-corner">
+      <button className="news-btn" onClick={onClick} aria-label="チュートリアル" title="チュートリアル">
+        <svg viewBox="0 0 24 24" className="news-icon" aria-hidden="true">
+          <path
+            d="M12 6.5C10.2 5 7.6 4.5 4 4.8v13.4c3.6-.3 6.2.2 8 1.7m0-13.4c1.8-1.5 4.4-2 8-1.7v13.4c-3.6-.3-6.2.2-8 1.7m0-13.4v13.4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+      {hint && (
+        <button className="corner-hint" onClick={onCloseHint} aria-label="チュートリアルはここに移動しました（とじる）">
+          チュートリアルは
+          <br />
+          ここに移動しました
+        </button>
+      )}
     </div>
   );
 }

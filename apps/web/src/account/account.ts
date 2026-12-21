@@ -88,9 +88,9 @@ async function load(): Promise<void> {
   }
 }
 
-/** アカウントの状態。初めて使ったときに読み込みを始める */
-export function useAccount(): AccountState {
-  if (!started) {
+/** アカウントの状態。初めて使ったときに読み込みを始める（enabled が false なら読み込まない。オンライン対戦のないサイト） */
+export function useAccount(enabled = true): AccountState {
+  if (enabled && !started) {
     started = true;
     void load();
   }

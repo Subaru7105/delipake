@@ -180,18 +180,21 @@ function TitleScreen(props: {
       )}
 
 
-      {ONLINE_ENABLED ? (
-        <button className="primary big" onClick={() => props.onOnline()}>
-          オンライン対戦
-        </button>
-      ) : (
-        <p className="notice">オンライン対戦は準備中です。CPU対戦で遊べます。</p>
-      )}
+      {!ONLINE_ENABLED && <p className="notice">オンライン対戦は準備中です。CPU対戦で遊べます。</p>}
 
-      <button className="big cpu-btn" onClick={props.onCpu}>
-        CPU対戦
-        <small>あなた以外はCPUが操作</small>
-      </button>
+      {/* 遊び方を選ぶ：オンライン対戦（左・目立たせる）と CPU対戦（右）を横に並べる。幅の狭い端末では縦に並べる */}
+      <div className={`mode-row${ONLINE_ENABLED ? '' : ' single'}`}>
+        {ONLINE_ENABLED && (
+          <button className="primary big mode-btn" onClick={() => props.onOnline()}>
+            オンライン対戦
+            <small>だれかと遊ぶ</small>
+          </button>
+        )}
+        <button className="big mode-btn" onClick={props.onCpu}>
+          CPU対戦
+          <small>ひとりで練習</small>
+        </button>
+      </div>
 
       {ONLINE_ENABLED && (
         <TitleRooms onJoin={(code) => props.onOnline({ t: 'join', code })} onCreate={() => props.onOnline({ t: 'create' })} />

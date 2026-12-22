@@ -1,6 +1,7 @@
 import {
   checkBuild,
   isCheckpointPoint,
+  isSigner,
   checkpointsOf,
   edgeKey,
   edgesWithBuild,
@@ -38,6 +39,7 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   already_linked: 'もう線があります（そのまま通れます）',
   no_trap: '片づける検問がありません',
   trap_on_checkpoint: '中継局とゴールには検問を置けません',
+  trap_not_chosen: 'アイテムに電子署名を選んだので、この試合では検問を置けません',
   no_stock: '手持ちの線がありません。つないだ線をやめると使えます',
   bad_route: '線のある所だけを通れます',
 };
@@ -107,6 +109,7 @@ export function raceBubbleActions(state: RaceState, _player: PlayerId, build: Ra
 
 /** 構築中に選んだ点の吹き出しのボタン（トラップ） */
 export function trapBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): RaceBubbleAction[] {
+  if (isSigner(state, player)) return [{ label: '電子署名を選んだので、検問は置けません', tone: 'undo', kind: 'trap', disabled: true }];
   const current = draftTrap(state, player, build);
   if (current && samePoint(current, at)) return [{ label: '🛡 検問を片づける', tone: 'undo', kind: 'trap' }];
   if (isCheckpointPoint(state, at)) return [{ label: '中継局・ゴールには置けません', tone: 'undo', kind: 'trap', disabled: true }];

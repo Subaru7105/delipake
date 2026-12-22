@@ -5,6 +5,7 @@ import {
   decideRaceRoute,
   executeRace,
   isFinished,
+  isSigner,
   packetOf,
   resolveBuilds,
   setBuild,
@@ -12,13 +13,14 @@ import {
   type PlayerId,
   type Point,
   type RaceFrame,
+  type RaceItem,
   type RaceState,
 } from '@delipake/core';
 import { RACE_BOTS, TIMING } from '@delipake/protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PLAYER_STYLES } from '../theme';
 import { usePausableClock, useTicker } from '../cpu/clock';
-import { packetsAt, trapsAt, virusesAt, type RaceController } from './controller';
+import { idleStatus, packetsAt, trapsAt, virusesAt, type RaceController } from './controller';
 import { clearCpuGame, saveCpuGame, type CpuSave } from './cpuSave';
 import { useBuildDraft } from './useBuildDraft';
 
@@ -74,9 +76,16 @@ export function useRaceGame() {
   const myPacket = race ? packetOf(race, ME) : undefined;
   const finishedMe = !!race && !!myPacket && isFinished(myPacket, race);
 
+  /** item は自分（P1）のアイテム。CPUは性格で決まったアイテム（RACE_BOTS の item）を使う */
   const start = useCallback(
-    (playerCount: number, withTimer: boolean) => {
-      setRace(createStandardRace(PLAYER_STYLES.slice(0, playerCount).map((p) => p.id), undefined, Math.floor(Math.random() * 2 ** 31)));
+    (playerCount: number, withTimer: boolean, item: RaceItem = 'trap') => {
+      const ids = PLAYER_STYLES.slice(0, playerCount).map((p) => p.id);
+      const items: Record<PlayerId, RaceItem> = { [ME]: item };
+      ids.slice(1).forEach((id, i) => {
+        const botItem = RACE_BOTS[i]?.item;
+        if (botItem) items[id] = botItem;
+      });
+      setRace(createStandardRace(ids, undefined, Math.floor(Math.random() * 2 ** 31), items));
       setMatch((m) => m + 1);
       setTimerEnabled(withTimer);
       setRouteDraft([]);
@@ -250,11 +259,11 @@ export function useRaceGame() {
     [race, execution, played],
   );
 
-  const { viruses, infected, virusTrapped, shields, shielded } = useMemo(
+  const { viruses, infected, virusTrapped, shields, shielded, signatures, signed } = useMemo(
     () =>
       execution
         ? virusesAt(execution.base, execution.frames, played)
-        : { viruses: [...(race?.viruses ?? [])], infected: [], virusTrapped: [], shields: [...(race?.shields ?? [])], shielded: [] },
+        : idleStatus(race),
     [race, execution, played],
   );
 
@@ -274,6 +283,8 @@ export function useRaceGame() {
         virusTrapped,
         shields,
         shielded,
+        signatures,
+        signed,
         routes: execution?.routes ?? null,
         execution: execution ? { played, total: execution.frames.length } : null,
         remainingMs,
@@ -302,7 +313,7 @@ export function useRaceGame() {
           quit();
           clearCpuGame();
         },
-        restart: () => start(race.players.length, timerEnabled),
+        restart: () => start(race.players.length, timerEnabled, isSigner(race, ME) ? 'signature' : 'trap'),
       }
     : null;
 

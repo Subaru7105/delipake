@@ -397,6 +397,9 @@ button.big { font-size: 1.25rem; padding: 16px; }
 @media (prefers-reduced-motion: reduce) { .cpu-badge.offline { animation: none; } }
 /* 盾：持っている間はゆっくり光り、ウイルスを防いだら弾けて消える */
 .shield-badge { animation: shield-glow 1.6s ease-in-out infinite; }
+/* 電子署名のマーク：使ったら盾と同じく割れて消える */
+.signature-badge.used { animation: shield-break 0.7s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .signature-badge.used { animation: none; opacity: 0.4; } }
 .shield-badge.used { animation: shield-break 0.7s ease-out forwards; transform-box: fill-box; transform-origin: center; }
 @keyframes shield-glow { 50% { opacity: 0.7; } }
 @keyframes shield-break { 0% { opacity: 1; scale: 1; } 30% { opacity: 1; scale: 1.5; } 100% { opacity: 0; scale: 1.8; } }
@@ -813,6 +816,16 @@ button.stock-pips.recall:active .recall-label { opacity: 1; background: rgba(4, 
 button.trap-status.recall { min-height: 30px; background: transparent; color: var(--text); font-weight: 700; }
 .trap-note { margin: 0; color: #fca5a5; font-weight: 700; font-size: 0.85rem; }
 .trap-note.shield-note { color: #7dd3fc; }
+/* 電子署名（薄い紫。盤面のペン先のマークと同じ色） */
+.trap-note.signature-note { color: #c4b5fd; }
+.signature-glyph { width: 1em; height: 1em; vertical-align: -0.12em; flex: none; }
+.signature-icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 0.8rem; color: #c4b5fd; border: 2px solid #c4b5fd; }
+.signature-status.hand { color: var(--text); }
+.signature-status.hand .signature-icon { background: #c4b5fd; color: #04121a; --sig-cut: #c4b5fd; }
+button.item-option .item-name { display: inline-flex; align-items: center; gap: 4px; }
+button.item-option.signature-item .signature-glyph { color: #c4b5fd; }
+.item-tag { display: inline-flex; align-items: center; gap: 3px; }
+.signature-status.spent { opacity: 0.6; }
 .exec-count { justify-self: end; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .route-info { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 1.6em; }
 .route-info strong { font-size: 1.3rem; color: var(--accent); }
@@ -868,9 +881,24 @@ button.copy-btn.done { color: #4ade80; }
 
 .players.lobby li { grid-template-columns: 40px minmax(0, 1fr) auto; min-height: 52px; }
 .players.lobby li.offline { opacity: 0.5; }
+/* 試合前に選ぶアイテム（検問か電子署名） */
+.item-picker { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; min-width: 0; }
+.item-picker legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 0.85rem; }
+.item-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+button.item-option { display: grid; gap: 4px; align-content: start; justify-items: start; text-align: left; padding: 10px 12px; min-height: 76px; }
+button.item-option .item-name { font-weight: 800; }
+button.item-option .item-desc { font-size: 0.75rem; color: var(--muted); line-height: 1.35; }
+button.item-option .item-note { font-size: 0.75rem; font-weight: 700; color: #c4b5fd; }
+button.item-option.trap-item.chosen { border-color: var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent); }
+button.item-option.signature-item.chosen { border-color: #c4b5fd; box-shadow: 0 0 10px #c4b5fd66; }
+.item-tag { margin-left: 6px; font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid #c4b5fd; color: #c4b5fd; vertical-align: middle; white-space: nowrap; }
+@media (max-width: 340px) {
+  .item-options { grid-template-columns: 1fr; }
+  button.item-option { min-height: 0; }
+}
 /* 名前が長いときは名前だけを「…」で縮め、Lv.・あなた・CPU の札は切らない */
 .pname.seat-name { display: flex; align-items: center; min-width: 0; overflow: visible; }
-.seat-name > .level-tag, .seat-name > .you, .seat-name > .cpu-tag { flex: none; }
+.seat-name > .level-tag, .seat-name > .you, .seat-name > .cpu-tag, .seat-name > .item-tag { flex: none; }
 .seat-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .players.lobby li.empty { grid-template-columns: minmax(0, 1fr) auto; color: var(--muted); border: 1px dashed var(--line); background: transparent; }
 .cpu-tag { margin-left: 6px; font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); vertical-align: middle; }

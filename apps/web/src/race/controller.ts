@@ -2,6 +2,7 @@ import {
   isFinished,
   trapsAfterMoves,
   shieldsAfterFrames,
+  signaturesAfterFrames,
   virusesAfterFrames,
   type PlayerId,
   type Point,
@@ -37,6 +38,10 @@ export interface RaceController {
   readonly shields: readonly PlayerId[];
   /** 実行中に盾でウイルスを防いだ人 */
   readonly shielded: readonly PlayerId[];
+  /** まだ使っていない電子署名を持っている人（実行中は、その歩まで） */
+  readonly signatures: readonly PlayerId[];
+  /** 実行中に電子署名で検問を素通りした人と、その検問の持ち主 */
+  readonly signed: readonly { readonly player: PlayerId; readonly owner: PlayerId }[];
   /** 実行中に見せる全員の道 */
   readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
   readonly execution: { readonly played: number; readonly total: number } | null;
@@ -111,14 +116,36 @@ export function trapsAt(
   };
 }
 
-/** 実行の再生途中のウイルスと、それまでにぶつかった人 */
+/** 実行していないときの、盤面のままの値（virusesAt と同じ形） */
+export function idleStatus(race: RaceState | null): ReturnType<typeof virusesAt> {
+  return {
+    viruses: [...(race?.viruses ?? [])],
+    infected: [],
+    virusTrapped: [],
+    shields: [...(race?.shields ?? [])],
+    shielded: [],
+    signatures: [...(race?.signatures ?? [])],
+    signed: [],
+  };
+}
+
+/** 実行の再生途中のウイルスと、それまでにぶつかった人（盾・電子署名の使いみちも一緒に） */
 export function virusesAt(
   base: RaceState,
   frames: readonly RaceFrame[],
   played: number,
-): { viruses: RaceVirus[]; infected: PlayerId[]; virusTrapped: PlayerId[]; shields: PlayerId[]; shielded: PlayerId[] } {
+): {
+  viruses: RaceVirus[];
+  infected: PlayerId[];
+  virusTrapped: PlayerId[];
+  shields: PlayerId[];
+  shielded: PlayerId[];
+  signatures: PlayerId[];
+  signed: { player: PlayerId; owner: PlayerId }[];
+} {
   return {
     ...shieldsAfterFrames(base.shields ?? [], frames, played),
+    ...signaturesAfterFrames(base.signatures ?? [], frames, played),
     viruses: virusesAfterFrames(base.viruses, frames, played, base.turn),
     infected: frames.slice(0, played).flatMap((f) => (f.viruses ?? []).flatMap((v) => v.hits)),
     virusTrapped: frames.slice(0, played).flatMap((f) => (f.viruses ?? []).flatMap((v) => (v.trapped ? [v.trapped] : []))),

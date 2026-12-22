@@ -1,7 +1,7 @@
 import { isFinished, packetOf, type PlayerId, type Point, type RaceBuild } from '@delipake/core';
 import { TIMING } from '@delipake/protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { packetsAt, trapsAt, virusesAt, type RaceController } from '../race/controller';
+import { idleStatus, packetsAt, trapsAt, virusesAt, type RaceController } from '../race/controller';
 import { useBuildDraft } from '../race/useBuildDraft';
 import { useCountdown, usePlayback } from '../race/timing';
 import type { useConnection } from './connection';
@@ -82,11 +82,11 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     () => (!race ? [] : exec ? packetsAt(exec.base, exec.frames, played) : packetsAt(race, [], 0)),
     [race, exec, played],
   );
-  const { viruses, infected, virusTrapped, shields, shielded } = useMemo(
+  const { viruses, infected, virusTrapped, shields, shielded, signatures, signed } = useMemo(
     () =>
       exec
         ? virusesAt(exec.base, exec.frames, played)
-        : { viruses: [...(race?.viruses ?? [])], infected: [], virusTrapped: [], shields: [...(race?.shields ?? [])], shielded: [] },
+        : idleStatus(race),
     [race, exec, played],
   );
   const { sprung, traps } = useMemo(
@@ -116,6 +116,8 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     virusTrapped,
     shields,
     shielded,
+    signatures,
+    signed,
     routes,
     execution: exec ? { played, total: exec.frames.length } : null,
     remainingMs,

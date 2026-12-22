@@ -2,7 +2,7 @@
  * DELIPAKE オンライン対戦の通信プロトコル（WebSocket, JSON）。
  * クライアントとサーバーで共有する型と上限値。
  */
-import type { EdgePair, PlayerId, Point, RaceFrame, RaceState } from '@delipake/core';
+import type { EdgePair, PlayerId, Point, RaceFrame, RaceItem, RaceState } from '@delipake/core';
 
 export const MAX_PLAYERS = 4;
 export const MIN_PLAYERS = 2;
@@ -10,13 +10,20 @@ export const MAX_NAME_LENGTH = 12;
 
 /**
  * ボット（CPU）の名前と性格。CPU対戦の席と、オンライン対戦でホストが足すCPUの席で同じものを使う。
- * aggression は検問で妨害する確率、caution は検問でウイルスを足止めする確率。
+ * aggression は検問で妨害する確率、caution は検問でウイルスを足止めする確率。item は選ぶアイテム（省略なら検問）。
+ * 慎重なクラフトは電子署名を選ぶ（CPU対戦で、電子署名の動きを見られるように）。
  */
-export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number; readonly caution: number }[] = [
+export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number; readonly caution: number; readonly item?: RaceItem }[] = [
   { name: 'ハコスケ', aggression: 0.3, caution: 0.7 },
   { name: 'ガムテ', aggression: 0.45, caution: 0.4 },
-  { name: 'クラフト', aggression: 0.2, caution: 0.9 },
+  { name: 'クラフト', aggression: 0.2, caution: 0.9, item: 'signature' },
 ];
+
+/**
+ * オンライン対戦で、アイテムに電子署名を選んで始められる試合数（アカウントごと、日本時間の1日あたり）。
+ * 試合が始まった時点で1回分を使う（素通りしなくても数える）。CPU対戦は回数の制限なし
+ */
+export const ONLINE_SIGNATURES_PER_DAY = 3;
 
 /**
  * フェーズの時間（ミリ秒）。CPU対戦（web）とオンライン対戦（server）で同じ値を使う。
@@ -81,6 +88,11 @@ export type ClientMessage =
   | { readonly t: 'start' }
   /** ホストのみ。試合をしていない間に、空いている席へCPUを足す */
   | { readonly t: 'addBot' }
+  /**
+   * 試合をしていない間に、次の試合で使うアイテムを選ぶ（検問か電子署名）。
+   * 電子署名は誰でも選んでおけるが、この部屋で試合を始めたときに使えるのは、アカウントで入っていて今日の残りがある人だけ（ほかは検問になる）
+   */
+  | { readonly t: 'setItem'; readonly item: RaceItem }
   /** ホストのみ。試合をしていない間に、CPUの席を外す */
   | { readonly t: 'removeBot'; readonly playerId: PlayerId }
   | { readonly t: 'action'; readonly action: ClientRaceAction }
@@ -105,6 +117,8 @@ export interface MemberView {
   readonly left?: true;
   /** アカウントで入った人のレベル（入ったときの値） */
   readonly level?: number;
+  /** 次の試合（試合中はこの試合）のアイテムに電子署名を選んでいる（全員に見せる） */
+  readonly item?: 'signature';
 }
 
 export interface ExecutionView {
@@ -136,6 +150,8 @@ export interface RoomView {
   /** 今のフェーズを終えた（準備OK・決定を押した）人 */
   readonly done: readonly PlayerId[];
   readonly stepMs: number;
+  /** 受け取る人が今日あと何試合、電子署名を選んで始められるか（アカウントで入った人だけ） */
+  readonly signaturesLeft?: number;
 }
 
 export type ErrorCode =

@@ -3,7 +3,9 @@ import {
   checkpointsOf,
   EMPTY_BUILD,
   findRaceEdge,
+  hasSignature,
   isFinished,
+  isSigner,
   knownTraps,
   packetOf,
   raceStock,
@@ -22,6 +24,8 @@ import type { EdgePair, PlayerId, Point } from './types.js';
  *   現在地に近い順に、ストックの続くかぎり足りない線をつなぐ（線は毎ターン自動で全部回収されるので、回収・重ね塗りはしない）。
  *   aggression の確率で、先を行く相手の道の少し先にトラップを仕掛ける（トラップも毎ターン自動で回収されるので、毎ターン置き直す）。
  *   引っかかった相手は盾をもらうので、盾を持っている相手（盾が増えない）を先に狙う。
+ *   電子署名をまだ持っている相手は、検問を素通りする（署名を使わせて1歩短くするだけ）ので後回しにする。
+ *   自分が電子署名を選んでいたら、検問は置かない。
  *   道の近くでウイルスが動きそうなら、caution の確率で、ウイルスが踏みそうな点に検問を置いて足止めする
  *   （自分が盾を持っていれば、ぶつかっても再送されないので、確率を下げ、ウイルスの近くを通ることもあまり嫌わない）
  *   （妨害よりこちらを先にする。自分の検問は自分のパケットを止めないので、自分の道の上でもよい）。
@@ -173,6 +177,9 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
     stock -= 1;
   }
 
+  // 電子署名を選んだ人は、この試合では検問を置けない
+  if (isSigner(state, player)) return { adds };
+
   // 守り（ウイルス）：道の近くで動きそうなウイルスが踏みそうな点に検問を置く
   const own = trapOf(state, player);
   const guard = virusTrapTarget(state, player, path, adds, own);
@@ -287,8 +294,10 @@ function trapTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<string
   };
   const rivals = state.packets
     .filter((p) => p.player !== player && !isFinished(p, state) && progress(p.player) >= progress(me.player))
+    // 電子署名をまだ持っている相手は素通りするので後回し。その次に、盾を持っている相手を先に
     .sort(
       (a, b) =>
+        Number(hasSignature(state, a.player)) - Number(hasSignature(state, b.player)) ||
         Number(hasShield(state, b.player)) - Number(hasShield(state, a.player)) ||
         progress(b.player) - progress(a.player),
     );

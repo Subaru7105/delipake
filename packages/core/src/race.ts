@@ -60,6 +60,17 @@ export interface RaceBuild {
   readonly trap?: Point | null;
 }
 
+/**
+ * 試合の前に1人1つ選ぶアイテム。
+ * - trap：検問（毎ターン1つ仕掛けられる）。
+ * - signature：電子署名。この試合では検問を置けない代わりに、ほかの人の検問を1回だけ素通りできる
+ *   （素通りしたターンは、道の最後の SIGNATURE_SHORTEN 歩を進めない）。持っているかどうかは全員に見せる
+ */
+export type RaceItem = 'trap' | 'signature';
+
+/** 電子署名で検問を素通りしたターンに、道の最後から進めなくなる歩数（バランスの試算で決めた） */
+export const SIGNATURE_SHORTEN = 1;
+
 /** 点に仕掛けたトラップ（1人1つまで） */
 export interface RaceTrap {
   readonly owner: PlayerId;
@@ -154,6 +165,10 @@ export interface RaceState {
    * 盾を持ってウイルスにぶつかると、盾が消えて再送されない（そのターンはそこで止まり、ウイルスは1つ前に通った点へはじかれる）
    */
   readonly shields: readonly PlayerId[];
+  /** アイテムに電子署名を選んだ人（この試合では検問を置けない。全員に見せる）。古い途中経過にはないことがある */
+  readonly signers?: readonly PlayerId[];
+  /** まだ使っていない電子署名を持っている人（全員に見せる。1試合1回） */
+  readonly signatures?: readonly PlayerId[];
   /** phase === 'finished' のときのみ。同順位は同じ配列に入る */
   readonly ranking: readonly (readonly PlayerId[])[] | null;
 }
@@ -172,6 +187,8 @@ export type RaceError =
   | 'no_trap'
   /** 経由地点（中継局・ゴール）にはトラップを置けない */
   | 'trap_on_checkpoint'
+  /** アイテムに電子署名を選んだので、この試合では検問を置けない */
+  | 'trap_not_chosen'
   /** ストックが足りない */
   | 'no_stock'
   /** 道が現在地から始まっていない・線のない所を通る・長すぎる */
@@ -193,6 +210,8 @@ export interface RaceMove {
   readonly trapped: PlayerId | null;
   /** ウイルスにぶつかって、最後に通った中継局（なければスタート）へ戻る1歩 */
   readonly resend?: true;
+  /** この1歩で、電子署名を使って素通りした検問の持ち主（止まらない。検問は全員に見えるようになる） */
+  readonly signed?: PlayerId;
 }
 
 export interface RaceFrame {
@@ -209,7 +228,13 @@ export const EMPTY_BUILD: RaceBuild = { adds: [] };
 
 export interface RaceSetup {
   readonly config?: Partial<RaceConfig> & Pick<RaceConfig, 'width' | 'height'>;
-  readonly players: readonly { readonly id: PlayerId; readonly start: Point; readonly checkpoints: readonly Point[] }[];
+  readonly players: readonly {
+    readonly id: PlayerId;
+    readonly start: Point;
+    readonly checkpoints: readonly Point[];
+    /** 選んだアイテム（省略なら検問） */
+    readonly item?: RaceItem;
+  }[];
   readonly initialEdges?: readonly EdgePair[];
   /** ウイルスの最初の位置（目覚めた状態で置く） */
   readonly viruses?: readonly Point[];
@@ -228,6 +253,7 @@ export function createRace(setup: RaceSetup): RaceState {
     return { a, b, layers: [null] };
   });
   const ids = setup.players.map((p) => p.id);
+  const signers = setup.players.filter((p) => p.item === 'signature').map((p) => p.id);
   return {
     config,
     players: ids,
@@ -244,6 +270,8 @@ export function createRace(setup: RaceSetup): RaceState {
     routes: {},
     lastRoutes: {},
     shields: [],
+    signers,
+    signatures: signers,
     finishes: [],
     ranking: null,
   };
@@ -296,11 +324,12 @@ export const STANDARD_COURSE: RaceCourse = {
   viruses: [{ x: 14, y: 2 }, { x: 18, y: 2 }, { x: 22, y: 3 }],
 };
 
-/** 2〜4人用の標準レースを作る。席は配列の順に割り当てる */
+/** 2〜4人用の標準レースを作る。席は配列の順に割り当てる。items は人ごとのアイテム（省略した人は検問） */
 export function createStandardRace(
   playerIds: readonly PlayerId[],
   config?: Partial<Omit<RaceConfig, 'width' | 'height'>>,
   seed = 1,
+  items: Readonly<Record<PlayerId, RaceItem>> = {},
 ): RaceState {
   const course = STANDARD_COURSE;
   if (playerIds.length < 1 || playerIds.length > course.rows.length) {
@@ -315,6 +344,7 @@ export function createStandardRace(
         id,
         start: { x: 0, y: rows[0]! },
         checkpoints: course.sectionXs.map((x, k) => ({ x, y: rows[k + 1]! })),
+        ...(items[id] ? { item: items[id] } : {}),
       };
     }),
     initialEdges: course.initialEdges(),
@@ -402,6 +432,16 @@ export function trapOf(state: Pick<RaceState, 'traps'>, player: PlayerId): RaceT
   return state.traps.find((t) => t.owner === player);
 }
 
+/** アイテムに電子署名を選んだ人か（この試合では検問を置けない） */
+export function isSigner(state: Pick<RaceState, 'signers'>, player: PlayerId): boolean {
+  return (state.signers ?? []).includes(player);
+}
+
+/** まだ使っていない電子署名を持っているか */
+export function hasSignature(state: Pick<RaceState, 'signatures'>, player: PlayerId): boolean {
+  return (state.signatures ?? []).includes(player);
+}
+
 /** その人に見えているトラップ：自分のものと、踏まれて明らかになったもの */
 export function knownTraps(state: Pick<RaceState, 'traps'>, viewer: PlayerId | null): RaceTrap[] {
   return state.traps.filter((t) => t.owner === viewer || t.revealed);
@@ -425,6 +465,7 @@ export function checkBuild(state: RaceState, player: PlayerId, build: RaceBuild)
   for (const [a, b] of build.adds) if (findRaceEdge(state.edges, a, b)) return 'already_linked';
   if (build.trap === null && !trapOf(state, player)) return 'no_trap';
   if (build.trap && !inBounds(state.config, build.trap)) return 'out_of_bounds';
+  if (build.trap && isSigner(state, player)) return 'trap_not_chosen';
   if (build.trap && isCheckpointPoint(state, build.trap)) return 'trap_on_checkpoint';
   if (stockAfter(state, player, build) < 0) return 'no_stock';
   return null;
@@ -535,19 +576,23 @@ export function closeRoutes(state: RaceState): RaceState {
  * 全員が決めた道を最後まで同時に進む（パケット同士はぶつからない）。
  * 自分の次の経由地点に着いたら番号が進み（ほかの人の地点は素通り）、ゴールに着いたらそこで止まる。
  * ほかの人のトラップを踏んだら、そのターンはそこで止まり、トラップは全員に見えるようになる。踏んだ人は盾をもらう（1つまで）。
+ * 電子署名を持っていたら、1回だけ止まらずに素通りする（盾はもらわない。トラップは全員に見えるようになる）。
+ * その代わり、そのターンは道の最後の SIGNATURE_SHORTEN 歩を進めない（素通りした点より手前には戻らない）。
  * ウイルスにぶつかったら最後に通った中継局へ再送。盾を持っていたら、盾が消えて再送されず、そのターンはそこで止まる（ウイルスははじかれる）。
  * 最大ターンに達したか全員ゴールしたら試合終了、そうでなければ全員の線とトラップを自動で回収して（初期線・ウイルスの線は残る）次のターンの構築へ。
  */
 export function executeRace(state: RaceState): { state: RaceState; frames: RaceFrame[] } {
   if (state.phase !== 'execute') return { state, frames: [] };
-  // 1. 荷物ごとに、道をたどった歩（トラップを踏んだらそこまで）
+  // 1. 荷物ごとに、道をたどった歩（トラップを踏んだらそこまで。電子署名があれば1回だけ素通り）
+  const signatures = new Set<PlayerId>(state.signatures ?? []);
   const runs = state.packets.map((packet) => {
     const moves: RaceMove[] = [];
     const course = checkpointsOf(state, packet.player);
     const goal = course.length;
     let { position, next } = packet;
     const route = next >= goal ? [] : (state.routes[packet.player] ?? []);
-    for (let i = 1; i < route.length && next < goal; i++) {
+    let limit = route.length;
+    for (let i = 1; i < limit && next < goal; i++) {
       const to = route[i]!;
       let checkpoint: number | null = null;
       if (samePoint(to, course[next]!)) {
@@ -555,6 +600,13 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
         next += 1;
       }
       const trap = state.traps.find((t) => t.owner !== packet.player && samePoint(t.at, to));
+      if (trap && signatures.has(packet.player)) {
+        signatures.delete(packet.player);
+        limit = Math.max(i + 1, limit - SIGNATURE_SHORTEN);
+        moves.push({ player: packet.player, from: position, to, checkpoint, finished: next >= goal, trapped: null, signed: trap.owner });
+        position = to;
+        continue;
+      }
       moves.push({ player: packet.player, from: position, to, checkpoint, finished: next >= goal, trapped: trap?.owner ?? null });
       position = to;
       if (trap) break;
@@ -686,7 +738,10 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   for (const r of results) {
     const idx = r.moves.findIndex((m) => m.finished);
     if (idx >= 0) finishes.push({ player: r.packet.player, turn: state.turn, step: idx + 1 });
-    for (const m of r.moves) if (m.trapped) sprung.add(m.trapped);
+    for (const m of r.moves) {
+      if (m.trapped) sprung.add(m.trapped);
+      if (m.signed) sprung.add(m.signed);
+    }
   }
   const packets = results.map((r) => r.packet);
   const traps = state.traps.map((t) => (sprung.has(t.owner) && !t.revealed ? { ...t, revealed: true } : t));
@@ -694,7 +749,7 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   const lastRoutes = Object.fromEntries(
     results.filter((r) => r.moves.length > 0).map((r) => [r.packet.player, [r.moves[0]!.from, ...r.moves.map((m) => m.to)]]),
   );
-  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {}, lastRoutes, shields: state.players.filter((p) => shields.has(p)) };
+  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {}, lastRoutes, shields: state.players.filter((p) => shields.has(p)), signers: state.signers ?? [], signatures: state.players.filter((p) => signatures.has(p)) };
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }
@@ -814,6 +869,24 @@ export function shieldsAfterFrames(
   return { shields: [...holding], shielded };
 }
 
+/** 実行の途中までの電子署名：まだ持っている人と、使って素通りした人（とその検問の持ち主） */
+export function signaturesAfterFrames(
+  signatures: readonly PlayerId[],
+  frames: readonly RaceFrame[],
+  played: number,
+): { signatures: PlayerId[]; signed: { player: PlayerId; owner: PlayerId }[] } {
+  const holding = new Set(signatures);
+  const signed: { player: PlayerId; owner: PlayerId }[] = [];
+  for (const f of frames.slice(0, played)) {
+    for (const m of f.moves) {
+      if (!m.signed) continue;
+      holding.delete(m.player);
+      signed.push({ player: m.player, owner: m.signed });
+    }
+  }
+  return { signatures: [...holding], signed };
+}
+
 /**
  * 順位：ゴールした人は着いた順（ターン → 歩数）。
  * ゴールしていない人はその後ろに、通った経由地点が多い順 → 次の地点までの近さ（縦横の距離）の順。
@@ -874,14 +947,16 @@ export function raceViewFor(state: RaceState, viewer: PlayerId | null, allRoutes
  */
 export function trapsAfterMoves(
   traps: readonly RaceTrap[],
-  moves: readonly { readonly to: Point; readonly trapped?: PlayerId | null | undefined }[],
+  moves: readonly { readonly to: Point; readonly trapped?: PlayerId | null | undefined; readonly signed?: PlayerId | undefined }[],
 ): RaceTrap[] {
   const out = [...traps];
   for (const m of moves) {
-    if (!m.trapped) continue;
-    const i = out.findIndex((t) => t.owner === m.trapped);
+    // 踏まれた検問と、電子署名で素通りされた検問
+    const owner = m.trapped ?? m.signed;
+    if (!owner) continue;
+    const i = out.findIndex((t) => t.owner === owner);
     if (i >= 0) out[i] = { ...out[i]!, revealed: true };
-    else out.push({ owner: m.trapped, at: m.to, revealed: true });
+    else out.push({ owner, at: m.to, revealed: true });
   }
   return out;
 }

@@ -1,12 +1,13 @@
-import { checkpointsOf, EMPTY_BUILD, nodeKey, stockAfter, virusReach, type PlayerId, type Point, type RaceState } from '@delipake/core';
+import { checkpointsOf, EMPTY_BUILD, hasSignature, isSigner, nodeKey, stockAfter, virusReach, type PlayerId, type Point, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
+import { SignatureIcon } from '../components/ItemPicker';
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { FeelToggles } from '../feel/FeelToggles';
 import { reloadPage, useNoPullToRefresh } from '../components/pageReload';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
-import { feelTrapCaught, feelWarn } from '../feel/feel';
+import { feelShield, feelTrapCaught, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap, planToNextCheckpoint } from './draft';
@@ -147,6 +148,8 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
   // 自分の検問がウイルスを足止めしたら、ピコーン
   const myVirusCatches = ctl.virusTrapped.filter((o) => o === me).length;
   useOnce(myVirusCatches > 0, `vcatch-${race.turn}-${myVirusCatches}`, feelTrapCaught);
+  // 自分が電子署名で検問を素通りしたら、盾と同じ澄んだ音
+  useOnce(ctl.signed.some((s) => s.player === me), `signed-${race.turn}`, feelShield);
   // 危ない範囲（ルート決定中だけ）
   const danger = useMemo(() => (phase === 'route' ? virusReach(race) : null), [phase, race]);
 
@@ -221,6 +224,8 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             infected={executing ? ctl.infected : []}
             shields={ctl.shields}
             shielded={executing ? ctl.shielded : []}
+            signatures={ctl.signatures}
+            signed={executing ? ctl.signed.map((s) => s.player) : []}
             cpu={ctl.cpu ?? []}
             offline={ctl.offline ?? []}
             onDraw={ctl.draw}
@@ -338,6 +343,16 @@ function PhasePanel(props: {
               : x.owner === me
                 ? `🛡 ${nameOf(x.player)}があなたの検問で足止め！（盾を獲得）`
                 : `🛡 ${nameOf(x.player)}が${nameOf(x.owner)}の検問で足止め（盾を獲得）`}
+          </p>
+        ))}
+        {ctl.signed.map((x) => (
+          <p key={`signed-${x.player}`} className="trap-note signature-note">
+            <SignatureIcon />{' '}
+            {x.player === me
+              ? `電子署名で${nameOf(x.owner)}の検問を素通り！（このターンは道の最後の1歩を進めない）`
+              : x.owner === me
+                ? `${nameOf(x.player)}が電子署名であなたの検問を素通り`
+                : `${nameOf(x.player)}が電子署名で${nameOf(x.owner)}の検問を素通り`}
           </p>
         ))}
         {ctl.virusTrapped.map((owner, i) => (
@@ -484,6 +499,18 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
  * （検問は毎ターン自動で回収されるので、構築中に見つかった検問が残っていることはない）
  */
 function TrapStatus({ ctl }: { ctl: RaceController }) {
+  // アイテムに電子署名を選んだ人は、検問の代わりに署名が残っているかを出す
+  if (isSigner(ctl.race, ctl.me)) {
+    const left = hasSignature(ctl.race, ctl.me);
+    return (
+      <span className={`trap-status signature-status ${left ? 'hand' : 'spent'}`} title="ほかの人の検問を1回だけ素通りできる（そのターンは道の最後の1歩を進めない）">
+        <span className="signature-icon" aria-hidden>
+          <SignatureIcon />
+        </span>
+        {left ? '電子署名 あり' : '電子署名 使用済み'}
+      </span>
+    );
+  }
   const at = draftTrap(ctl.race, ctl.me, ctl.build);
   const style = { ['--trap' as string]: playerStyle(ctl.me).color };
   const icon = <span className="trap-icon" aria-hidden>!</span>;

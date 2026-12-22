@@ -98,6 +98,8 @@ interface Row {
   xp_day: string;
   xp_day_games: number;
   cpu_bonus_day: string;
+  sig_day: string;
+  sig_used: number;
 }
 
 const toUser = (row: Row): StoredUser => ({
@@ -135,7 +137,9 @@ export class UserStore {
         last_seen INTEGER NOT NULL,
         xp_day TEXT NOT NULL DEFAULT '',
         xp_day_games INTEGER NOT NULL DEFAULT 0,
-        cpu_bonus_day TEXT NOT NULL DEFAULT ''
+        cpu_bonus_day TEXT NOT NULL DEFAULT '',
+        sig_day TEXT NOT NULL DEFAULT '',
+        sig_used INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS users_last_seen ON users (last_seen);
     `);
@@ -144,6 +148,8 @@ export class UserStore {
     if (!columns.has('xp_day')) this.db.exec("ALTER TABLE users ADD COLUMN xp_day TEXT NOT NULL DEFAULT ''");
     if (!columns.has('xp_day_games')) this.db.exec('ALTER TABLE users ADD COLUMN xp_day_games INTEGER NOT NULL DEFAULT 0');
     if (!columns.has('cpu_bonus_day')) this.db.exec("ALTER TABLE users ADD COLUMN cpu_bonus_day TEXT NOT NULL DEFAULT ''");
+    if (!columns.has('sig_day')) this.db.exec("ALTER TABLE users ADD COLUMN sig_day TEXT NOT NULL DEFAULT ''");
+    if (!columns.has('sig_used')) this.db.exec('ALTER TABLE users ADD COLUMN sig_used INTEGER NOT NULL DEFAULT 0');
     // 日ごとの記録。表がなかったら作り、今あるアカウントの「最後に来た日」「作った日」を来た日として入れておく
     const hadActivity = !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'activity'").get();
     this.db.exec(`
@@ -265,6 +271,26 @@ export class UserStore {
       if (row.cpu_bonus_day === day) return { before, after: before, gained: 0, already: true };
       this.db.prepare('UPDATE users SET xp = xp + ?, last_seen = ?, cpu_bonus_day = ? WHERE id = ?').run(amount, now, day, id);
       return { before, after: this.byId(id)!, gained: amount, already: false };
+    })();
+  }
+
+  /** オンライン対戦で、今日あと何試合、電子署名を選んで始められるか（日本時間の1日に perDay 試合まで） */
+  signaturesLeft(id: number, perDay: number): number {
+    const row = this.db.prepare('SELECT sig_day, sig_used FROM users WHERE id = ?').get(id) as Pick<Row, 'sig_day' | 'sig_used'> | undefined;
+    if (!row) return 0;
+    const used = row.sig_day === jstDay(this.now()) ? row.sig_used : 0;
+    return Math.max(0, perDay - used);
+  }
+
+  /** 電子署名を選んだ試合を1つ数える。今日の分が残っていなければ数えずに false */
+  useSignature(id: number, perDay: number): boolean {
+    return this.db.transaction((): boolean => {
+      if (this.signaturesLeft(id, perDay) <= 0) return false;
+      const day = jstDay(this.now());
+      this.db
+        .prepare('UPDATE users SET sig_used = CASE WHEN sig_day = ? THEN sig_used + 1 ELSE 1 END, sig_day = ? WHERE id = ?')
+        .run(day, day, id);
+      return true;
     })();
   }
 

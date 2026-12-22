@@ -57,6 +57,10 @@ interface Scene {
   readonly shields?: readonly PlayerId[];
   /** 盾でウイルスを防いだ人（盾のマークが弾けて消える） */
   readonly shielded?: readonly PlayerId[];
+  /** 電子署名を持っている人（ペン先のマークを出す） */
+  readonly signatures?: readonly PlayerId[];
+  /** 電子署名で検問を素通りした人（ペン先のマークが弾けて消える） */
+  readonly signed?: readonly PlayerId[];
   /** 危ない範囲を出す */
   readonly danger?: boolean;
   /** 盤面の下に出す短い説明 */
@@ -389,6 +393,28 @@ const DEMOS: readonly Demo[] = [
     },
   },
   {
+    title: '電子署名',
+    text: 'アイテムは試合の前に、検問か電子署名のどちらか1つを選びます。電子署名を選ぶと、その試合では検問を置けない代わりに、ほかの人の検問を1回だけ素通りできます（使うまで持ち越し。止まらないので盾はもらいません）。素通りしたターンは、道の最後の1歩を進めません。持っている人はコマの左下の紫のペン先で全員に見えるので、相手は別の人を狙うかもしれません。オンライン対戦では1日3回まで、CPU対戦では何回でも選べます。',
+    scenes: () => {
+      const r = course([[P(0, 2), P(1, 2), 'P2'], [P(1, 2), P(2, 2), 'P2'], [P(2, 2), P(3, 2), 'P2'], [P(0, 1), P(1, 1)]]);
+      const trapAt = P(1, 2);
+      const set = { ...r, traps: [{ owner: 'P1', at: trapAt, revealed: false }] };
+      const seen = { ...r, traps: [{ owner: 'P1', at: trapAt, revealed: true }] };
+      const theirs = [P(0, 2), P(1, 2), P(2, 2), P(3, 2)];
+      const routes = new Map<PlayerId, readonly Point[]>([['P2', theirs]]);
+      const pk = (p2: Point): RacePacketView[] => [at('P1', P(0, 1)), at('P2', p2)];
+      return [
+        {
+          ms: 2200, race: set, packets: pk(P(0, 2)), routes, signatures: ['P2'], reset: true,
+          note: '相手（ピンク）は電子署名（左下の紫のペン先）を持っている',
+        },
+        { ms: 1600, race: seen, packets: pk(P(1, 2)), routes, signed: ['P2'], note: 'あなたの検問を素通り！ 署名は使い切り' },
+        { ms: 600, race: seen, packets: pk(P(2, 2)), routes, note: 'あなたの検問を素通り！ 署名は使い切り' },
+        { ms: 2400, race: seen, packets: pk(P(2, 2)), routes, note: 'その代わり、このターンは道の最後の1歩を進めない' },
+      ];
+    },
+  },
+  {
     title: '実行',
     text: `全員が決めた道を最後まで同時に進みます。コマどうしはぶつからず、同じ点にも入れます。ほかの人の中継局は素通りします。同じターンに届いたら少ない歩数の人が上。${RACE_DEFAULTS.maxTurns}ターンで決着しなければ、進み具合で順位が決まります。`,
     scenes: () => {
@@ -462,6 +488,8 @@ function DemoPlayer({ demo }: { demo: Demo }) {
           infected={scene.infected ?? []}
           shields={scene.shields ?? []}
           shielded={scene.shielded ?? []}
+          signatures={scene.signatures ?? []}
+          signed={scene.signed ?? []}
           onDraw={noop}
           onCancelAdds={noop}
           onTrap={noop}

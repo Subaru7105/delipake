@@ -1,36 +1,56 @@
 import {
   MAX_NAME_LENGTH,
+  MAX_PLAYERS,
   MIN_PLAYERS,
   levelOf,
   type PublicRoomView,
   type RoomView,
   type RoomVisibility,
 } from '@delipake/protocol';
+import type { RaceItem } from '@delipake/core';
 import { useEffect, useRef, useState } from 'react';
 import { useAccount } from '../account/account';
+import { ItemPicker } from '../components/ItemPicker';
 import { LobbySeats } from '../components/LobbySeats';
+import { loadCpuSetup, saveCpuSetup } from '../race/cpuSetup';
+import { BUILD_MS, ROUTE_MS } from '../race/useRaceGame';
 import { loadName, saveName, useConnection } from './connection';
 import { RaceScreen } from '../race/RaceScreen';
 import { useOnlineRace } from './useOnlineRace';
 
-/** タイトルの「募集中の部屋」から来たとき：つながったら、すぐその部屋に入る／公開ルームを作る */
-export type OnlineAutoStart = { readonly t: 'join'; readonly code: string } | { readonly t: 'create' };
+/**
+ * タイトルから来たとき：つながったら、すぐその部屋に入る／部屋を作る。
+ * 「対戦する」は非公開の部屋、「募集中の部屋」の「部屋を作って募集する」は公開の部屋を作る
+ */
+export type OnlineAutoStart = { readonly t: 'join'; readonly code: string } | { readonly t: 'create'; readonly visibility: RoomVisibility };
 
-export function OnlineScreen({ initialCode, autoStart, onBack }: { initialCode: string; autoStart?: OnlineAutoStart | null; onBack: () => void }) {
+/** CPUだけと始める（部屋を抜けて、この端末の中で動かす）ときの人数・制限時間・自分のアイテム */
+export type LocalStart = (players: number, timer: boolean, item: RaceItem) => void;
+
+export function OnlineScreen({ initialCode, autoStart, onBack, onLocalStart, onOffline }: {
+  initialCode: string;
+  autoStart?: OnlineAutoStart | null;
+  onBack: () => void;
+  onLocalStart: LocalStart;
+  /** サーバーにつながらないときに、オフラインでCPUと遊ぶ */
+  onOffline: () => void;
+}) {
   const conn = useConnection();
   const ctl = useOnlineRace(conn);
   const view = conn.room?.view ?? null;
   const account = useAccount();
 
-  // タイトルから来たときは1回だけ自動で入る（アカウントの名前で。つながらない・アカウントがないときは、入力欄に入れておくだけ）
+  // タイトルから来たときは1回だけ自動で入る（アカウントの名前で。アカウントを作れなかったときは、前に入れた名前のゲストで）
   const autoUsed = useRef(false);
   useEffect(() => {
-    if (!autoStart || autoUsed.current || view || conn.status !== 'open' || account.status !== 'ready') return;
+    if (!autoStart || autoUsed.current || view || conn.status !== 'open' || account.status === 'loading') return;
     autoUsed.current = true;
-    const name = account.profile.name;
+    const name = account.status === 'ready' ? account.profile.name : loadName().trim() || 'ゲスト';
     if (autoStart.t === 'join') conn.send({ t: 'join', code: autoStart.code, name });
-    else conn.send({ t: 'create', name, visibility: 'public' });
+    else conn.send({ t: 'create', name, visibility: autoStart.visibility });
   }, [autoStart, view, conn, account]);
+  // 部屋を作りに来たのに入れていない（つながらない・作れなかった）ときは、準備中の表示とオフラインの入口を出す
+  const preparing = autoStart?.t === 'create' && !view;
 
   const statusBanner =
     conn.status !== 'open' ? (
@@ -59,18 +79,33 @@ export function OnlineScreen({ initialCode, autoStart, onBack }: { initialCode: 
           view={view}
           me={conn.session.playerId}
           onStart={() => conn.send({ t: 'start' })}
+          onLocalStart={(players, timer, item) => {
+            conn.leave();
+            onLocalStart(players, timer, item);
+          }}
           onAddBot={() => conn.send({ t: 'addBot' })}
           onRemoveBot={(playerId) => conn.send({ t: 'removeBot', playerId })}
           onVisibility={(visibility) => conn.send({ t: 'setVisibility', visibility })}
-          onLeave={leave}
+          onItem={(item) => conn.send({ t: 'setItem', item })}
+          onLeave={() => {
+            leave();
+            // 「対戦する」で作った部屋から出たら、タイトルへ戻る（部屋を作る画面はもうない）
+            if (autoStart?.t === 'create') onBack();
+          }}
         />
+      ) : preparing ? (
+        <>
+          <p className="hint">{conn.status === 'open' ? '部屋を準備中…' : 'サーバーに接続中…'}</p>
+          <button onClick={onOffline}>オフラインでCPUと遊ぶ</button>
+          <button className="ghost" onClick={onBack}>
+            ← タイトルへ
+          </button>
+        </>
       ) : (
         <Entry
           initialCode={autoStart?.t === 'join' ? autoStart.code : initialCode}
-          initialVisibility={autoStart?.t === 'create' ? 'public' : 'private'}
           disabled={conn.status !== 'open'}
           publicRooms={conn.publicRooms}
-          onCreate={(name, visibility) => conn.send({ t: 'create', name, visibility })}
           onJoin={(code, name) => conn.send({ t: 'join', code, name })}
           onListRooms={conn.listRooms}
           onBack={onBack}
@@ -84,12 +119,11 @@ export function OnlineScreen({ initialCode, autoStart, onBack }: { initialCode: 
 /** 公開ルームの一覧を取り直す間隔 */
 const LIST_POLL_MS = 3000;
 
+/** ほかの人の部屋に入る：ルームコードを入れるか、公開ルームの一覧から選ぶ（部屋を作るのはタイトルの「対戦する」） */
 function Entry(props: {
   initialCode: string;
-  initialVisibility: RoomVisibility;
   disabled: boolean;
   publicRooms: readonly PublicRoomView[] | null;
-  onCreate: (name: string, visibility: RoomVisibility) => void;
   onJoin: (code: string, name: string) => void;
   onListRooms: () => void;
   onBack: () => void;
@@ -97,7 +131,6 @@ function Entry(props: {
   const account = useAccount();
   const [typedName, setName] = useState(loadName);
   const [code, setCode] = useState(props.initialCode);
-  const [visibility, setVisibility] = useState<RoomVisibility>(props.initialVisibility);
   const [browsing, setBrowsing] = useState(false);
   // アカウントがあれば、その名前で入る（変えるのはプロフィールで）。サーバーにつながらないときだけ手で入れる
   const name = account.status === 'ready' ? account.profile.name : typedName;
@@ -153,37 +186,6 @@ function Entry(props: {
     <>
       {nameField}
 
-      <div className="visibility-pick" role="radiogroup" aria-label="ルームの種類">
-        {(['private', 'public'] as const).map((v) => (
-          <button
-            key={v}
-            role="radio"
-            aria-checked={visibility === v}
-            className={visibility === v ? 'on' : ''}
-            onClick={() => setVisibility(v)}
-          >
-            {VISIBILITY_LABEL[v]}
-          </button>
-        ))}
-      </div>
-      <p className="hint small">{VISIBILITY_HINT[visibility]}</p>
-      <button
-        className="primary big"
-        disabled={props.disabled || !validName}
-        onClick={() => {
-          commitName();
-          props.onCreate(name, visibility);
-        }}
-      >
-        ルームを作る
-      </button>
-
-      <div className="divider">または</div>
-
-      <button disabled={props.disabled} onClick={() => setBrowsing(true)}>
-        公開ルームを探す
-      </button>
-
       <form
         className="join-row"
         onSubmit={(e) => {
@@ -207,6 +209,12 @@ function Entry(props: {
         </button>
       </form>
 
+      <div className="divider">または</div>
+
+      <button disabled={props.disabled} onClick={() => setBrowsing(true)}>
+        公開ルームを探す
+      </button>
+
       <button className="ghost" onClick={props.onBack}>
         ← タイトルへ
       </button>
@@ -217,7 +225,7 @@ function Entry(props: {
 const VISIBILITY_LABEL: Record<RoomVisibility, string> = { private: '非公開', public: '公開' };
 const VISIBILITY_HINT: Record<RoomVisibility, string> = {
   private: 'コードを知っている人だけが入れます',
-  public: '「公開ルームを探す」に表示され、だれでも入れます',
+  public: 'タイトルの「募集中の部屋」に表示され、だれでも入れます',
 };
 
 function PublicRoomList(props: {
@@ -263,13 +271,38 @@ function WaitingRoom(props: {
   view: RoomView;
   me: string;
   onStart: () => void;
+  onLocalStart: LocalStart;
   onAddBot: () => void;
   onRemoveBot: (playerId: string) => void;
   onVisibility: (visibility: RoomVisibility) => void;
+  onItem: (item: RaceItem) => void;
   onLeave: () => void;
 }) {
   const { view, me } = props;
   const isHost = view.hostId === me;
+  const myItem: RaceItem = view.members.find((m) => m.playerId === me)?.item ?? 'trap';
+  const left = view.signaturesLeft;
+  // 自分のほかに人がいなければ（CPUだけ）、始めると部屋を抜けて端末の中で動かす。
+  // そのときだけ、制限時間をなしにでき、電子署名も回数なしで使える
+  const cpuOnly = !view.members.some((m) => m.playerId !== me && !m.bot);
+  const bots = view.members.filter((m) => m.bot);
+  const [timer, setTimer] = useState(() => loadCpuSetup().timer);
+  const changeTimer = (on: boolean) => {
+    setTimer(on);
+    saveCpuSetup({ ...loadCpuSetup(), timer: on });
+  };
+  const start = () => {
+    if (!cpuOnly) return props.onStart();
+    saveCpuSetup({ bots: bots.length, timer, item: myItem });
+    props.onLocalStart(view.members.length, timer, myItem);
+  };
+  const signatureNote = cpuOnly
+    ? 'CPUだけなら何回でも使える'
+    : left === undefined
+      ? 'アカウントで入った人だけ使える（ゲストは検問になる）'
+      : left > 0
+        ? `人と遊ぶのは今日あと${left}回（試合を始めるたびに1回）`
+        : '人と遊ぶ分は今日は使い切り（始めると検問になる）';
   const [copied, setCopied] = useState(false);
   const inviteUrl = `${location.origin}${location.pathname}?room=${view.code}`;
 
@@ -334,14 +367,30 @@ function WaitingRoom(props: {
           cpu: m.bot,
           host: m.playerId === view.hostId,
           offline: !m.connected,
-          onRemove: m.bot && isHost ? () => props.onRemoveBot(m.playerId) : undefined,
+          item: m.item,
+          // CPUは席の順に決まった相手が入るので、外せるのは最後に足したCPUだけ（CPUだけで始めるとき、端末の中でも同じ顔ぶれにするため）
+          onRemove: m.bot && isHost && m.playerId === bots.at(-1)?.playerId ? () => props.onRemoveBot(m.playerId) : undefined,
         }))}
         onAdd={isHost ? props.onAddBot : undefined}
+        onFill={
+          isHost
+            ? () => {
+                for (let i = view.members.length; i < MAX_PLAYERS; i++) props.onAddBot();
+              }
+            : undefined
+        }
       />
+      <ItemPicker value={myItem} onChange={props.onItem} signatureNote={signatureNote} />
+      {isHost && cpuOnly && (
+        <label className="toggle">
+          <input type="checkbox" checked={timer} onChange={(e) => changeTimer(e.target.checked)} />
+          制限時間あり（構築{BUILD_MS / 1000}秒・ルート{ROUTE_MS / 1000}秒。CPUだけのとき）
+        </label>
+      )}
 
       {isHost ? (
-        <button className="primary big" disabled={view.members.length < MIN_PLAYERS} onClick={props.onStart}>
-          {view.members.length < MIN_PLAYERS ? `あと${MIN_PLAYERS - view.members.length}人で開始できます` : '対戦開始'}
+        <button className="primary big" disabled={view.members.length < MIN_PLAYERS} onClick={start}>
+          {view.members.length < MIN_PLAYERS ? 'CPUを足すか、だれかが入ると開始できます' : cpuOnly ? 'CPUと対戦開始' : '対戦開始'}
         </button>
       ) : (
         <p className="hint">ホストが開始するのを待っています</p>

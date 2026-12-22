@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import {
   MAX_LISTED_ROOMS,
+  ONLINE_SIGNATURES_PER_DAY,
   levelOf,
   xpForRank,
   type ClientMessage,
@@ -75,7 +76,17 @@ export class RoomManager {
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     } while (this.rooms.has(code));
-    const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code), { onFinish: (entries) => this.reward(entries), onMatchEnd: () => this.store?.countMatch() });
+    const store = this.store;
+    const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code), {
+      onFinish: (entries) => this.reward(entries),
+      onMatchEnd: () => store?.countMatch(),
+      ...(store
+        ? {
+            signaturesLeft: (userId: number) => store.signaturesLeft(userId, ONLINE_SIGNATURES_PER_DAY),
+            useSignature: (userId: number) => store.useSignature(userId, ONLINE_SIGNATURES_PER_DAY),
+          }
+        : {}),
+    });
     room.initVisibility(visibility);
     this.rooms.set(code, room);
     return room;
@@ -180,6 +191,12 @@ export class Session {
       case 'addBot': {
         if (!this.room || !this.token) return this.error('not_in_room');
         const r = this.room.addBot(this.token);
+        if (!r.ok) this.error(r.error, r.detail);
+        return;
+      }
+      case 'setItem': {
+        if (!this.room || !this.token) return this.error('not_in_room');
+        const r = this.room.setItem(this.token, msg.item);
         if (!r.ok) this.error(r.error, r.detail);
         return;
       }

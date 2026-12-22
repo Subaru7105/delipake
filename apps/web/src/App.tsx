@@ -15,8 +15,11 @@ import { TitleRooms } from './title/TitleRooms';
 import { ProfileScreen } from './account/ProfileScreen';
 import { useAccount } from './account/account';
 import { levelOf } from '@delipake/protocol';
+import { ItemPicker } from './components/ItemPicker';
 import { LobbySeats } from './components/LobbySeats';
 import { MAX_PLAYERS, MIN_PLAYERS, RACE_BOTS } from '@delipake/protocol';
+import type { RaceItem } from '@delipake/core';
+import { loadCpuSetup, saveCpuSetup, type CpuSetup } from './race/cpuSetup';
 import { PLAYER_STYLES } from './theme';
 import { RaceScreen } from './race/RaceScreen';
 import { BUILD_MS, ROUTE_MS, useRaceGame } from './race/useRaceGame';
@@ -72,7 +75,26 @@ export function App() {
       />
     );
   }
-  if (mode === 'online' && ONLINE_ENABLED) return <OnlineScreen initialCode={inviteCode()} autoStart={autoStart} onBack={backToTitle} />;
+  if (mode === 'online' && ONLINE_ENABLED) {
+    return (
+      <OnlineScreen
+        initialCode={inviteCode()}
+        autoStart={autoStart}
+        onBack={backToTitle}
+        // 待合室でCPUだけと始めたら、部屋を抜けて、この端末の中でCPU対戦として動かす（一時停止・続きから・電子署名の回数なし）
+        onLocalStart={(players, timer, item) => {
+          history.replaceState(null, '', location.pathname);
+          cpu.start(players, timer, item);
+          setMode('cpu');
+        }}
+        // サーバーにつながらないときは、オフラインの準備画面でCPUと遊ぶ
+        onOffline={() => {
+          history.replaceState(null, '', location.pathname);
+          setMode('cpuSetup');
+        }}
+      />
+    );
+  }
   if (mode === 'cpu' && cpu.controller) {
     const ctl = cpu.controller;
     return (
@@ -92,8 +114,8 @@ export function App() {
   if (mode === 'cpuSetup') {
     return (
       <CpuSetupScreen
-        onStart={(players, timer) => {
-          cpu.start(players, timer);
+        onStart={(players, timer, item) => {
+          cpu.start(players, timer, item);
           setMode('cpu');
         }}
         onBack={() => setMode('title')}
@@ -103,7 +125,13 @@ export function App() {
 
   return (
     <TitleScreen
-      onCpu={() => setMode('cpuSetup')}
+      onPlay={() => {
+        // オンライン版は、すぐ非公開の部屋を作って待合室へ（CPUだけで始めれば端末の中で動かす）。CPUだけのサイトは準備画面へ
+        if (ONLINE_ENABLED) {
+          setAutoStart({ t: 'create', visibility: 'private' });
+          setMode('online');
+        } else setMode('cpuSetup');
+      }}
       onContinue={(save) => {
         cpu.resume(save);
         setMode('cpu');
@@ -142,7 +170,7 @@ function TutorialScreen({ onClose }: { onClose: () => void }) {
 }
 
 function TitleScreen(props: {
-  onCpu: () => void;
+  onPlay: () => void;
   onContinue: (save: CpuSave) => void;
   onOnline: (start?: OnlineAutoStart) => void;
   onTutorial: () => void;
@@ -182,22 +210,27 @@ function TitleScreen(props: {
 
       {!ONLINE_ENABLED && <p className="notice">オンライン対戦は準備中です。CPU対戦で遊べます。</p>}
 
-      {/* 遊び方を選ぶ：オンライン対戦（左・目立たせる）と CPU対戦（右）を横に並べる。幅の狭い端末では縦に並べる */}
-      <div className={`mode-row${ONLINE_ENABLED ? '' : ' single'}`}>
-        {ONLINE_ENABLED && (
-          <button className="primary big mode-btn" onClick={() => props.onOnline()}>
-            オンライン対戦
-            <small>だれかと遊ぶ</small>
-          </button>
-        )}
-        <button className="big mode-btn" onClick={props.onCpu}>
-          CPU対戦
-          <small>ひとりで練習</small>
+      {/*
+        入口は「対戦する」の1つ。押すとすぐ部屋ができ（オンライン版）、待合室でCPUを足すか、ルームコードで人を呼んで始める。
+        CPUと遊ぶのも、非公開の部屋にCPUだけを足すのと同じなので、ボタンを分けない
+      */}
+      <div className="mode-row single">
+        <button className="primary big mode-btn" onClick={props.onPlay}>
+          対戦する
+          <small>{ONLINE_ENABLED ? 'CPUと・だれかと' : 'CPUと遊ぶ'}</small>
         </button>
       </div>
+      {ONLINE_ENABLED && (
+        <button className="ghost join-code-btn" onClick={() => props.onOnline()}>
+          ルームコードで参加
+        </button>
+      )}
 
       {ONLINE_ENABLED && (
-        <TitleRooms onJoin={(code) => props.onOnline({ t: 'join', code })} onCreate={() => props.onOnline({ t: 'create' })} />
+        <TitleRooms
+          onJoin={(code) => props.onOnline({ t: 'join', code })}
+          onCreate={() => props.onOnline({ t: 'create', visibility: 'public' })}
+        />
       )}
       <TitleReplay />
     </div>
@@ -247,38 +280,8 @@ function TutorialCornerButton({ onClick, hint, onCloseHint }: { onClick: () => v
   );
 }
 
-// 前回のCPU対戦の準備（人数と制限時間）を覚えておき、次は同じ状態から始める
-const CPU_SETUP_KEY = 'delipake.cpuSetup.v1';
-interface CpuSetup {
-  readonly bots: number;
-  readonly timer: boolean;
-}
-
-function loadCpuSetup(): CpuSetup {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(CPU_SETUP_KEY) ?? 'null');
-    if (v && typeof v === 'object') {
-      const { bots, timer } = v as Record<string, unknown>;
-      if (Number.isInteger(bots) && typeof timer === 'boolean') {
-        return { bots: Math.min(MAX_PLAYERS - 1, Math.max(0, bots as number)), timer };
-      }
-    }
-  } catch {
-    // 壊れた値や使えないストレージは、初期値で始める
-  }
-  return { bots: 0, timer: true };
-}
-
-function saveCpuSetup(setup: CpuSetup) {
-  try {
-    localStorage.setItem(CPU_SETUP_KEY, JSON.stringify(setup));
-  } catch {
-    // 保存できなくても遊べる
-  }
-}
-
 /** CPU対戦の準備。オンラインの待合室と同じ並びで、空き枠に「＋ CPUを追加」して人数を決める */
-function CpuSetupScreen(props: { onStart: (players: number, timer: boolean) => void; onBack: () => void }) {
+function CpuSetupScreen(props: { onStart: (players: number, timer: boolean, item: RaceItem) => void; onBack: () => void }) {
   const [setup, setSetup] = useState(loadCpuSetup);
   const update = (next: CpuSetup) => {
     setSetup(next);
@@ -288,11 +291,12 @@ function CpuSetupScreen(props: { onStart: (players: number, timer: boolean) => v
   // CPUは席の順に決まった相手が入るので、外せるのは最後に足したCPUだけ
   const seats = PLAYER_STYLES.slice(0, players).map((p, i) =>
     i === 0
-      ? { playerId: p.id, name: 'あなた' }
+      ? { playerId: p.id, name: 'あなた', ...(setup.item === 'signature' ? { item: 'signature' as const } : {}) }
       : {
           playerId: p.id,
           name: RACE_BOTS[i - 1]!.name,
           cpu: true,
+          ...(RACE_BOTS[i - 1]!.item === 'signature' ? { item: 'signature' as const } : {}),
           onRemove: i === players - 1 ? () => update({ ...setup, bots: setup.bots - 1 }) : undefined,
         },
   );
@@ -305,12 +309,14 @@ function CpuSetupScreen(props: { onStart: (players: number, timer: boolean) => v
         seats={seats}
         emptyLabel="空き"
         onAdd={players < MAX_PLAYERS ? () => update({ ...setup, bots: setup.bots + 1 }) : undefined}
+        onFill={() => update({ ...setup, bots: MAX_PLAYERS - 1 })}
       />
+      <ItemPicker value={setup.item} onChange={(item) => update({ ...setup, item })} signatureNote="CPU対戦では何回でも使える" />
       <label className="toggle">
         <input type="checkbox" checked={setup.timer} onChange={(e) => update({ ...setup, timer: e.target.checked })} />
         制限時間あり（構築{BUILD_MS / 1000}秒・ルート{ROUTE_MS / 1000}秒）
       </label>
-      <button className="primary big" disabled={players < MIN_PLAYERS} onClick={() => props.onStart(players, setup.timer)}>
+      <button className="primary big" disabled={players < MIN_PLAYERS} onClick={() => props.onStart(players, setup.timer, setup.item)}>
         {players < MIN_PLAYERS ? 'CPUを追加すると開始できます' : '対戦開始'}
       </button>
       <button className="ghost" onClick={props.onBack}>

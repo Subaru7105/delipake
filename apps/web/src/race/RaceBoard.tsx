@@ -28,7 +28,7 @@ import {
   type Drag,
   type Gesture,
 } from '../components/board/hitTest';
-import { Badge, CpuBadge, DraftMark, DragLine, LayerCount, ShieldBadge } from '../components/board/parts';
+import { Badge, CpuBadge, DraftMark, DragLine, LayerCount, ShieldBadge, SignatureBadge } from '../components/board/parts';
 import {
   bubbleSide,
   draftTrap,
@@ -75,6 +75,10 @@ interface Props {
   shields?: readonly PlayerId[];
   /** 盾でウイルスを防いだ人（実行中） */
   shielded?: readonly PlayerId[];
+  /** まだ使っていない電子署名を持っている人 */
+  signatures?: readonly PlayerId[];
+  /** 電子署名で検問を素通りした人（実行中） */
+  signed?: readonly PlayerId[];
   /** CPUが操作している人（オンライン対戦のCPUの席と、回線が切れてCPUに切り替わった人） */
   cpu?: readonly PlayerId[];
   /** 回線が切れて、CPUが代わりに操作している人 */
@@ -869,6 +873,8 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     {props.infected?.includes(p.player) && !p.finished && <Badge text="✕" color="#c026d3" />}
                     {!p.finished && props.shields?.includes(p.player) && <ShieldBadge />}
                     {!p.finished && !props.shields?.includes(p.player) && props.shielded?.includes(p.player) && <ShieldBadge used />}
+                    {!p.finished && props.signatures?.includes(p.player) && <SignatureBadge />}
+                    {!p.finished && !props.signatures?.includes(p.player) && props.signed?.includes(p.player) && <SignatureBadge used />}
                     {props.cpu?.includes(p.player) && <CpuBadge offline={!!props.offline?.includes(p.player)} />}
                     {props.moods?.get(p.player) && <MoodBubble mood={props.moods.get(p.player)!} below={p.position.y === 0} />}
                   </g>

@@ -21,9 +21,9 @@ async function skipTutorial(page: Page) {
   await page.addInitScript(() => localStorage.setItem('delipake.tutorial.v1', 'done'));
 }
 
-/** 「CPU対戦」の準備画面を開き、CPUを足して始める。timer=false なら制限時間なしにする */
+/** 「対戦する」で CPU対戦の準備画面を開き（CPUだけのサイト）、CPUを足して始める。timer=false なら制限時間なしにする */
 async function startCpu(page: Page, { bots = 3, timer = true } = {}) {
-  await page.getByRole('button', { name: /^CPU対戦/ }).click();
+  await page.getByRole('button', { name: /^対戦する/ }).click();
   for (let i = 0; i < bots; i++) await page.getByRole('button', { name: '＋ CPUを追加' }).click();
   if (!timer) await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
   await page.getByRole('button', { name: '対戦開始' }).click();
@@ -144,10 +144,10 @@ test('試合中は引っぱって更新を止めて右上の再読み込みボ�
   await expect(page.getByText('一時停止中')).toBeVisible();
   await page.getByRole('button', { name: '対戦を終了' }).click();
   await page.getByRole('button', { name: '終了する' }).click();
-  await expect(page.getByRole('button', { name: /^CPU対戦/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^対戦する/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /続きから/ })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('button', { name: /^CPU対戦/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^対戦する/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /続きから/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -156,7 +156,7 @@ test('CPU対戦の準備は、待合室と同じ枠でCPUを足し外しでき�
   const errors = watchErrors(page);
   await skipTutorial(page);
   await page.goto('/');
-  await page.getByRole('button', { name: /^CPU対戦/ }).click();
+  await page.getByRole('button', { name: /^対戦する/ }).click();
 
   const start = page.getByRole('button', { name: /対戦開始|開始できます/ });
   await expect(start).toBeDisabled();
@@ -170,9 +170,33 @@ test('CPU対戦の準備は、待合室と同じ枠でCPUを足し外しでき�
   await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(1);
 
   await page.getByRole('button', { name: '← タイトルへ' }).click();
-  await page.getByRole('button', { name: /^CPU対戦/ }).click();
+  await page.getByRole('button', { name: /^対戦する/ }).click();
   await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(1);
   await start.click();
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('CPU対戦の準備でアイテムに電子署名を選ぶと、構築で検問の代わりに署名の残りが出て、検問は置けない', async ({ page }) => {
+  const errors = watchErrors(page);
+  await skipTutorial(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^対戦する/ }).click();
+  const signature = page.getByRole('button', { name: /電子署名/ });
+  await expect(signature).toHaveAttribute('aria-pressed', 'false');
+  await signature.click();
+  await expect(signature).toHaveAttribute('aria-pressed', 'true');
+  // 自分の席に札が付く
+  await expect(page.locator('.players.lobby li').first().locator('.item-tag')).toBeVisible();
+  await page.getByRole('button', { name: '＋ CPUを追加' }).click();
+  await page.getByRole('button', { name: '対戦開始' }).click();
+
+  const panel = page.locator('.phase-panel.tone-build');
+  await expect(panel).toContainText('電子署名 あり');
+  await expect(panel).not.toContainText('検問 手持ち');
+  // 次回も同じアイテムから始まる
+  await page.goto('/');
+  await page.getByRole('button', { name: /^対戦する/ }).click();
+  await expect(page.getByRole('button', { name: /電子署名/ })).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });

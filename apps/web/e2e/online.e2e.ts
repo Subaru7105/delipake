@@ -3,7 +3,8 @@ import { ONLINE_PORT } from '../playwright.config';
 
 /**
  * オンライン対戦を、本物のブラウザと本物のゲームサーバー（WebSocket）で確かめる。
- * ホストがルームを作り、ゲストが招待リンクで入り、ホストがCPUを足して始め、1ターン進める。
+ * タイトルの「対戦する」ですぐ部屋ができ、ゲストが招待リンクで入り、ホストがCPUを足して始め、1ターン進める。
+ * CPUだけで始めたときは、部屋を抜けて端末の中のCPU対戦になる。
  */
 const BASE = `http://localhost:${ONLINE_PORT}`;
 // 2つのブラウザで試合を進めるので、ほかのテストと並んで動くと60秒を超えることがある
@@ -39,7 +40,7 @@ async function playTurn(page: Page) {
   await page.getByRole('button', { name: /ここで待つ|この道で決定/ }).click();
 }
 
-test('ルームを作り、招待リンクで入り、CPUを足して1ターン進める', async ({ browser }) => {
+test('「対戦する」で部屋ができ、招待リンクで入り、CPUを足して1ターン進める', async ({ browser }) => {
   const hostCtx = await browser.newContext();
   const guestCtx = await browser.newContext();
   const host = await hostCtx.newPage();
@@ -49,10 +50,10 @@ test('ルームを作り、招待リンクで入り、CPUを足して1ターン�
 
   await open(host);
   await rename(host, 'ホスト');
-  await host.getByRole('button', { name: 'オンライン対戦' }).click();
-  await expect(host.locator('.entry-name')).toContainText('ホスト');
-  await host.getByRole('button', { name: 'ルームを作る' }).click();
+  await host.getByRole('button', { name: /^対戦する/ }).click();
+  // 押すとすぐ非公開の部屋ができる
   await expect(host.locator('.vis-tag')).toHaveText('非公開のルーム');
+  await expect(host.locator('.players.lobby')).toContainText('ホスト');
   const code = (await host.locator('.room-code strong').textContent())!.trim();
   expect(code).toMatch(/^[A-Z0-9]{4}$/);
 
@@ -107,15 +108,15 @@ test('公開ルームを一覧から選んで入り、対戦中に退出する�
 
   await open(host);
   await rename(host, hostName);
-  await host.getByRole('button', { name: 'オンライン対戦' }).click();
-  await host.getByRole('radio', { name: '公開', exact: true }).click();
-  await host.getByRole('button', { name: 'ルームを作る' }).click();
+  await host.getByRole('button', { name: /^対戦する/ }).click();
+  await expect(host.locator('.vis-tag')).toHaveText('非公開のルーム');
+  await host.getByRole('button', { name: '公開にする' }).click();
   await expect(host.locator('.vis-tag')).toHaveText('公開のルーム');
 
   // コードを知らなくても「公開ルームを探す」から入れる
   await open(guest);
   await rename(guest, '通りすがり');
-  await guest.getByRole('button', { name: 'オンライン対戦' }).click();
+  await guest.getByRole('button', { name: 'ルームコードで参加' }).click();
   await guest.getByRole('button', { name: '公開ルームを探す' }).click();
   const row = guest.locator('.room-list li', { hasText: `${hostName}のルーム` });
   await expect(row).toContainText('1/4人');
@@ -182,4 +183,24 @@ test('タイトルからプロフィールを開き、引継ぎコードで別�
   await expect(chip).not.toContainText('引っ越し前');
   expect(oldErrors.filter((e) => !e.includes('401'))).toEqual([]);
   expect(newErrors).toEqual([]);
+});
+
+test('CPUだけで始めると、部屋を抜けて端末の中のCPU対戦になる（一時停止できる）', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page);
+  await page.getByRole('button', { name: /^対戦する/ }).click();
+  await expect(page.locator('.room-code strong')).toHaveText(/^[A-Z0-9]{4}$/);
+  // 空き席をまとめてCPUで埋める
+  await page.getByRole('button', { name: '＋ 空き席をCPUで埋める' }).click();
+  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(3);
+  // 外せるのは最後に足したCPUだけ
+  await expect(page.getByRole('button', { name: /を外す$/ })).toHaveCount(1);
+  // CPUだけなら、電子署名は回数なしで使える
+  await expect(page.getByRole('button', { name: /電子署名/ })).toContainText('CPUだけなら何回でも使える');
+  await page.getByRole('button', { name: 'CPUと対戦開始' }).click();
+  await expect(page.locator('.phase-panel.tone-build')).toBeVisible({ timeout: 15_000 });
+  // 端末の中のCPU対戦なので、一時停止がある（オンライン対戦にはない）
+  await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '試合から退出' })).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

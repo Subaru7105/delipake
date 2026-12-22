@@ -32,9 +32,11 @@ const MAX_DEMO_TURNS = 30;
  * 1試合で数十ミリ秒なので、タイトル画面を開いたときにその場で作る（毎回ちがう試合になる）
  */
 export function simulateDemoMatch(players: readonly PlayerId[], seed: number): DemoTurn[] {
-  let s = createStandardRace(players, undefined, seed);
-  const turns: DemoTurn[] = [];
   const bot = (seat: number) => RACE_BOTS[seat % RACE_BOTS.length]!;
+  // ボットは性格で決まったアイテムで出る（クラフトは電子署名）
+  const items = Object.fromEntries(players.flatMap((id, seat) => (bot(seat).item ? [[id, bot(seat).item!]] : [])));
+  let s = createStandardRace(players, undefined, seed, items);
+  const turns: DemoTurn[] = [];
   while (s.phase !== 'finished' && turns.length < MAX_DEMO_TURNS) {
     const building = s;
     building.players.forEach((id, seat) => {

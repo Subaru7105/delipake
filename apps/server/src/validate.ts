@@ -33,6 +33,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return { t: 'start' };
     case 'addBot':
       return { t: 'addBot' };
+    case 'setItem':
+      return data.item === 'trap' || data.item === 'signature' ? { t: 'setItem', item: data.item } : null;
     case 'removeBot':
       return typeof data.playerId === 'string' && data.playerId.length <= 8 ? { t: 'removeBot', playerId: data.playerId } : null;
     case 'leave':

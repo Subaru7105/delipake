@@ -21,8 +21,10 @@ import {
   resolveBuilds,
   setBuild,
   setRoute,
+  signaturesAfterFrames,
   stockAfter,
   trapOf,
+  trapsAfterMoves,
   virusesAfterFrames,
   virusReach,
   VIRUS_LAYER,
@@ -177,6 +179,104 @@ describe('traps', () => {
     expect(checkBuild(s, 'A', { adds: [], trap: null })).toBe('no_trap');
     s = resolveBuilds(setBuildOk(s, 'A', { adds: [], trap: p(1, 0) }));
     expect(s.traps).toEqual([{ owner: 'A', at: p(1, 0), revealed: false }]);
+  });
+});
+
+describe('electronic signature', () => {
+  const lines = [e(0, 0, 1, 0), e(1, 0, 2, 0), e(0, 2, 1, 2), e(1, 2, 2, 2), e(2, 0, 2, 1), e(2, 2, 2, 1)];
+  /** small() と同じコースで、B がアイテムに電子署名を選んだもの */
+  function signed(initial: EdgePair[] = lines): RaceState {
+    return createRace({
+      config: { width: 5, height: 3, stock: 3 },
+      players: [
+        { id: 'A', start: p(0, 0), checkpoints: [p(2, 1), p(4, 1)] },
+        { id: 'B', start: p(0, 2), checkpoints: [p(2, 1), p(4, 1)], item: 'signature' },
+      ],
+      initialEdges: initial,
+    });
+  }
+
+  it('a signer cannot set a trap for the whole match, and everyone sees who holds a signature', () => {
+    const s = signed();
+    expect(s.signers).toEqual(['B']);
+    expect(s.signatures).toEqual(['B']);
+    expect(checkBuild(s, 'B', { adds: [], trap: p(1, 0) })).toBe('trap_not_chosen');
+    expect(checkBuild(s, 'A', { adds: [], trap: p(1, 2) })).toBeNull();
+    expect(raceViewFor(s, 'A').signatures).toEqual(['B']);
+    expect(small().signers).toEqual([]);
+  });
+
+  it("passes someone else's trap once without stopping or a shield, but loses the last step of that route", () => {
+    let s = resolveBuilds(setBuildOk(signed(), 'A', { adds: [], trap: p(1, 2) }));
+    s = route(s, 'B', [p(0, 2), p(1, 2), p(2, 2), p(2, 1)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    // 検問の点は素通りし、道の最後の1歩（地点 (2,1) へ）だけ進めない
+    expect(frames.map((f) => f.moves[0]!.to)).toEqual([p(1, 2), p(2, 2)]);
+    expect(frames[0]!.moves[0]).toMatchObject({ trapped: null, signed: 'A' });
+    expect(packetOf(state, 'B')!.position).toEqual(p(2, 2));
+    expect(state.signatures).toEqual([]);
+    expect(state.signers).toEqual(['B']);
+    expect(state.shields).toEqual([]);
+    // 再生の途中：素通りした歩からは、署名を持っていない
+    expect(signaturesAfterFrames(s.signatures!, frames, 0)).toEqual({ signatures: ['B'], signed: [] });
+    expect(signaturesAfterFrames(s.signatures!, frames, 1)).toEqual({ signatures: [], signed: [{ player: 'B', owner: 'A' }] });
+    // 素通りされた検問も、全員に見えるようになる
+    expect(trapsAfterMoves([], frames[0]!.moves)).toEqual([{ owner: 'A', at: p(1, 2), revealed: true }]);
+
+    // 2回目の検問では止まる（1試合1回）
+    let t = resolveBuilds(setBuildOk(state, 'A', { adds: [], trap: p(1, 2) }));
+    t = route(t, 'B', [p(2, 2), p(1, 2), p(0, 2)]);
+    const second = executeRace(closeRoutes(t));
+    expect(second.frames[0]!.moves[0]!.trapped).toBe('A');
+    expect(second.state.shields).toEqual(['B']);
+  });
+
+  it('never moves the packet back when the trap is on the last point of the route', () => {
+    let s = resolveBuilds(setBuildOk(signed(), 'A', { adds: [], trap: p(1, 2) }));
+    s = route(s, 'B', [p(0, 2), p(1, 2)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    expect(frames).toHaveLength(1);
+    expect(packetOf(state, 'B')!.position).toEqual(p(1, 2));
+    expect(state.signatures).toEqual([]);
+  });
+
+  it('keeps the signature through turns without traps', () => {
+    let s = resolveBuilds(signed());
+    s = route(s, 'B', [p(0, 2), p(1, 2), p(2, 2)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    expect(frames).toHaveLength(2);
+    expect(state.signatures).toEqual(['B']);
+  });
+
+  it('bots that chose a signature never set traps, and other bots do not aim at a rival still holding one', () => {
+    let seed = 11;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    let s = createStandardRace(['P1', 'P2', 'P3'], { maxTurns: 20 }, 4, { P2: 'signature' });
+    expect(s.signatures).toEqual(['P2']);
+    while (s.phase !== 'finished') {
+      for (const id of s.players) {
+        if (isFinished(packetOf(s, id)!, s)) continue;
+        const b = decideRaceBuild(s, id, { aggression: 1, caution: 1, random });
+        if (id === 'P2') expect(b.trap ?? null).toBeNull();
+        expect(checkBuild(s, id, b)).toBeNull();
+        s = setBuildOk(s, id, b);
+      }
+      s = resolveBuilds(s);
+      for (const id of s.players) {
+        if (!isFinished(packetOf(s, id)!, s)) s = route(s, id, decideRaceRoute(s, id));
+      }
+      s = executeRace(closeRoutes(s)).state;
+    }
+    expect(s.finishes).toHaveLength(3);
+
+    const b0 = { ...resolveBuilds(createStandardRace(['P1', 'P2', 'P3'], { maxTurns: 12 }, 5)), phase: 'build' as const };
+    const onPath = (state: RaceState, rival: string, at: Point | null | undefined) =>
+      !!at && plannedPath(state, rival).slice(2, 6).some((q) => q.x === at.x && q.y === at.y);
+    const opts = { aggression: 1, caution: 0, random: () => 0.5 };
+    // ふだんは先を行く P2 を狙うが、P2 が署名を持っていれば P3 を狙う
+    expect(onPath(b0, 'P2', decideRaceBuild(b0, 'P1', opts).trap)).toBe(true);
+    const withSig = { ...b0, signers: ['P2'], signatures: ['P2'] };
+    expect(onPath(withSig, 'P3', decideRaceBuild(withSig, 'P1', opts).trap)).toBe(true);
   });
 });
 

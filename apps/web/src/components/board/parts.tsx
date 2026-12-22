@@ -67,6 +67,23 @@ export function ShieldBadge({ used = false }: { used?: boolean }) {
 }
 
 /**
+ * 電子署名のマーク（コマの左下。ペン先の形）。持っている人を全員に見せる。
+ * used は検問を素通りして使ったところ（割れて消える。盾と同じ動き）
+ */
+export function SignatureBadge({ used = false }: { used?: boolean }) {
+  return (
+    <g transform="translate(-27 12)" className={`signature-badge ${used ? 'used' : ''}`}>
+      <circle r={11.5} fill="#0b0f1a" stroke="#c4b5fd" strokeWidth={2.5} />
+      <g transform="rotate(45)">
+        <path d="M0 -8 L5.5 0 L0 8 L-5.5 0 Z" fill="#c4b5fd" />
+        <path d="M0 0 L0 8" stroke="#0b0f1a" strokeWidth={1.6} />
+        <circle cy={0} r={1.6} fill="#0b0f1a" />
+      </g>
+    </g>
+  );
+}
+
+/**
  * CPUが操作しているコマの札（コマの下）。offline は、回線が切れた人の代わりにCPUが操作している（枠を点線にする）
  */
 export function CpuBadge({ offline = false }: { offline?: boolean }) {

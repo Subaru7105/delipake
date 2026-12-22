@@ -152,5 +152,5 @@ export function TitleReplay() {
 
 function virusesProps(turn: DemoTurn, played: number) {
   const v = virusesAt(turn.base, turn.frames, played);
-  return { viruses: v.viruses, infected: v.infected, shields: v.shields, shielded: v.shielded };
+  return { viruses: v.viruses, infected: v.infected, shields: v.shields, shielded: v.shielded, signatures: v.signatures, signed: v.signed.map((s) => s.player) };
 }

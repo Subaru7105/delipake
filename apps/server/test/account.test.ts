@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { decideRaceBuild, decideRaceRoute, isFinished, packetOf } from '@delipake/core';
-import { CPU_BONUS_XP, dailyXp, jstDay, levelOf, xpForRank, xpToNextLevel, type AccountProfile, type AccountSession, type RoomView, type ServerMessage } from '@delipake/protocol';
+import { CPU_BONUS_XP, ONLINE_SIGNATURES_PER_DAY, dailyXp, jstDay, levelOf, xpForRank, xpToNextLevel, type AccountProfile, type AccountSession, type RoomView, type ServerMessage } from '@delipake/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Session } from '../src/manager.js';
 import { DEFAULT_ROOM_OPTIONS } from '../src/room.js';
@@ -88,6 +88,19 @@ describe('UserStore', () => {
     now += 2 * 3600_000;
     expect(store.claimCpuBonus(id, 15)!.after.profile.xp).toBe(30);
     expect(store.claimCpuBonus(999, 15)).toBeNull();
+  });
+
+  it('電子署名を選んで始められるのは、日本時間の1日に決まった試合数まで。日付が変わると戻る', () => {
+    now = 14 * 3600_000 - 60_000;
+    const id = store.byToken(store.create().token)!.id;
+    expect(store.signaturesLeft(id, 3)).toBe(3);
+    expect([1, 2, 3, 4].map(() => store.useSignature(id, 3))).toEqual([true, true, true, false]);
+    expect(store.signaturesLeft(id, 3)).toBe(0);
+    now += 2 * 3600_000;
+    expect(store.signaturesLeft(id, 3)).toBe(3);
+    expect(store.useSignature(id, 3)).toBe(true);
+    expect(store.signaturesLeft(id, 3)).toBe(2);
+    expect(store.signaturesLeft(999, 3)).toBe(0);
   });
 
   it('1日（日本時間）に経験値が満額付くのは10試合まで、20試合までは半分、その先は0。日付が変わると戻る', () => {
@@ -250,6 +263,61 @@ describe('オンライン対戦の経験値', () => {
     c.session.handle({ t: 'auth', token: a.token });
     c.session.handle({ t: 'create', name: '送った名前は使わない' });
     expect(c.room.members[0]).toMatchObject({ name: a.profile.name, level: 1 });
+  });
+
+  it('電子署名は誰でも選んでおけるが、試合で使えるのはアカウントの人だけで、始めると今日の残りが1つ減る', () => {
+    const a = store.create();
+    const host = new Client(manager);
+    host.session.handle({ t: 'auth', token: a.token });
+    host.session.handle({ t: 'create', name: 'x' });
+    const code = host.room.code;
+    const guest = new Client(manager);
+    guest.session.handle({ t: 'join', code, name: 'ゲスト' });
+    expect(host.room.signaturesLeft).toBe(ONLINE_SIGNATURES_PER_DAY);
+    expect(guest.room.signaturesLeft).toBeUndefined();
+
+    // どちらも選んでおけて、全員に見える
+    guest.session.handle({ t: 'setItem', item: 'signature' });
+    host.session.handle({ t: 'setItem', item: 'signature' });
+    expect(guest.room.members[0]).toMatchObject({ item: 'signature' });
+    expect(host.room.members.map((m) => m.item ?? 'trap')).toEqual(['signature', 'signature']);
+
+    // 始めると、ゲストは検問に戻る
+    host.session.handle({ t: 'start' });
+    expect(host.room.game!.signers).toEqual(['P1']);
+    expect(guest.room.game!.signatures).toEqual(['P1']);
+    expect(guest.room.members[1]!.item).toBeUndefined();
+    expect(host.room.signaturesLeft).toBe(ONLINE_SIGNATURES_PER_DAY - 1);
+    // 試合中は選び直せない
+    host.session.handle({ t: 'setItem', item: 'trap' });
+    expect(host.inbox.at(-1)).toEqual({ t: 'error', code: 'game_in_progress' });
+  });
+
+  it('CPUのクラフトは電子署名で試合に出る', () => {
+    const a = store.create();
+    const host = new Client(manager);
+    host.session.handle({ t: 'auth', token: a.token });
+    host.session.handle({ t: 'create', name: 'x' });
+    for (let i = 0; i < 3; i++) host.session.handle({ t: 'addBot' });
+    expect(host.room.members.map((m) => m.item ?? 'trap')).toEqual(['trap', 'trap', 'trap', 'signature']);
+    host.session.handle({ t: 'start' });
+    expect(host.room.game!.signers).toEqual(['P4']);
+  });
+
+  it('今日の残りを使い切っていると、電子署名を選んでいても始めるときに検問へ戻る', () => {
+    const a = store.create();
+    const id = store.byToken(a.token)!.id;
+    const host = new Client(manager);
+    host.session.handle({ t: 'auth', token: a.token });
+    host.session.handle({ t: 'create', name: 'x' });
+    host.session.handle({ t: 'setItem', item: 'signature' });
+    host.session.handle({ t: 'addBot' });
+    // 別の部屋で使い切った
+    for (let i = 0; i < ONLINE_SIGNATURES_PER_DAY; i++) store.useSignature(id, ONLINE_SIGNATURES_PER_DAY);
+    host.session.handle({ t: 'start' });
+    expect(host.room.game!.signers).toEqual([]);
+    expect(host.room.members[0]!.item).toBeUndefined();
+    expect(host.room.signaturesLeft).toBe(0);
   });
 
   it('知らない鍵で名乗ると unauthorized', () => {

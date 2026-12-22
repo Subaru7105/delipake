@@ -13,6 +13,7 @@ import {
   setRoute,
   type PlayerId,
   type RaceFrame,
+  type RaceItem,
   type RaceState,
 } from '@delipake/core';
 import {
@@ -82,6 +83,10 @@ export interface RoomHooks {
   readonly onFinish?: (entries: readonly FinishEntry[]) => ReadonlyMap<number, MatchReward>;
   /** 試合が最後まで終わったら呼ぶ（経験値の有無にかかわらず。日ごとの対戦数を数える） */
   readonly onMatchEnd?: () => void;
+  /** そのアカウントが今日あと何試合、電子署名を選んで始められるか（なければ選べない） */
+  readonly signaturesLeft?: (userId: number) => number;
+  /** 電子署名を選んだ試合を1つ数える。残りがなければ false（その人は検問で始める） */
+  readonly useSignature?: (userId: number) => boolean;
 }
 
 /** 経験値がたまるのは、アカウントで入った人がこの人数以上で始めた試合だけ（CPUだけを相手に稼げないように） */
@@ -110,6 +115,8 @@ export interface Member {
   takeoverTimer?: ReturnType<typeof setTimeout> | null;
   /** アカウントで入った人の、アカウントの番号と、入ったときのレベル */
   readonly account?: { readonly userId: number; readonly level: number };
+  /** 次の試合（試合中はこの試合）のアイテムに電子署名を選んでいる（人の席だけ。CPUは性格で決まる） */
+  item?: RaceItem;
 }
 
 interface Execution {
@@ -223,6 +230,36 @@ export class Room {
     return { ok: true, value: null };
   }
 
+  /**
+   * 次の試合で使うアイテムを選ぶ（試合をしていない間だけ。誰でも自分の分を選べる）。
+   * 電子署名は誰でも選んでおける（CPUだけで始めるなら、部屋を抜けて端末の中で動かすので回数なしで使える）。
+   * この部屋で試合を始めるときに、アカウントの今日の残りを1つ使い、使えなければ検問に戻す（itemsAtStart）
+   */
+  setItem(token: string, item: RaceItem): RoomResult<null> {
+    const member = this.find(token);
+    if (!member) return { ok: false, error: 'not_in_room' };
+    if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'game_in_progress' };
+    if (item === 'signature') member.item = 'signature';
+    else delete member.item;
+    this.broadcast();
+    return { ok: true, value: null };
+  }
+
+  /** 試合を始めるときのアイテム：CPUは性格のまま。人は電子署名を選んでいれば今日の分を1つ使い、残っていなければ検問に戻す */
+  private itemsAtStart(): Record<PlayerId, RaceItem> {
+    const items: Record<PlayerId, RaceItem> = {};
+    for (const m of this.members) {
+      if (m.bot) {
+        if (m.bot.item) items[m.playerId] = m.bot.item;
+        continue;
+      }
+      if (m.item !== 'signature') continue;
+      if (m.account && this.hooks.useSignature?.(m.account.userId)) items[m.playerId] = 'signature';
+      else delete m.item;
+    }
+    return items;
+  }
+
   /** 席の出入りができるのは、ホストが、試合をしていない間（待機中か試合の後）だけ */
   private checkLobbyHost(token: string): RoomResult<never> | null {
     if (!this.find(token)) return { ok: false, error: 'not_in_room' };
@@ -333,7 +370,7 @@ export class Room {
     if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'cannot_start' };
     if (this.members.length < MIN_PLAYERS) return { ok: false, error: 'not_enough_players' };
 
-    this.game = createStandardRace(this.members.map((m) => m.playerId), undefined, Math.floor(Math.random() * 2 ** 31));
+    this.game = createStandardRace(this.members.map((m) => m.playerId), undefined, Math.floor(Math.random() * 2 ** 31), this.itemsAtStart());
     this.execution = null;
     this.accountsAtStart = this.humans().filter((m) => m.account).length;
     // 始める時点でつないでいない人（再戦のとき）は、最初からCPUが代わりに操作する
@@ -580,12 +617,13 @@ export class Room {
       visibility: this.visibility,
       members: this.members.map((m) =>
         m.bot
-          ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const }
+          ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const, ...(m.bot.item === 'signature' ? { item: 'signature' as const } : {}) }
           : {
               playerId: m.playerId,
               name: m.name,
               connected: m.send !== null,
               ...(m.account ? { level: m.account.level } : {}),
+              ...(m.item === 'signature' ? { item: 'signature' as const } : {}),
               ...(m.cpu && game ? { cpu: true as const, ...(m.left ? { left: true as const } : {}) } : {}),
             },
       ),
@@ -601,7 +639,15 @@ export class Room {
       phaseMs,
       done: [...this.done],
       stepMs: this.opts.stepMs,
+      ...this.signaturesLeftFor(viewer),
     };
+  }
+
+  /** 受け取る人の、今日あと何試合、電子署名を選んで始められるか（アカウントで入った人だけ） */
+  private signaturesLeftFor(viewer: PlayerId | null): { signaturesLeft?: number } {
+    const account = this.members.find((m) => m.playerId === viewer)?.account;
+    const left = account && this.hooks.signaturesLeft?.(account.userId);
+    return left === undefined ? {} : { signaturesLeft: left };
   }
 
   private broadcast(): void {

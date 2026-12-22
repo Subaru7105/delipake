@@ -11,8 +11,19 @@ const SHOWN_ROOMS = 3;
  * 部屋がないときは「部屋を作って募集する」（公開ルームを作る）で、自分が最初の1人になれる。
  * 読み込めないとき（サーバーにつながらない）は、何も出さない。
  */
-export function TitleRooms({ onJoin, onCreate }: { onJoin: (code: string) => void; onCreate: () => void }) {
+export function TitleRooms({
+  onJoin,
+  onCreate,
+  onJoinByCode,
+}: {
+  onJoin: (code: string) => void;
+  onCreate: () => void;
+  /** ルームコードで参加（オンライン対戦の入口へ） */
+  onJoinByCode: () => void;
+}) {
   const [rooms, setRooms] = useState<readonly PublicRoomView[] | null>(null);
+  // 一覧を一度も読めなかった（サーバーにつながらない）
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
     const load = () => {
@@ -23,7 +34,8 @@ export function TitleRooms({ onJoin, onCreate }: { onJoin: (code: string) => voi
           if (alive && Array.isArray(list)) setRooms(list);
         })
         .catch(() => {
-          // つながらないときは、前の一覧のまま（初めから読めなければ出さない）
+          // つながらないときは、前の一覧のまま（初めから読めなければ、コードで参加のボタンだけ出す）
+          if (alive) setFailed(true);
         });
     };
     load();
@@ -36,7 +48,12 @@ export function TitleRooms({ onJoin, onCreate }: { onJoin: (code: string) => voi
     };
   }, []);
 
-  if (rooms === null) return null;
+  const joinByCode = (
+    <button className="small ghost join-code-btn" onClick={onJoinByCode}>
+      ルームコードで参加
+    </button>
+  );
+  if (rooms === null) return failed ? joinByCode : null;
   const shown = rooms.slice(0, SHOWN_ROOMS);
   return (
     <section className="title-rooms" aria-label="募集中の部屋">
@@ -65,6 +82,7 @@ export function TitleRooms({ onJoin, onCreate }: { onJoin: (code: string) => voi
       <button className="small" onClick={onCreate}>
         部屋を作って募集する
       </button>
+      {joinByCode}
     </section>
   );
 }

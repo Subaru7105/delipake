@@ -10,7 +10,7 @@ import {
 import type { RaceItem } from '@delipake/core';
 import { useEffect, useRef, useState } from 'react';
 import { useAccount } from '../account/account';
-import { ItemPicker } from '../components/ItemPicker';
+import { ItemModal } from '../components/ItemPicker';
 import { LobbySeats } from '../components/LobbySeats';
 import { loadCpuSetup, saveCpuSetup } from '../race/cpuSetup';
 import { BUILD_MS, ROUTE_MS } from '../race/useRaceGame';
@@ -281,6 +281,8 @@ function WaitingRoom(props: {
   const { view, me } = props;
   const isHost = view.hostId === me;
   const myItem: RaceItem = view.members.find((m) => m.playerId === me)?.item ?? 'trap';
+  // 自分の枠をタップして開く、アイテム選び
+  const [itemOpen, setItemOpen] = useState(false);
   const left = view.signaturesLeft;
   // 自分のほかに人がいなければ（CPUだけ）、始めると部屋を抜けて端末の中で動かす。
   // そのときだけ、制限時間をなしにでき、電子署名も回数なしで使える
@@ -367,7 +369,8 @@ function WaitingRoom(props: {
           cpu: m.bot,
           host: m.playerId === view.hostId,
           offline: !m.connected,
-          item: m.item,
+          item: m.playerId === me ? myItem : m.item,
+          onItem: m.playerId === me ? () => setItemOpen(true) : undefined,
           // CPUは席の順に決まった相手が入るので、外せるのは最後に足したCPUだけ（CPUだけで始めるとき、端末の中でも同じ顔ぶれにするため）
           onRemove: m.bot && isHost && m.playerId === bots.at(-1)?.playerId ? () => props.onRemoveBot(m.playerId) : undefined,
         }))}
@@ -380,7 +383,8 @@ function WaitingRoom(props: {
             : undefined
         }
       />
-      <ItemPicker value={myItem} onChange={props.onItem} signatureNote={signatureNote} />
+      <p className="hint small seat-tap-hint">自分の枠をタップすると、アイテム（検問か電子署名）を選べます</p>
+      {itemOpen && <ItemModal value={myItem} onChange={props.onItem} signatureNote={signatureNote} onClose={() => setItemOpen(false)} />}
       {isHost && cpuOnly && (
         <label className="toggle">
           <input type="checkbox" checked={timer} onChange={(e) => changeTimer(e.target.checked)} />

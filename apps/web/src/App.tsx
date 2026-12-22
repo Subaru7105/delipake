@@ -15,7 +15,7 @@ import { TitleRooms } from './title/TitleRooms';
 import { ProfileScreen } from './account/ProfileScreen';
 import { useAccount } from './account/account';
 import { levelOf } from '@delipake/protocol';
-import { ItemPicker } from './components/ItemPicker';
+import { ItemModal } from './components/ItemPicker';
 import { LobbySeats } from './components/LobbySeats';
 import { MAX_PLAYERS, MIN_PLAYERS, RACE_BOTS } from '@delipake/protocol';
 import type { RaceItem } from '@delipake/core';
@@ -243,14 +243,9 @@ function TitleScreen(props: {
         </button>
       </div>
       {ONLINE_ENABLED && (
-        <button className="ghost join-code-btn" onClick={() => props.onOnline()}>
-          ルームコードで参加
-        </button>
-      )}
-
-      {ONLINE_ENABLED && (
         <TitleRooms
           onJoin={(code) => props.onOnline({ t: 'join', code })}
+          onJoinByCode={() => props.onOnline()}
           onCreate={() => props.onOnline({ t: 'create', visibility: 'public' })}
         />
       )}
@@ -310,10 +305,12 @@ function CpuSetupScreen(props: { onStart: (players: number, timer: boolean, item
     saveCpuSetup(next);
   };
   const players = setup.bots + 1;
+  // 自分の枠をタップして開く、アイテム選び
+  const [itemOpen, setItemOpen] = useState(false);
   // CPUは席の順に決まった相手が入るので、外せるのは最後に足したCPUだけ
   const seats = PLAYER_STYLES.slice(0, players).map((p, i) =>
     i === 0
-      ? { playerId: p.id, name: 'あなた', ...(setup.item === 'signature' ? { item: 'signature' as const } : {}) }
+      ? { playerId: p.id, name: 'あなた', item: setup.item, onItem: () => setItemOpen(true) }
       : {
           playerId: p.id,
           name: RACE_BOTS[i - 1]!.name,
@@ -333,7 +330,10 @@ function CpuSetupScreen(props: { onStart: (players: number, timer: boolean, item
         onAdd={players < MAX_PLAYERS ? () => update({ ...setup, bots: setup.bots + 1 }) : undefined}
         onFill={() => update({ ...setup, bots: MAX_PLAYERS - 1 })}
       />
-      <ItemPicker value={setup.item} onChange={(item) => update({ ...setup, item })} signatureNote="CPU対戦では何回でも使える" />
+      <p className="hint small seat-tap-hint">自分の枠をタップすると、アイテム（検問か電子署名）を選べます</p>
+      {itemOpen && (
+        <ItemModal value={setup.item} onChange={(item) => update({ ...setup, item })} signatureNote="CPU対戦では何回でも使える" onClose={() => setItemOpen(false)} />
+      )}
       <label className="toggle">
         <input type="checkbox" checked={setup.timer} onChange={(e) => update({ ...setup, timer: e.target.checked })} />
         制限時間あり（構築{BUILD_MS / 1000}秒・ルート{ROUTE_MS / 1000}秒）

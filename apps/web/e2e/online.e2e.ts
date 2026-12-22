@@ -196,7 +196,10 @@ test('CPUだけで始めると、部屋を抜けて端末の中のCPU対戦に�
   // 外せるのは最後に足したCPUだけ
   await expect(page.getByRole('button', { name: /を外す$/ })).toHaveCount(1);
   // CPUだけなら、電子署名は回数なしで使える
-  await expect(page.getByRole('button', { name: /電子署名/ })).toContainText('CPUだけなら何回でも使える');
+  // アイテムは自分の枠をタップして開くモーダルで選ぶ
+  await page.getByRole('button', { name: /^アイテムを選ぶ/ }).click();
+  await expect(page.getByRole('dialog', { name: 'アイテムを選ぶ' }).getByRole('button', { name: /電子署名/ })).toContainText('CPUだけなら何回でも使える');
+  await page.getByRole('button', { name: 'OK' }).click();
   await page.getByRole('button', { name: 'CPUと対戦開始' }).click();
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible({ timeout: 15_000 });
   // 端末の中のCPU対戦なので、一時停止がある（オンライン対戦にはない）

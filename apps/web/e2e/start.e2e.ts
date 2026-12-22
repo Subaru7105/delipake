@@ -267,12 +267,18 @@ test('CPU対戦の準備でアイテムに電子署名を選ぶと、構築で�
   await skipTutorial(page);
   await page.goto('/');
   await page.getByRole('button', { name: /^対戦する/ }).click();
-  const signature = page.getByRole('button', { name: /電子署名/ });
+  // 自分の枠をタップすると、アイテム選びのモーダルが開く
+  const seat = page.getByRole('button', { name: /^アイテムを選ぶ/ });
+  await expect(seat).toContainText('検問');
+  await seat.click();
+  const signature = page.getByRole('dialog', { name: 'アイテムを選ぶ' }).getByRole('button', { name: /電子署名/ });
   await expect(signature).toHaveAttribute('aria-pressed', 'false');
   await signature.click();
   await expect(signature).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('dialog', { name: 'アイテムを選ぶ' })).toHaveCount(0);
   // 自分の席に札が付く
-  await expect(page.locator('.players.lobby li').first().locator('.item-tag')).toBeVisible();
+  await expect(seat).toContainText('署名');
   await page.getByRole('button', { name: '＋ CPUを追加' }).click();
   await page.getByRole('button', { name: '対戦開始' }).click();
 
@@ -282,6 +288,6 @@ test('CPU対戦の準備でアイテムに電子署名を選ぶと、構築で�
   // 次回も同じアイテムから始まる
   await page.goto('/');
   await page.getByRole('button', { name: /^対戦する/ }).click();
-  await expect(page.getByRole('button', { name: /電子署名/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^アイテムを選ぶ（いまは電子署名）/ })).toBeVisible();
   expect(errors).toEqual([]);
 });

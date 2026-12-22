@@ -81,6 +81,8 @@ interface Practice {
 interface Demo {
   readonly title: string;
   readonly text: string;
+  /** チュートリアルの最初の説明（count を指定したとき）に出す、やさしい本文。省略なら text */
+  readonly short?: string;
   readonly scenes: () => Scene[];
   readonly practice?: Practice;
 }
@@ -131,7 +133,7 @@ function reachable(race: RaceState, b: RaceBuild, from: Point, to: Point): boole
 }
 const dragAt = (x: number, y: number) => ({ x: toPx(x), y: toPx(y) });
 
-const DEMOS: readonly Demo[] = [
+const ALL_DEMOS: readonly Demo[] = [
   {
     title: 'あなたの使命',
     text: 'ここはネットワークの世界。あなたは「パケット便」の配達員です。大事なデータを詰めた箱（自分の色のテープ）を、依頼どおり中継局 1 → 2 を経由して、宛先サーバー（ゴール）まで届けよう。中継局と宛先は人ごとに違います。ライバル便より早く届けた人が勝ち！',
@@ -154,6 +156,7 @@ const DEMOS: readonly Demo[] = [
   },
   {
     title: 'ターンの流れ',
+    short: '毎ターン、全員が同時に「① ルート構築（線をつなぐ）→ ② ルート決定（進む道を描く）→ ③ 実行（みんな一斉に進む）」をくり返します。説明はここまで。さっそく本物の盤面で練習してみよう！',
     text: `全員が同時に「ルート構築（${BUILD_MS / 1000}秒）→ ルート決定（${ROUTE_MS / 1000}秒）→ 実行」を繰り返します。ほかの人の構築は、締め切るまで見えません。全員が「準備OK」「この道で決定」を押せば、時間を待たずに次へ進みます（「準備OK」は押してから${CONFIRM_DELAY_MS / 1000}秒で締め切ります。その間にもう一度押すとキャンセルできます）。`,
     scenes: () => {
       const r = course([[P(0, 1), P(1, 1)], [P(0, 2), P(1, 2)]]);
@@ -565,8 +568,22 @@ function PracticeBoard({ practice }: { practice: Practice }) {
  * 遊び方のカード。← → かスワイプでめくる。
  * onFinish を渡すと（チュートリアル）、最初と最後で折り返さず、最後のカードの → が「はじめる」になる。
  */
-export function RulesGuide({ onFinish }: { onFinish?: () => void } = {}) {
-  const [index, setIndex] = useState(0);
+export function RulesGuide({
+  onFinish,
+  count,
+  initial = 0,
+  finishLabel = 'はじめる',
+}: {
+  onFinish?: () => void;
+  /** 先頭から何枚だけ見せるか（チュートリアルの最初の説明は2枚。省略なら全部） */
+  count?: number;
+  /** 最初に開くカード（0 から） */
+  initial?: number;
+  /** 最後のカードのボタン */
+  finishLabel?: string;
+} = {}) {
+  const DEMOS = count === undefined ? ALL_DEMOS : ALL_DEMOS.slice(0, count);
+  const [index, setIndex] = useState(initial);
   const [trying, setTrying] = useState(false);
   const demo = DEMOS[index]!;
   // カードをめくったら、お手本から見せる。ページ送りは下に固定しているので、めくったカードは一番上から表示する
@@ -598,7 +615,7 @@ export function RulesGuide({ onFinish }: { onFinish?: () => void } = {}) {
         <strong>{demo.title}</strong>
       </div>
       {trying && demo.practice ? <PracticeBoard key={index} practice={demo.practice} /> : <DemoPlayer key={index} demo={demo} />}
-      <p className="guide-text">{demo.text}</p>
+      <p className="guide-text">{count !== undefined && demo.short ? demo.short : demo.text}</p>
       {demo.practice && (
         <button className={`try-btn ${trying ? '' : 'primary'}`} onClick={() => setTrying((t) => !t)}>
           {trying ? '▶ お手本を見る' : '✋ やってみる'}
@@ -619,7 +636,7 @@ export function RulesGuide({ onFinish }: { onFinish?: () => void } = {}) {
           ))}
         </span>
         {onFinish && last ? (
-          <button className="primary guide-finish" onClick={onFinish}>はじめる</button>
+          <button className="primary guide-finish" onClick={onFinish}>{finishLabel}</button>
         ) : (
           <button onClick={() => go(1)} aria-label="次へ">→</button>
         )}

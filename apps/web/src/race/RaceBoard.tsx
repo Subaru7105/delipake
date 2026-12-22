@@ -99,6 +99,8 @@ interface Props {
   packetNote?: { readonly id: number; readonly text: string; readonly ms: number } | null;
   /** 実行で、道どおり進めた人（happy：♪）と、途中で止められた人（grumpy：もやもや）。コマの横に吹き出しで出す */
   moods?: ReadonlyMap<PlayerId, Mood> | null;
+  /** チュートリアルの練習試合：次に押してほしい点を光らせる */
+  hint?: Point | null;
   /** 図解用：操作しなくても、なぞり中の線・選んだ線（点）と吹き出しを表示する */
   demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null; readonly selectedNode?: Point | null };
   className?: string;
@@ -713,6 +715,10 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 cx={toPx(shownSelected.at.x)} cy={toPx(shownSelected.at.y)} r={24}
                 pointerEvents="none"
               />
+            )}
+
+            {props.hint && (
+              <circle className="coach-hint" cx={toPx(props.hint.x)} cy={toPx(props.hint.y)} r={22} pointerEvents="none" />
             )}
 
             {/* トラップ */}

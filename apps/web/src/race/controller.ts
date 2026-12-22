@@ -69,6 +69,8 @@ export interface RaceController {
   /** 道を決める */
   decide(): void;
   readonly pause: { readonly paused: boolean; toggle(): void } | null;
+  /** チュートリアルの練習試合（コーチの吹き出しを出す。CPU対戦だけ） */
+  readonly practice?: boolean;
   quit(): void;
   /** 対戦をやめて、途中経過も消す（CPU対戦の一時停止メニューの「対戦を終了」。quit は途中経過を残す） */
   readonly end?: (() => void) | undefined;

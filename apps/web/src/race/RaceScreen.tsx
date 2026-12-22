@@ -12,6 +12,7 @@ import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap, planToNextCheckpoint } from './draft';
 import { RaceBoard, type Mood, type RaceBoardMode } from './RaceBoard';
+import { PracticeCoach, PracticeRules, practiceHint, practiceStep } from './PracticeCoach';
 import type { RaceController } from './controller';
 
 /** 実行が終わったとき、自分のコマから「次の地点まであと何本・何歩」の吹き出しを出しておく時間（遊びながら調整する） */
@@ -118,6 +119,10 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
 
   // 試合の途中で退出する確認（オンライン対戦）
   const [leaving, setLeaving] = useState(false);
+  // 練習試合（チュートリアル）：いまの課題と、くわしいルールの表示
+  const coachStep = finished ? null : practiceStep(ctl, phase);
+  const coachHint = useMemo(() => practiceHint(ctl, coachStep), [race, coachStep]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [rulesOpen, setRulesOpen] = useState(false);
   // ゴールした後：観戦を続けるか、退出するか。ゴールした実行の演出が終わったら聞き、選ぶまで出しておく
   // （ほかの人の実行が始まっても消さない。再戦などでゴール前に戻ったら、また聞く）
   const [afterGoal, setAfterGoal] = useState<'none' | 'ask' | 'watch'>('none');
@@ -199,6 +204,16 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
               退出
             </button>
           )}
+          {ctl.practice && !finished && (
+            <>
+              <button className="leave-btn" onClick={() => setRulesOpen(true)} title="くわしいルール" aria-label="くわしいルール">
+                ？
+              </button>
+              <button className="leave-btn" onClick={ctl.quit} title="練習を終える" aria-label="練習を終える">
+                おわる
+              </button>
+            </>
+          )}
           {ctl.pause && !finished && (
             <button className="pause-btn" onClick={ctl.pause.toggle} title="一時停止" aria-label="一時停止">
               <span className="pause-icon" aria-hidden="true" />
@@ -209,6 +224,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
       </div>
 
       <div className="board-col">
+        <PracticeCoach step={coachStep} onRules={() => setRulesOpen(true)} onEnd={ctl.quit} />
         <div className="board-wrap">
           <RaceBoard
             race={race}
@@ -239,6 +255,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             tour={tour}
             packetNote={phase === 'build' ? planNote : null}
             moods={liveMoods ?? afterMoods}
+            hint={coachHint}
           />
         </div>
         {!finished &&
@@ -268,6 +285,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
           </div>
         </div>
       )}
+      {rulesOpen && <PracticeRules onClose={() => setRulesOpen(false)} />}
       {ctl.pause?.paused && !finished && <PauseOverlay onResume={ctl.pause.toggle} onQuit={ctl.quit} onEnd={ctl.end} />}
       {leaving && ctl.leave && !finished && (
         <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="退出の確認">

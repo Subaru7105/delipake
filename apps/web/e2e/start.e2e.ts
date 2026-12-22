@@ -42,6 +42,91 @@ test('初めて開くとチュートリアルから始まり、スキップし�
   expect(errors).toEqual([]);
 });
 
+/** 盤面の点 (x, y) の画面上の位置 */
+async function boardPoint(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  return page.evaluate(
+    ([bx, by]) => {
+      const svg = document.querySelector('svg.race-board') as SVGSVGElement;
+      const pt = svg.createSVGPoint();
+      pt.x = 60 + bx! * 100;
+      pt.y = 60 + by! * 100;
+      const s = pt.matrixTransform(svg.getScreenCTM()!);
+      return { x: s.x, y: s.y };
+    },
+    [x, y],
+  );
+}
+
+/** 自分（P1）のコマの行 */
+async function myRow(page: Page): Promise<number> {
+  const style = await page.locator('.race-packet').first().getAttribute('style');
+  const y = Number(/translate\([^,]+,\s*([\d.]+)px\)/.exec(style ?? '')![1]);
+  return Math.round((y - 60) / 100);
+}
+
+/** 盤面を点から点へなぞる */
+async function trace(page: Page, points: readonly [number, number][]) {
+  const first = await boardPoint(page, ...points[0]!);
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  for (const p of points.slice(1)) {
+    const q = await boardPoint(page, ...p);
+    await page.mouse.move(q.x, q.y, { steps: 6 });
+  }
+  await page.mouse.up();
+}
+
+test('チュートリアル：説明2枚のあと、本物の盤面で線・検問・道を1つずつ練習できる', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'ようこそ！' })).toBeVisible();
+  await page.getByRole('button', { name: '次へ' }).click();
+  await page.getByRole('button', { name: '練習をはじめる ▶' }).click();
+
+  // 練習試合：制限時間なし・一時停止の代わりに「？」と「おわる」
+  const coach = page.locator('.coach');
+  await expect(coach).toContainText('線をつなごう');
+  await expect(page.locator('.timer')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '一時停止' })).toHaveCount(0);
+
+  // くわしいルールを開いて戻る
+  await page.getByRole('button', { name: 'くわしいルール' }).click();
+  await expect(page.getByRole('dialog', { name: 'くわしいルール' })).toContainText('3/11');
+  await page.getByRole('button', { name: '練習にもどる' }).click();
+
+  // 開始の演出（ゴールまで流して戻る）が終わってから、線をなぞる
+  await page.waitForTimeout(3_500);
+  const row = await myRow(page);
+  await trace(page, [[0, row], [1, row], [2, row], [3, row]]);
+  await expect(coach).toContainText('検問を置こう');
+
+  // 光っている点をタップして、検問を置く
+  const hint = page.locator('.coach-hint');
+  await expect(hint).toHaveCount(1);
+  const box = (await hint.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.getByRole('button', { name: '🛡 検問を置く' }).click();
+  await expect(coach).toContainText('「準備OK」を押そう');
+
+  await page.locator('.phase-panel .end-turn').click();
+  await expect(coach).toContainText('進む道を描こう', { timeout: 10_000 });
+  await trace(page, [[0, row], [1, row], [2, row], [3, row]]);
+  await expect(coach).toContainText('「この道で決定」を押そう');
+  await page.getByRole('button', { name: 'この道で決定' }).click();
+  await expect(coach).toContainText('実行！');
+
+  // 2ターン目の構築で「基本はこれだけ！」。続けるとコーチは消える
+  await expect(coach).toContainText('基本はこれだけ！', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'このまま続ける' }).click();
+  await expect(coach).toHaveCount(0);
+
+  // 練習を終えるとタイトルへ。「続きから」は出ない（練習は保存しない）
+  await page.getByRole('button', { name: '練習を終える' }).click();
+  await expect(page.getByRole('button', { name: /^対戦する/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /続きから/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('タイトルから開始して、構築 → ルート決定 → 実行 → 次のターンまで進める', async ({ page }) => {
   const errors = watchErrors(page);
   await skipTutorial(page);

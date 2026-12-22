@@ -44,7 +44,7 @@ export function App() {
   // タイトルの「募集中の部屋」から入るとき
   const [autoStart, setAutoStart] = useState<OnlineAutoStart | null>(null);
   // CPU対戦を最後まで遊んだら、1日1回の経験値ボーナス（アカウントがあるオンライン版だけ）
-  const cpuReward = useCpuBonus(mode === 'cpu' ? cpu.controller : null, ONLINE_ENABLED);
+  const cpuReward = useCpuBonus(mode === 'cpu' && !cpu.controller?.practice ? cpu.controller : null, ONLINE_ENABLED);
   // CPU対戦の再読み込みボタンで読み込み直したときは、タイトルを挟まずに続きから再開する
   // （オンライン対戦は、保存してある参加情報で自動でつなぎ直す）
   useLayoutEffect(() => {
@@ -71,6 +71,12 @@ export function App() {
         onClose={() => {
           markTutorialSeen();
           setMode('title');
+        }}
+        // 説明のあとは、本物の盤面で練習（CPU1人・制限時間なし。CPUは検問を置かない）
+        onPractice={() => {
+          markTutorialSeen();
+          cpu.start(2, false, 'trap', true);
+          setMode('cpu');
         }}
       />
     );
@@ -146,25 +152,41 @@ export function App() {
   );
 }
 
-/** チュートリアル：遊び方のカードを1枚目から順にめくり、最後に「はじめる」でタイトルへ。初回はスキップもできる */
-function TutorialScreen({ onClose }: { onClose: () => void }) {
+/** 最初の説明のカードの枚数（あなたの使命・ターンの流れ）。そのあとは練習試合で操作して覚える */
+const INTRO_CARDS = 2;
+
+/**
+ * チュートリアル：何のゲームかを2枚だけ見せて、「練習をはじめる」で本物の盤面の練習試合へ。
+ * 難しい説明（ウイルス・盾など）は「くわしいルール」で、今までのカードを全部見られる。初回はスキップもできる
+ */
+function TutorialScreen({ onClose, onPractice }: { onClose: () => void; onPractice: () => void }) {
   const [first] = useState(() => !tutorialSeen());
+  const [full, setFull] = useState(false);
   // カードをめくる指で更新されないよう、チュートリアルの間も「引っぱって更新」を止める
   useNoPullToRefresh();
   return (
     <div className="setup tutorial">
       <header className="tutorial-head">
-        <h1 className="title small">{first ? 'ようこそ！' : 'チュートリアル'}</h1>
+        <h1 className="title small">{full ? 'くわしいルール' : first ? 'ようこそ！' : 'チュートリアル'}</h1>
         <button className="ghost" onClick={onClose}>
           {first ? 'スキップ' : 'とじる'}
         </button>
       </header>
       <p className="hint">
-        {first ? 'まずは遊び方を見てみよう。' : ''}→ でめくれます。「✋ やってみる」で実際にさわって試せます。
+        {full
+          ? '→ でめくれます。「✋ やってみる」で実際にさわって試せます。'
+          : `${first ? 'まずは、どんなゲームか見てみよう。' : ''}→ でめくれます。`}
       </p>
       <Suspense fallback={<p className="hint">読み込み中…</p>}>
-        <RulesGuide onFinish={onClose} />
+        {full ? (
+          <RulesGuide key="full" onFinish={onPractice} finishLabel="練習してみる ▶" />
+        ) : (
+          <RulesGuide key="intro" onFinish={onPractice} count={INTRO_CARDS} finishLabel="練習をはじめる ▶" />
+        )}
       </Suspense>
+      <button className="ghost tutorial-switch" onClick={() => setFull((f) => !f)}>
+        {full ? '← はじめの説明にもどる' : 'くわしいルールを全部読む'}
+      </button>
     </div>
   );
 }

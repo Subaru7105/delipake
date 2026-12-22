@@ -17,6 +17,16 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-23-practice-tutorial',
+    date: '2026-12-23',
+    tag: 'change',
+    title: 'チュートリアルが「さわって覚える」形に',
+    body: [
+      'チュートリアルは、どんなゲームかを2枚で見たあと、本物の盤面で練習する形になりました。時間制限なしで、線をつなぐ・検問を置く・道を描くを1つずつ案内します。',
+      'ウイルスや盾などのくわしいルールは、練習中の「？」や「くわしいルールを全部読む」から見られます。',
+    ],
+  },
+  {
     id: '2026-12-23-play-button',
     date: '2026-12-23',
     tag: 'change',

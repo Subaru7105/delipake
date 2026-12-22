@@ -286,6 +286,11 @@ function closeTo(links: ReadonlyMap<string, Point[]>, from: Point, targets: Read
  * 先を行く相手の計画上の道の、2〜5歩先の点（自分の道と、誰かの今いる点・経由地点は避ける）。
  * 盾を持っている相手（引っかけても盾が増えない）を先に、その中では先を行く順に狙う。
  */
+/** チュートリアルのヒント：相手が通りそうで、検問を置ける点（ボットの妨害と同じ選び方）。なければ null */
+export function suggestRaceTrap(state: RaceState, player: PlayerId): Point | null {
+  return trapTarget(state, player, new Set());
+}
+
 function trapTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<string>): Point | null {
   const me = packetOf(state, player)!;
   const progress = (id: PlayerId) => {

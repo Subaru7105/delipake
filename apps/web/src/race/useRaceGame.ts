@@ -61,6 +61,10 @@ export function useRaceGame() {
   const [execution, setExecution] = useState<Execution | null>(null);
   const [played, setPlayed] = useState(0);
   const [timerEnabled, setTimerEnabled] = useState(true);
+  // チュートリアルの練習試合：CPUは検問を置かず、途中経過も保存しない（「続きから」を上書きしない）
+  const [practice, setPractice] = useState(false);
+  const practiceRef = useRef(practice);
+  practiceRef.current = practice;
   const [deadline, setDeadline] = useState<{ key: string; at: number } | null>(null);
   const { paused, setPause, now } = usePausableClock();
 
@@ -76,9 +80,9 @@ export function useRaceGame() {
   const myPacket = race ? packetOf(race, ME) : undefined;
   const finishedMe = !!race && !!myPacket && isFinished(myPacket, race);
 
-  /** item は自分（P1）のアイテム。CPUは性格で決まったアイテム（RACE_BOTS の item）を使う */
+  /** item は自分（P1）のアイテム。CPUは性格で決まったアイテム（RACE_BOTS の item）を使う。asPractice はチュートリアルの練習試合 */
   const start = useCallback(
-    (playerCount: number, withTimer: boolean, item: RaceItem = 'trap') => {
+    (playerCount: number, withTimer: boolean, item: RaceItem = 'trap', asPractice = false) => {
       const ids = PLAYER_STYLES.slice(0, playerCount).map((p) => p.id);
       const items: Record<PlayerId, RaceItem> = { [ME]: item };
       ids.slice(1).forEach((id, i) => {
@@ -88,6 +92,7 @@ export function useRaceGame() {
       setRace(createStandardRace(ids, undefined, Math.floor(Math.random() * 2 ** 31), items));
       setMatch((m) => m + 1);
       setTimerEnabled(withTimer);
+      setPractice(asPractice);
       setRouteDraft([]);
       setExecution(null);
       setPause(false);
@@ -102,6 +107,7 @@ export function useRaceGame() {
       setRace(save.race);
       setMatch((m) => m + 1);
       setTimerEnabled(save.timerEnabled);
+      setPractice(false);
       setRouteDraft(save.race.phase === 'route' && me ? [me.position] : []);
       setExecution(
         save.execution
@@ -116,7 +122,7 @@ export function useRaceGame() {
 
   // 盤面が変わるたびに途中経過を保存し、試合が終わったら消す
   useEffect(() => {
-    if (!race) return;
+    if (!race || practice) return;
     if (race.phase === 'finished' && !execution) {
       clearCpuGame();
       return;
@@ -128,7 +134,7 @@ export function useRaceGame() {
         : null,
       timerEnabled,
     });
-  }, [race, execution, timerEnabled]);
+  }, [race, execution, timerEnabled, practice]);
 
   const quit = useCallback(() => {
     setRace(null);
@@ -152,10 +158,15 @@ export function useRaceGame() {
       const packet = packetOf(cur, id)!;
       if (isFinished(packet, cur)) return;
       const draft =
-        id === ME ? buildRef.current : decideRaceBuild(cur, id, {
-              aggression: RACE_BOTS[seat - 1]?.aggression ?? 0.3,
-              caution: RACE_BOTS[seat - 1]?.caution ?? 0.7,
-            });
+        id === ME
+          ? buildRef.current
+          : decideRaceBuild(
+              cur,
+              id,
+              practiceRef.current
+                ? { aggression: 0, caution: 0 }
+                : { aggression: RACE_BOTS[seat - 1]?.aggression ?? 0.3, caution: RACE_BOTS[seat - 1]?.caution ?? 0.7 },
+            );
       const r = setBuild(s, id, draft);
       if (r.ok) s = r.state;
     });
@@ -307,13 +318,15 @@ export function useRaceGame() {
         decide: () => {
           if (!paused && race.phase === 'route' && !execution) finishRoute();
         },
-        pause: finished ? null : { paused, toggle: () => setPause(!paused) },
+        practice,
+        // 練習試合は、上部バーの「おわる」で抜ける（一時停止のメニューは「続きから」の話になるので出さない）
+        pause: finished || practice ? null : { paused, toggle: () => setPause(!paused) },
         quit,
         end: () => {
           quit();
-          clearCpuGame();
+          if (!practice) clearCpuGame();
         },
-        restart: () => start(race.players.length, timerEnabled, isSigner(race, ME) ? 'signature' : 'trap'),
+        restart: () => start(race.players.length, timerEnabled, isSigner(race, ME) ? 'signature' : 'trap', practice),
       }
     : null;
 

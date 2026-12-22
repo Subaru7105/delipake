@@ -311,6 +311,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             onRestart={ctl.restart}
             waitingText={ctl.waitingRestartText}
             reward={ctl.reward ?? null}
+            closesAt={ctl.roomClosesAt ?? null}
             onQuit={ctl.quit}
           />
         ) : (

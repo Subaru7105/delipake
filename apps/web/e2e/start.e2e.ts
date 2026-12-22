@@ -247,16 +247,21 @@ test('CPU対戦の準備は、待合室と同じ枠でCPUを足し外しでき�
   await expect(start).toBeDisabled();
   await page.getByRole('button', { name: '＋ CPUを追加' }).click();
   await page.getByRole('button', { name: '＋ CPUを追加' }).click();
-  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(2);
+  await expect(page.locator('.players.lobby [data-kind=cpu]')).toHaveCount(2);
   await expect(start).toBeEnabled();
-  // 外せるのは最後に足したCPUだけ
-  await expect(page.getByRole('button', { name: /を外す$/ })).toHaveCount(1);
-  await page.getByRole('button', { name: /を外す$/ }).click();
-  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(1);
+  // 枠をタップすると詳細が開く。外せるのは最後に足したCPUだけ（その詳細に「外す」がある）
+  await page.getByRole('button', { name: 'ハコスケの詳細' }).click();
+  await expect(page.getByRole('dialog', { name: 'ハコスケの詳細' })).toContainText('CPU');
+  await expect(page.getByRole('button', { name: /を外す$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('button', { name: 'ガムテの詳細' }).click();
+  await page.getByRole('button', { name: 'ガムテを外す' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.players.lobby [data-kind=cpu]')).toHaveCount(1);
 
   await page.getByRole('button', { name: '← タイトルへ' }).click();
   await page.getByRole('button', { name: /^対戦する/ }).click();
-  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(1);
+  await expect(page.locator('.players.lobby [data-kind=cpu]')).toHaveCount(1);
   await start.click();
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible();
   expect(errors).toEqual([]);
@@ -267,18 +272,15 @@ test('CPU対戦の準備でアイテムに電子署名を選ぶと、構築で�
   await skipTutorial(page);
   await page.goto('/');
   await page.getByRole('button', { name: /^対戦する/ }).click();
-  // 自分の枠をタップすると、アイテム選びのモーダルが開く
-  const seat = page.getByRole('button', { name: /^アイテムを選ぶ/ });
-  await expect(seat).toContainText('検問');
-  await seat.click();
-  const signature = page.getByRole('dialog', { name: 'アイテムを選ぶ' }).getByRole('button', { name: /電子署名/ });
+  // 自分の枠をタップすると詳細が開き、そこでアイテムを選べる
+  await page.getByRole('button', { name: 'あなたの詳細' }).click();
+  const dialog = page.getByRole('dialog', { name: 'あなたの詳細' });
+  const signature = dialog.getByRole('button', { name: /電子署名/ });
   await expect(signature).toHaveAttribute('aria-pressed', 'false');
   await signature.click();
   await expect(signature).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'OK' }).click();
-  await expect(page.getByRole('dialog', { name: 'アイテムを選ぶ' })).toHaveCount(0);
-  // 自分の席に札が付く
-  await expect(seat).toContainText('署名');
+  await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: '＋ CPUを追加' }).click();
   await page.getByRole('button', { name: '対戦開始' }).click();
 
@@ -288,6 +290,7 @@ test('CPU対戦の準備でアイテムに電子署名を選ぶと、構築で�
   // 次回も同じアイテムから始まる
   await page.goto('/');
   await page.getByRole('button', { name: /^対戦する/ }).click();
-  await expect(page.getByRole('button', { name: /^アイテムを選ぶ（いまは電子署名）/ })).toBeVisible();
+  await page.getByRole('button', { name: 'あなたの詳細' }).click();
+  await expect(page.getByRole('dialog', { name: 'あなたの詳細' }).getByRole('button', { name: /電子署名/ })).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });

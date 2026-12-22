@@ -69,6 +69,8 @@ export interface RaceController {
   /** 道を決める */
   decide(): void;
   readonly pause: { readonly paused: boolean; toggle(): void } | null;
+  /** 試合の後、ルームが閉じる時刻（オンライン対戦。結果の画面に残りを出す） */
+  readonly roomClosesAt?: number | null;
   /** チュートリアルの練習試合（コーチの吹き出しを出す。CPU対戦だけ） */
   readonly practice?: boolean;
   quit(): void;

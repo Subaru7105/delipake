@@ -52,6 +52,8 @@ export interface RoomOptions {
   readonly idlePhaseMs: number;
   /** 試合中に回線が切れてから、CPUが代わりに操作し始めるまでの猶予（再読み込みならその間に戻れる） */
   readonly takeoverMs: number;
+  /** 試合をしていないルームを閉じるまでの時間（人が入る・試合が終わるたびに数え直す） */
+  readonly lobbyMs: number;
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
@@ -64,6 +66,7 @@ export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   emptyRoomMs: 10 * 60_000,
   idlePhaseMs: 3_000,
   takeoverMs: 5_000,
+  lobbyMs: TIMING.lobbyMs,
 };
 
 /** 試合が終わったとき、経験値を知らせる相手（アカウントで入り、最後まで自分で遊んだ人。自分でゴールした後に抜けた人を含む） */
@@ -148,6 +151,9 @@ export class Room {
   private idlePhase = false;
   private executionTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 試合をしていない間、ルームを閉じる時刻 */
+  private lobbyDeadline: number | null = null;
+  private lobbyTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   /** 公開ルームは「公開ルームを探す」の一覧に出る */
   private visibility: RoomVisibility = 'private';
@@ -198,6 +204,7 @@ export class Room {
     this.seat(member);
     this.hostToken ??= member.token;
     this.cancelEmptyTimer();
+    this.armLobbyTimer();
     this.broadcast();
     return { ok: true, value: member };
   }
@@ -372,6 +379,7 @@ export class Room {
 
     this.game = createStandardRace(this.members.map((m) => m.playerId), undefined, Math.floor(Math.random() * 2 ** 31), this.itemsAtStart());
     this.execution = null;
+    this.clearLobbyTimer();
     this.accountsAtStart = this.humans().filter((m) => m.account).length;
     // 始める時点でつないでいない人（再戦のとき）は、最初からCPUが代わりに操作する
     for (const m of this.humans()) {
@@ -558,6 +566,8 @@ export class Room {
         const packet = packetOf(state, m.playerId);
         if (!m.cpu && packet && isFinished(packet, state)) m.finishedSelf = true;
       }
+      // 試合が終わったら、再戦を待つ間の時間を数え始める
+      if (state.phase === 'finished') this.armLobbyTimer();
       this.startPhase();
       this.broadcast();
       if (state.phase === 'finished') {
@@ -639,6 +649,7 @@ export class Room {
       phaseMs,
       done: [...this.done],
       stepMs: this.opts.stepMs,
+      lobbyRemainingMs: this.lobbyDeadline === null ? null : Math.max(0, this.lobbyDeadline - now),
       ...this.signaturesLeftFor(viewer),
     };
   }
@@ -665,6 +676,22 @@ export class Room {
     this.emptyTimer = setTimeout(() => this.dispose(), this.opts.emptyRoomMs);
   }
 
+  /** 試合をしていない間の時間を、最初から数え直す */
+  private armLobbyTimer(): void {
+    this.clearLobbyTimer();
+    this.lobbyDeadline = Date.now() + this.opts.lobbyMs;
+    this.lobbyTimer = setTimeout(() => {
+      for (const m of this.members) m.send?.({ t: 'error', code: 'room_expired' });
+      this.dispose();
+    }, this.opts.lobbyMs);
+  }
+
+  private clearLobbyTimer(): void {
+    if (this.lobbyTimer) clearTimeout(this.lobbyTimer);
+    this.lobbyTimer = null;
+    this.lobbyDeadline = null;
+  }
+
   private cancelEmptyTimer(): void {
     if (this.emptyTimer) clearTimeout(this.emptyTimer);
     this.emptyTimer = null;
@@ -676,6 +703,7 @@ export class Room {
     this.clearPhaseTimer();
     if (this.executionTimer) clearTimeout(this.executionTimer);
     this.cancelEmptyTimer();
+    this.clearLobbyTimer();
     for (const m of this.members) {
       if (m.graceTimer) clearTimeout(m.graceTimer);
       this.cancelTakeover(m);

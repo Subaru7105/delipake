@@ -47,6 +47,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   game_in_progress: 'このルームは対戦中です',
   invalid_name: '名前を1〜12文字で入力してください',
   session_expired: 'ルームとの接続が切れました。もう一度参加してください',
+  room_expired: '試合をしないまま時間が過ぎたので、部屋を閉じました',
   not_in_room: 'ルームに参加していません',
   not_host: 'ホストだけが開始できます',
   not_enough_players: '2人以上で開始できます',
@@ -78,6 +79,8 @@ export function useConnection() {
   const [session, setSession] = useState<OnlineSession | null>(loadSession);
   const [room, setRoom] = useState<ReceivedRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 試合をしないまま時間が過ぎて、ルームが閉じられた回数（変わったらタイトルへ戻す）
+  const [expired, setExpired] = useState(0);
   /** 公開ルームの一覧（listRooms の返事。まだもらっていなければ null） */
   const [publicRooms, setPublicRooms] = useState<readonly PublicRoomView[] | null>(null);
   /** 直前の試合でもらった経験値（次の試合が始まったら消す） */
@@ -126,10 +129,11 @@ export function useConnection() {
             refreshAccount();
             return;
           }
-          if (msg.code === 'session_expired') {
+          if (msg.code === 'session_expired' || msg.code === 'room_expired') {
             updateSession(null);
             setRoom(null);
           }
+          if (msg.code === 'room_expired') setExpired((n) => n + 1);
           setError(errorText(msg.code, msg.detail));
           return;
       }
@@ -201,5 +205,5 @@ export function useConnection() {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'listRooms' } satisfies ClientMessage));
   }, []);
 
-  return { status, session, room, error, send, leave, publicRooms, listRooms, reward };
+  return { status, session, room, error, send, leave, publicRooms, listRooms, reward, expired };
 }

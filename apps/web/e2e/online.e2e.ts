@@ -70,7 +70,7 @@ test('「対戦する」で部屋ができ、招待リンクで入り、CPUを�
   await expect(guest.getByRole('button', { name: '＋ CPUを追加' })).toHaveCount(0);
   await host.getByRole('button', { name: '＋ CPUを追加' }).click();
   await expect(guest.locator('.players.lobby')).toContainText('ハコスケ');
-  await expect(guest.locator('.players.lobby')).toContainText('CPU');
+  await expect(guest.locator('.players.lobby [data-kind=cpu]')).toHaveCount(1);
 
   await host.getByRole('button', { name: '対戦開始' }).click();
   for (const page of [host, guest]) {
@@ -192,13 +192,12 @@ test('CPUだけで始めると、部屋を抜けて端末の中のCPU対戦に�
   await expect(page.locator('.room-code strong')).toHaveText(/^[A-Z0-9]{4}$/);
   // 空き席をまとめてCPUで埋める
   await page.getByRole('button', { name: '＋ 空き席をCPUで埋める' }).click();
-  await expect(page.locator('.players.lobby .cpu-tag')).toHaveCount(3);
-  // 外せるのは最後に足したCPUだけ
-  await expect(page.getByRole('button', { name: /を外す$/ })).toHaveCount(1);
-  // CPUだけなら、電子署名は回数なしで使える
-  // アイテムは自分の枠をタップして開くモーダルで選ぶ
-  await page.getByRole('button', { name: /^アイテムを選ぶ/ }).click();
-  await expect(page.getByRole('dialog', { name: 'アイテムを選ぶ' }).getByRole('button', { name: /電子署名/ })).toContainText('CPUだけなら何回でも使える');
+  await expect(page.locator('.players.lobby [data-kind=cpu]')).toHaveCount(3);
+  // 部屋が閉じるまでの残りを出す
+  await expect(page.getByRole('timer')).toContainText(/部屋が閉じるまで \d+:\d\d/);
+  // CPUだけなら、電子署名は回数なしで使える（アイテムは自分の枠の詳細で選ぶ）
+  await page.locator('.players.lobby [data-kind=you]').click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: /電子署名/ })).toContainText('CPUだけなら何回でも使える');
   await page.getByRole('button', { name: 'OK' }).click();
   await page.getByRole('button', { name: 'CPUと対戦開始' }).click();
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible({ timeout: 15_000 });

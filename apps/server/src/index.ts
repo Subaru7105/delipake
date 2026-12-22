@@ -40,7 +40,11 @@ process.on('unhandledRejection', (e) => {
   void errors.reportServer(e, 'unhandled rejection');
 });
 
-const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, errors, devUserIds, ...(statsKey ? { statsKey } : {}) });
+// 試合をしていないルームを閉じるまでの時間（E2E テストで短くする。ふだんは指定しない）
+const lobbyMs = Number(process.env.LOBBY_MS);
+const room = Number.isFinite(lobbyMs) && lobbyMs > 0 ? { lobbyMs } : undefined;
+
+const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, errors, devUserIds, ...(statsKey ? { statsKey } : {}), ...(room ? { room } : {}) });
 
 http.listen(port, host, () => {
   console.log(`DELIPAKE server listening on http://${host}:${port} (ws: ${WS_PATH})`);

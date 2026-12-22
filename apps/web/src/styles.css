@@ -867,15 +867,12 @@ button.copy-btn.done { color: #4ade80; }
 .players.lobby li { grid-template-columns: 40px minmax(0, 1fr) auto; min-height: 52px; }
 .players.lobby li.offline { opacity: 0.5; }
 /* 自分の枠：タップでアイテムを選ぶ */
-.players.lobby li.seat-tap { cursor: pointer; border-color: #22d3ee88; transition: transform 0.08s, background 0.12s; }
+.players.lobby li.seat-tap { cursor: pointer; transition: transform 0.08s, background 0.12s; }
 .players.lobby li.seat-tap:hover { background: #16233d; }
 .players.lobby li.seat-tap:active { transform: scale(0.98); background: #1b2a48; }
 .players.lobby li.seat-tap:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.seat-tap-mark { margin-left: 6px; color: var(--accent); font-size: 1.2rem; font-weight: 800; line-height: 1; }
 .item-tag.trap-tag { border-color: #67e8f9; color: #67e8f9; }
 .seat-tap-hint { margin: -2px 0 0; text-align: center; }
-.item-modal { width: min(380px, 100%); text-align: left; }
-.item-modal .pause-title { text-align: center; }
 /* 試合前に選ぶアイテム（検問か電子署名） */
 .item-picker { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; min-width: 0; }
 .item-picker legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 0.85rem; }
@@ -1061,5 +1058,27 @@ fieldset .toggle { margin: 12px 0; }
 .rules-card { min-width: 0; background: var(--bg); border: 2px solid var(--line); border-radius: 16px; padding: 12px; }
 .rules-card .title.small { font-size: 1.3rem; margin: 0; }
 .tutorial-switch { display: block; margin: 12px auto 0; }
-/* モーダルでは見出しと重なるので、見出しの「アイテム（どちらか1つ）」は読み上げだけに残す */
-.item-modal .item-picker legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* 参加者枠：自分の枠は色付きの枠線。右に詳細のマーク */
+.players.lobby li.mine { border-color: #22d3ee88; }
+.seat-info { width: 22px; height: 22px; flex: none; color: var(--muted); vertical-align: middle; }
+.players.lobby li.seat-tap:hover .seat-info { color: var(--accent); }
+.players.lobby .pstatus { display: inline-flex; align-items: center; gap: 8px; }
+.host-tag { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+/* 枠をタップして開く詳細 */
+.seat-detail { width: min(380px, 100%); text-align: left; }
+.seat-detail-head { display: flex; align-items: center; gap: 12px; }
+.seat-detail-sprite { width: 56px; height: 56px; flex: none; }
+.seat-detail-name { display: grid; gap: 4px; min-width: 0; }
+.seat-detail-name strong { font-size: 1.15rem; overflow-wrap: anywhere; }
+.seat-detail-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.8rem; }
+.seat-detail-tags .host-tag, .player-tag, .offline-tag { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.offline-tag { border-color: #f87171; color: #f87171; }
+.seat-detail-item { margin: 0; display: flex; align-items: center; gap: 6px; }
+.signature-text { color: #c4b5fd; display: inline-flex; align-items: center; gap: 4px; }
+.seat-detail-tags > * { margin: 0; }
+/* ルームが閉じるまでの残り（待合室・結果） */
+.room-countdown { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 6px; font-size: 0.85rem; color: var(--muted); }
+.room-countdown strong { font-variant-numeric: tabular-nums; color: var(--text); font-size: 1rem; }
+.room-countdown-note { font-size: 0.75rem; }
+.room-countdown.warn, .room-countdown.warn strong { color: #f87171; }

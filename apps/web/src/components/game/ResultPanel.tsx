@@ -1,3 +1,4 @@
+import { RoomCountdown } from '../../online/RoomCountdown';
 import type { PlayerId } from '@delipake/core';
 import { CPU_BONUS_XP, levelOf, MIN_ACTIVE_TURNS, XP_FULL_GAMES_PER_DAY, XP_HALF_GAMES_PER_DAY, type MatchReward, type RewardNote } from '@delipake/protocol';
 import { XpBar } from '../../account/XpBar';
@@ -13,6 +14,8 @@ export function ResultPanel(props: {
   /** この試合でもらった経験値（オンライン対戦で、アカウントで遊んだとき。CPU対戦は1日1回のボーナス） */
   reward?: MatchReward | null;
   onQuit: () => void;
+  /** ルームが閉じる時刻（オンライン対戦の再戦待ち） */
+  closesAt?: number | null;
 }) {
   const { ranking, nameOf, me, onRestart, waitingText, onQuit, reward } = props;
   let rank = 1;
@@ -37,6 +40,7 @@ export function ResultPanel(props: {
       </ol>
       {reward && <RewardBox reward={reward} />}
       {!onRestart && waitingText && <p className="hint">{waitingText}</p>}
+      {props.closesAt != null && <RoomCountdown at={props.closesAt} />}
       <div className="actions">
         {onRestart && (
           <button className="primary" onClick={onRestart}>

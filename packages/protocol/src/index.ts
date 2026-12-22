@@ -41,6 +41,11 @@ export const TIMING = {
    * 演出が終わってから残り時間が減り始める（表示は制限時間で頭打ち）。
    */
   introMs: 3_000,
+  /**
+   * 試合をしていない（待機中・試合の後の）ルームを閉じるまでの時間。人が入る・試合が終わるたびに数え直す。
+   * 待合室と結果の画面に残りを出し、0になったらタイトルへ戻す
+   */
+  lobbyMs: 10 * 60_000,
 } as const;
 
 // ---------- クライアント → サーバー ----------
@@ -152,6 +157,8 @@ export interface RoomView {
   readonly stepMs: number;
   /** 受け取る人が今日あと何試合、電子署名を選んで始められるか（アカウントで入った人だけ） */
   readonly signaturesLeft?: number;
+  /** 試合をしていない間、ルームが閉じるまでの残り時間（送信時点）。試合中は null */
+  readonly lobbyRemainingMs?: number | null;
 }
 
 export type ErrorCode =
@@ -161,6 +168,8 @@ export type ErrorCode =
   | 'game_in_progress'
   | 'invalid_name'
   | 'session_expired'
+  /** 試合をしないまま時間が過ぎたので、ルームを閉じた */
+  | 'room_expired'
   | 'not_in_room'
   | 'not_host'
   | 'not_enough_players'

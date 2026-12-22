@@ -583,3 +583,30 @@ describe('ルーム作成の上限', () => {
     for (const c of [host, ...others]) expect(c.room.game?.seed).toBe(0);
   });
 });
+
+describe('試合をしていないルームの時間切れ', () => {
+  it('待機中は残り時間を送り、時間が過ぎたら全員に知らせてルームを閉じる。人が入ると数え直す', () => {
+    const { host, code } = setupRoom(1);
+    expect(host.room.lobbyRemainingMs).toBe(OPTS.lobbyMs);
+    vi.advanceTimersByTime(OPTS.lobbyMs - 60_000);
+    // 人が入ると最初から数え直す
+    const guest = new Client(manager);
+    guest.session.handle({ t: 'join', code, name: 'ゲスト' });
+    expect(host.room.lobbyRemainingMs).toBe(OPTS.lobbyMs);
+    vi.advanceTimersByTime(OPTS.lobbyMs - 1);
+    expect(manager.roomCount).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(host.lastError).toBe('room_expired');
+    expect(guest.lastError).toBe('room_expired');
+    expect(manager.roomCount).toBe(0);
+  });
+
+  it('試合中は数えず（null）、試合が終わったら数え始める', () => {
+    const { host, others } = setupRoom(2);
+    host.session.handle({ t: 'start' });
+    expect(host.room.lobbyRemainingMs).toBeNull();
+    vi.advanceTimersByTime(OPTS.lobbyMs + 1);
+    expect(manager.roomCount).toBe(1);
+    expect(others[0]!.lastError).not.toBe('room_expired');
+  });
+});

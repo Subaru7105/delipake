@@ -10,13 +10,13 @@ import {
 import type { RaceItem } from '@delipake/core';
 import { useEffect, useRef, useState } from 'react';
 import { useAccount } from '../account/account';
-import { ItemModal } from '../components/ItemPicker';
 import { LobbySeats } from '../components/LobbySeats';
 import { loadCpuSetup, saveCpuSetup } from '../race/cpuSetup';
 import { BUILD_MS, ROUTE_MS } from '../race/useRaceGame';
 import { loadName, saveName, useConnection } from './connection';
 import { RaceScreen } from '../race/RaceScreen';
 import { useOnlineRace } from './useOnlineRace';
+import { RoomCountdown, roomClosesAt } from './RoomCountdown';
 
 /**
  * タイトルから来たとき：つながったら、すぐその部屋に入る／部屋を作る。
@@ -49,6 +49,24 @@ export function OnlineScreen({ initialCode, autoStart, onBack, onLocalStart, onO
     if (autoStart.t === 'join') conn.send({ t: 'join', code: autoStart.code, name });
     else conn.send({ t: 'create', name, visibility: autoStart.visibility });
   }, [autoStart, view, conn, account]);
+  // 試合をしていないルームは時間で閉じる。閉じたら（サーバーから知らされたとき・この端末で時間が来たとき）タイトルへ戻る
+  const closesAt = roomClosesAt(conn.room);
+  const backRef = useRef(onBack);
+  backRef.current = onBack;
+  useEffect(() => {
+    if (conn.expired > 0) backRef.current();
+  }, [conn.expired]);
+  const leaveRef = useRef(conn.leave);
+  leaveRef.current = conn.leave;
+  useEffect(() => {
+    if (closesAt === null) return;
+    // サーバーの知らせが届かない（回線が切れている）ときのために、少しだけ待ってから自分で抜ける
+    const id = window.setTimeout(() => {
+      leaveRef.current();
+      backRef.current();
+    }, Math.max(0, closesAt - Date.now()) + 2_000);
+    return () => window.clearTimeout(id);
+  }, [closesAt]);
   // 部屋を作りに来たのに入れていない（つながらない・作れなかった）ときは、準備中の表示とオフラインの入口を出す
   const preparing = autoStart?.t === 'create' && !view;
 
@@ -61,7 +79,7 @@ export function OnlineScreen({ initialCode, autoStart, onBack, onLocalStart, onO
     return (
       <>
         {statusBanner}
-        <RaceScreen ctl={ctl} />
+        <RaceScreen ctl={{ ...ctl, roomClosesAt: closesAt }} />
       </>
     );
   }
@@ -78,6 +96,7 @@ export function OnlineScreen({ initialCode, autoStart, onBack, onLocalStart, onO
         <WaitingRoom
           view={view}
           me={conn.session.playerId}
+          closesAt={closesAt}
           onStart={() => conn.send({ t: 'start' })}
           onLocalStart={(players, timer, item) => {
             conn.leave();
@@ -270,6 +289,8 @@ function PublicRoomList(props: {
 function WaitingRoom(props: {
   view: RoomView;
   me: string;
+  /** ルームが閉じる時刻（この端末の時計） */
+  closesAt: number | null;
   onStart: () => void;
   onLocalStart: LocalStart;
   onAddBot: () => void;
@@ -281,8 +302,6 @@ function WaitingRoom(props: {
   const { view, me } = props;
   const isHost = view.hostId === me;
   const myItem: RaceItem = view.members.find((m) => m.playerId === me)?.item ?? 'trap';
-  // 自分の枠をタップして開く、アイテム選び
-  const [itemOpen, setItemOpen] = useState(false);
   const left = view.signaturesLeft;
   // 自分のほかに人がいなければ（CPUだけ）、始めると部屋を抜けて端末の中で動かす。
   // そのときだけ、制限時間をなしにでき、電子署名も回数なしで使える
@@ -359,6 +378,7 @@ function WaitingRoom(props: {
         )}
       </div>
       <p className="hint small">{VISIBILITY_HINT[view.visibility]}</p>
+      {props.closesAt !== null && <RoomCountdown at={props.closesAt} />}
 
       <LobbySeats
         seats={view.members.map((m) => ({
@@ -370,7 +390,7 @@ function WaitingRoom(props: {
           host: m.playerId === view.hostId,
           offline: !m.connected,
           item: m.playerId === me ? myItem : m.item,
-          onItem: m.playerId === me ? () => setItemOpen(true) : undefined,
+          itemEdit: m.playerId === me ? { onChange: props.onItem, signatureNote } : undefined,
           // CPUは席の順に決まった相手が入るので、外せるのは最後に足したCPUだけ（CPUだけで始めるとき、端末の中でも同じ顔ぶれにするため）
           onRemove: m.bot && isHost && m.playerId === bots.at(-1)?.playerId ? () => props.onRemoveBot(m.playerId) : undefined,
         }))}
@@ -383,8 +403,7 @@ function WaitingRoom(props: {
             : undefined
         }
       />
-      <p className="hint small seat-tap-hint">自分の枠をタップすると、アイテム（検問か電子署名）を選べます</p>
-      {itemOpen && <ItemModal value={myItem} onChange={props.onItem} signatureNote={signatureNote} onClose={() => setItemOpen(false)} />}
+      <p className="hint small seat-tap-hint">枠をタップすると、くわしく見られます（自分の枠ではアイテムを選べます）</p>
       {isHost && cpuOnly && (
         <label className="toggle">
           <input type="checkbox" checked={timer} onChange={(e) => changeTimer(e.target.checked)} />

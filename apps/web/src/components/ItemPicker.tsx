@@ -17,29 +17,6 @@ export function SignatureIcon({ className = 'signature-glyph' }: { className?: s
 }
 
 /**
- * 待合室・CPU対戦の準備で、自分の枠をタップしたときに開くアイテム選び。選ぶとすぐ反映し、「OK」か外側のタップで閉じる
- */
-export function ItemModal(props: {
-  value: RaceItem;
-  onChange: (item: RaceItem) => void;
-  signatureNote?: string | undefined;
-  signatureDisabled?: string | undefined;
-  onClose: () => void;
-}) {
-  return (
-    <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="アイテムを選ぶ" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div className="pause-card item-modal">
-        <div className="pause-title">アイテムを選ぶ</div>
-        <ItemPicker value={props.value} onChange={props.onChange} signatureNote={props.signatureNote} signatureDisabled={props.signatureDisabled} />
-        <button className="primary" onClick={props.onClose} autoFocus>
-          OK
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/**
  * 試合の前に選ぶアイテム（検問か電子署名のどちらか1つ）。CPU対戦の準備とオンラインの待合室で共通。
  * signatureNote は電子署名の下に添える一言（残りの回数など）、signatureDisabled を渡すと電子署名は選べず、その理由を出す
  */

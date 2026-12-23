@@ -83,6 +83,17 @@ export function SignatureBadge({ used = false }: { used?: boolean }) {
   );
 }
 
+/** VPN をまだ使っていない人の印（コマの左下。電子署名と同じ場所。1人1つなので重ならない） */
+export function VpnBadge() {
+  return (
+    <g transform="translate(-27 12)" className="vpn-badge">
+      <circle r={11.5} fill="#0b0f1a" stroke="#fbbf24" strokeWidth={2.5} />
+      <rect x={-5} y={-1} width={10} height={7.5} rx={1.5} fill="#fbbf24" />
+      <path d="M-3 -1 V-3.5 a3 3 0 0 1 6 0 V-1" fill="none" stroke="#fbbf24" strokeWidth={1.8} />
+    </g>
+  );
+}
+
 /**
  * CPUが操作しているコマの札（コマの下）。offline は、回線が切れた人の代わりにCPUが操作している（枠を点線にする）
  */

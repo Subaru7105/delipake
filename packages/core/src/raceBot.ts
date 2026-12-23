@@ -4,8 +4,12 @@ import {
   EMPTY_BUILD,
   findRaceEdge,
   hasSignature,
+  hasVpn,
   isFinished,
   isSigner,
+  isVpnUser,
+  usableEdges,
+  VPN_MAX_CLAIMS,
   knownTraps,
   packetOf,
   raceStock,
@@ -179,6 +183,12 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
 
   // 電子署名を選んだ人は、この試合では検問を置けない
   if (isSigner(state, player)) return { adds };
+  // VPN を選んだ人も検問は置けない。1試合1回、道を長くつなげたターンに使う
+  if (isVpnUser(state, player)) {
+    if (!hasVpn(state, player)) return { adds };
+    const claims = vpnClaims(state, pathPairs, adds);
+    return shouldUseVpn(state, claims.reach, random) ? { adds, vpn: claims.claims } : { adds };
+  }
 
   // 守り（ウイルス）：道の近くで動きそうなウイルスが踏みそうな点に検問を置く
   const own = trapOf(state, player);
@@ -195,6 +205,42 @@ export function decideRaceBuild(state: RaceState, player: PlayerId, options: Rac
     if (at) return { adds, trap: at };
   }
   return { adds };
+}
+
+/** ボットが VPN を使うのは、このターンに続けて進める歩数がこれ以上のとき（遅いターンは短くても使う） */
+const VPN_MIN_REACH = 6;
+const VPN_LATE_TURN = 7;
+const VPN_LATE_REACH = 3;
+/** 条件を満たしたターンに VPN を使う確率（毎回すぐ使わず、ばらけさせる） */
+const VPN_CHANCE = 0.5;
+
+/**
+ * 計画の道のうち、現在地から続けて進める部分（つなぐ線と初期線だけでつながる所まで。ウイルスの線で切れる）の長さと、
+ * その中の初期線（VPN にする線）
+ */
+function vpnClaims(state: RaceState, pathPairs: readonly EdgePair[], adds: readonly EdgePair[]): { reach: number; claims: EdgePair[] } {
+  const adding = new Set(adds.map(([a, b]) => edgeKey(a, b)));
+  const claims: EdgePair[] = [];
+  const seen = new Set<string>();
+  let reach = 0;
+  for (const [a, b] of pathPairs) {
+    const key = edgeKey(a, b);
+    const e = findRaceEdge(state.edges, a, b);
+    const initial = !!e && e.layers.every((l) => l === null);
+    if (!adding.has(key) && !initial) break;
+    reach += 1;
+    if (initial && !seen.has(key) && claims.length < VPN_MAX_CLAIMS) {
+      seen.add(key);
+      claims.push([a, b]);
+    }
+  }
+  return { reach, claims };
+}
+
+function shouldUseVpn(state: RaceState, reach: number, random: () => number): boolean {
+  if (state.turn >= state.config.maxTurns - 1) return reach > 0;
+  if (state.turn >= VPN_LATE_TURN) return reach >= VPN_LATE_REACH && random() < VPN_CHANCE;
+  return state.turn >= 2 && reach >= VPN_MIN_REACH && random() < VPN_CHANCE;
 }
 
 /** 検問で足止めしにいくのは、自分の道から回線でこの歩数以内にいるウイルス */
@@ -326,7 +372,8 @@ function trapTarget(state: RaceState, player: PlayerId, mine: ReadonlySet<string
 export function decideRaceRoute(state: RaceState, player: PlayerId): Point[] {
   const packet = packetOf(state, player);
   if (!packet || state.phase !== 'route' || isFinished(packet, state)) return packet ? [packet.position] : [];
-  const keys = new Set(state.edges.map((e) => edgeKey(e.a, e.b)));
+  // ほかの人の VPN の線は通れない
+  const keys = new Set(usableEdges(state.edges, player).map((e) => edgeKey(e.a, e.b)));
   const avoid = hazardCosts(state, player);
   let route: Point[] = [packet.position];
   const course = checkpointsOf(state, player);

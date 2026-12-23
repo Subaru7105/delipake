@@ -246,13 +246,13 @@ export class Room {
     const member = this.find(token);
     if (!member) return { ok: false, error: 'not_in_room' };
     if (this.game && this.game.phase !== 'finished') return { ok: false, error: 'game_in_progress' };
-    if (item === 'signature') member.item = 'signature';
-    else delete member.item;
+    if (item === 'trap') delete member.item;
+    else member.item = item;
     this.broadcast();
     return { ok: true, value: null };
   }
 
-  /** 試合を始めるときのアイテム：CPUは性格のまま。人は電子署名を選んでいれば今日の分を1つ使い、残っていなければ検問に戻す */
+  /** 試合を始めるときのアイテム：CPUは性格のまま。人は電子署名か VPN を選んでいれば今日の分を1つ使い（2つで共通の回数）、残っていなければ検問に戻す */
   private itemsAtStart(): Record<PlayerId, RaceItem> {
     const items: Record<PlayerId, RaceItem> = {};
     for (const m of this.members) {
@@ -260,8 +260,8 @@ export class Room {
         if (m.bot.item) items[m.playerId] = m.bot.item;
         continue;
       }
-      if (m.item !== 'signature') continue;
-      if (m.account && this.hooks.useSignature?.(m.account.userId)) items[m.playerId] = 'signature';
+      if (!m.item || m.item === 'trap') continue;
+      if (m.account && this.hooks.useSignature?.(m.account.userId)) items[m.playerId] = m.item;
       else delete m.item;
     }
     return items;
@@ -627,13 +627,13 @@ export class Room {
       visibility: this.visibility,
       members: this.members.map((m) =>
         m.bot
-          ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const, ...(m.bot.item === 'signature' ? { item: 'signature' as const } : {}) }
+          ? { playerId: m.playerId, name: m.name, connected: true, bot: true as const, ...(m.bot.item && m.bot.item !== 'trap' ? { item: m.bot.item } : {}) }
           : {
               playerId: m.playerId,
               name: m.name,
               connected: m.send !== null,
               ...(m.account ? { level: m.account.level } : {}),
-              ...(m.item === 'signature' ? { item: 'signature' as const } : {}),
+              ...(m.item && m.item !== 'trap' ? { item: m.item } : {}),
               ...(m.cpu && game ? { cpu: true as const, ...(m.left ? { left: true as const } : {}) } : {}),
             },
       ),

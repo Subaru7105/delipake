@@ -41,6 +41,8 @@ export interface RaceEdge {
   readonly a: Point;
   readonly b: Point;
   readonly layers: readonly (PlayerId | null)[];
+  /** VPN の線：このターンだけ、その人しか通れない（ほかの人もウイルスも通れない）。ターンの終わりに外れる */
+  readonly vpn?: PlayerId;
 }
 
 export interface RacePacket {
@@ -58,6 +60,11 @@ export interface RaceBuild {
   readonly adds: readonly EdgePair[];
   /** トラップ：省略ならそのまま、null なら回収、点ならそこへ仕掛ける（既にあれば移す） */
   readonly trap?: Point | null;
+  /**
+   * VPN を使う（アイテムに VPN を選んだ人が、1試合1回）。あれば、このターンにつなぐ線（adds）はすべて VPN の線になり、
+   * ここに挙げた初期線（だれも塗っていない線）も VPN の線にする。ウイルスの線は VPN にできない
+   */
+  readonly vpn?: readonly EdgePair[];
 }
 
 /**
@@ -66,7 +73,10 @@ export interface RaceBuild {
  * - signature：電子署名。この試合では検問を置けない代わりに、ほかの人の検問を1回だけ素通りできる
  *   （素通りしたターンは、道の最後の SIGNATURE_SHORTEN 歩を進めない）。持っているかどうかは全員に見せる
  */
-export type RaceItem = 'trap' | 'signature';
+export type RaceItem = 'trap' | 'signature' | 'vpn';
+
+/** VPN にできる初期線の本数の上限（つなぐ線は手持ちの本数まで） */
+export const VPN_MAX_CLAIMS = 6;
 
 /** 電子署名で検問を素通りしたターンに、道の最後から進めなくなる歩数（バランスの試算で決めた） */
 export const SIGNATURE_SHORTEN = 1;
@@ -169,6 +179,10 @@ export interface RaceState {
   readonly signers?: readonly PlayerId[];
   /** まだ使っていない電子署名を持っている人（全員に見せる。1試合1回） */
   readonly signatures?: readonly PlayerId[];
+  /** アイテムに VPN を選んだ人（この試合では検問を置けない。全員に見せる） */
+  readonly vpnUsers?: readonly PlayerId[];
+  /** まだ VPN を使っていない人（全員に見せる。1試合1回） */
+  readonly vpns?: readonly PlayerId[];
   /** phase === 'finished' のときのみ。同順位は同じ配列に入る */
   readonly ranking: readonly (readonly PlayerId[])[] | null;
 }
@@ -191,6 +205,10 @@ export type RaceError =
   | 'trap_not_chosen'
   /** ストックが足りない */
   | 'no_stock'
+  /** VPN を選んでいない・もう使った */
+  | 'vpn_not_available'
+  /** VPN にできない線（ウイルスの線・ない線）か、多すぎる */
+  | 'vpn_bad_edge'
   /** 道が現在地から始まっていない・線のない所を通る・長すぎる */
   | 'bad_route';
 
@@ -212,6 +230,8 @@ export interface RaceMove {
   readonly resend?: true;
   /** この1歩で、電子署名を使って素通りした検問の持ち主（止まらない。検問は全員に見えるようになる） */
   readonly signed?: PlayerId;
+  /** 自分の VPN の線の上を進んだ1歩（検問に止められない。特急の演出） */
+  readonly vpn?: true;
 }
 
 export interface RaceFrame {
@@ -254,6 +274,7 @@ export function createRace(setup: RaceSetup): RaceState {
   });
   const ids = setup.players.map((p) => p.id);
   const signers = setup.players.filter((p) => p.item === 'signature').map((p) => p.id);
+  const vpnUsers = setup.players.filter((p) => p.item === 'vpn').map((p) => p.id);
   return {
     config,
     players: ids,
@@ -272,6 +293,8 @@ export function createRace(setup: RaceSetup): RaceState {
     shields: [],
     signers,
     signatures: signers,
+    vpnUsers,
+    vpns: vpnUsers,
     finishes: [],
     ranking: null,
   };
@@ -442,6 +465,26 @@ export function hasSignature(state: Pick<RaceState, 'signatures'>, player: Playe
   return (state.signatures ?? []).includes(player);
 }
 
+/** アイテムに VPN を選んだ人か（この試合では検問を置けない） */
+export function isVpnUser(state: Pick<RaceState, 'vpnUsers'>, player: PlayerId): boolean {
+  return (state.vpnUsers ?? []).includes(player);
+}
+
+/** まだ VPN を使っていないか */
+export function hasVpn(state: Pick<RaceState, 'vpns'>, player: PlayerId): boolean {
+  return (state.vpns ?? []).includes(player);
+}
+
+/** 検問を置けるアイテム（検問）を選んだか */
+export function canTrap(state: Pick<RaceState, 'signers' | 'vpnUsers'>, player: PlayerId): boolean {
+  return !isSigner(state, player) && !isVpnUser(state, player);
+}
+
+/** その人が通れる線（ほかの人の VPN の線を除く） */
+export function usableEdges(edges: readonly RaceEdge[], player: PlayerId | null): RaceEdge[] {
+  return edges.filter((e) => e.vpn === undefined || e.vpn === player);
+}
+
 /** その人に見えているトラップ：自分のものと、踏まれて明らかになったもの */
 export function knownTraps(state: Pick<RaceState, 'traps'>, viewer: PlayerId | null): RaceTrap[] {
   return state.traps.filter((t) => t.owner === viewer || t.revealed);
@@ -465,7 +508,18 @@ export function checkBuild(state: RaceState, player: PlayerId, build: RaceBuild)
   for (const [a, b] of build.adds) if (findRaceEdge(state.edges, a, b)) return 'already_linked';
   if (build.trap === null && !trapOf(state, player)) return 'no_trap';
   if (build.trap && !inBounds(state.config, build.trap)) return 'out_of_bounds';
-  if (build.trap && isSigner(state, player)) return 'trap_not_chosen';
+  if (build.trap && !canTrap(state, player)) return 'trap_not_chosen';
+  if (build.vpn !== undefined) {
+    if (!hasVpn(state, player)) return 'vpn_not_available';
+    if (build.vpn.length > VPN_MAX_CLAIMS) return 'vpn_bad_edge';
+    const claimed = new Set<string>();
+    for (const [a, b] of build.vpn) {
+      const e = findRaceEdge(state.edges, a, b);
+      const key = edgeKey(a, b);
+      if (!e || !e.layers.every((l) => l === null) || claimed.has(key)) return 'vpn_bad_edge';
+      claimed.add(key);
+    }
+  }
   if (build.trap && isCheckpointPoint(state, build.trap)) return 'trap_on_checkpoint';
   if (stockAfter(state, player, build) < 0) return 'no_stock';
   return null;
@@ -513,7 +567,10 @@ export function resolveBuilds(state: RaceState): RaceState {
       edges.push({ a: v.at, b: q, layers: [VIRUS_LAYER] });
     }
   }
-  return { ...state, edges, traps, viruses, seed, builds: {}, routes: {}, phase: 'route' };
+  // VPN を使った人は、もう使えない
+  const usedVpn = new Set(state.players.filter((p) => state.builds[p]?.vpn !== undefined && hasVpn(state, p)));
+  const vpns = (state.vpns ?? []).filter((p) => !usedVpn.has(p));
+  return { ...state, edges, traps, viruses, seed, vpns, builds: {}, routes: {}, phase: 'route' };
 }
 
 /** 全員の下書き（つなぐ → トラップ）を盤面に反映した線とトラップ。ウイルスの線は含まない */
@@ -530,7 +587,16 @@ function applyBuilds(state: RaceState): { edges: RaceEdge[]; traps: readonly Rac
       else layers.set(key, { a, b, layers: [player] });
     }
   }
-  const edges = [...layers.values()];
+  // VPN：その人のつなぐ線と、挙げた初期線を、その人だけの線にする（2人が同じ線を VPN にしたら、先の席の人）
+  const vpnOf = new Map<string, PlayerId>();
+  for (const [player, build] of builds) {
+    if (build.vpn === undefined || !hasVpn(state, player)) continue;
+    for (const [a, b] of [...build.adds, ...build.vpn]) {
+      const key = edgeKey(a, b);
+      if (!vpnOf.has(key)) vpnOf.set(key, player);
+    }
+  }
+  const edges = [...layers.entries()].map(([key, e]): RaceEdge => (vpnOf.has(key) ? { ...e, vpn: vpnOf.get(key)! } : e));
   let traps = state.traps;
   for (const [player, build] of builds) {
     if (build.trap === undefined) continue;
@@ -550,7 +616,8 @@ export function checkRoute(state: RaceState, player: PlayerId, route: readonly P
   if (isFinished(packet, state)) return 'already_finished';
   if (route.length === 0 || !samePoint(route[0]!, packet.position)) return 'bad_route';
   if (route.length - 1 > state.config.maxRouteSteps) return 'bad_route';
-  const keys = new Set(state.edges.map((e) => edgeKey(e.a, e.b)));
+  // ほかの人の VPN の線は通れない
+  const keys = new Set(usableEdges(state.edges, player).map((e) => edgeKey(e.a, e.b)));
   for (let i = 1; i < route.length; i++) {
     const a = route[i - 1]!;
     const b = route[i]!;
@@ -585,6 +652,7 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   if (state.phase !== 'execute') return { state, frames: [] };
   // 1. 荷物ごとに、道をたどった歩（トラップを踏んだらそこまで。電子署名があれば1回だけ素通り）
   const signatures = new Set<PlayerId>(state.signatures ?? []);
+  const vpnEdges = new Map(state.edges.filter((e) => e.vpn !== undefined).map((e) => [edgeKey(e.a, e.b), e.vpn!]));
   const runs = state.packets.map((packet) => {
     const moves: RaceMove[] = [];
     const course = checkpointsOf(state, packet.player);
@@ -598,6 +666,12 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
       if (samePoint(to, course[next]!)) {
         checkpoint = next;
         next += 1;
+      }
+      // 自分の VPN の線の上は、検問に止められない（特急）
+      if (vpnEdges.get(edgeKey(position, to)) === packet.player) {
+        moves.push({ player: packet.player, from: position, to, checkpoint, finished: next >= goal, trapped: null, vpn: true });
+        position = to;
+        continue;
       }
       const trap = state.traps.find((t) => t.owner !== packet.player && samePoint(t.at, to));
       if (trap && signatures.has(packet.player)) {
@@ -648,7 +722,8 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
       const from = v.at;
       let trapped: PlayerId | undefined;
       if (i < VIRUS_STEPS && !held.has(v.id)) {
-        const options = linkedPoints(state.edges, v.at).filter((q) => !blocked.has(nodeKey(q)));
+        // ウイルスは VPN の線を通れない
+        const options = linkedPoints(usableEdges(state.edges, null), v.at).filter((q) => !blocked.has(nodeKey(q)));
         const forward = options.filter((q) => !v.prev || !samePoint(q, v.prev));
         const pool = forward.length > 0 ? forward : options;
         if (pool.length > 0) {
@@ -749,7 +824,7 @@ export function executeRace(state: RaceState): { state: RaceState; frames: RaceF
   const lastRoutes = Object.fromEntries(
     results.filter((r) => r.moves.length > 0).map((r) => [r.packet.player, [r.moves[0]!.from, ...r.moves.map((m) => m.to)]]),
   );
-  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {}, lastRoutes, shields: state.players.filter((p) => shields.has(p)), signers: state.signers ?? [], signatures: state.players.filter((p) => signatures.has(p)) };
+  const after: RaceState = { ...state, packets, finishes, traps, viruses, seed, routes: {}, lastRoutes, shields: state.players.filter((p) => shields.has(p)), signers: state.signers ?? [], signatures: state.players.filter((p) => signatures.has(p)), vpnUsers: state.vpnUsers ?? [], vpns: state.vpns ?? [] };
   const over = state.turn >= state.config.maxTurns || packets.every((p) => isFinished(p, after));
   const next: RaceState = over
     ? { ...after, phase: 'finished', ranking: raceRanking(after) }
@@ -762,8 +837,8 @@ export function withoutPlayerLines(edges: readonly RaceEdge[]): RaceEdge[] {
   const out: RaceEdge[] = [];
   for (const e of edges) {
     const layers = e.layers.filter((l) => l === null || l === VIRUS_LAYER);
-    if (layers.length === e.layers.length) out.push(e);
-    else if (layers.length > 0) out.push({ ...e, layers });
+    // VPN はそのターンだけ（初期線に戻す）
+    if (layers.length > 0) out.push({ a: e.a, b: e.b, layers });
   }
   return out;
 }
@@ -817,7 +892,7 @@ export function virusReach(state: Pick<RaceState, 'edges' | 'viruses' | 'checkpo
       const key = nodeKey(p);
       if ((dist.get(key) ?? Infinity) > d) dist.set(key, d);
       if (d >= steps) continue;
-      for (const q of linkedPoints(state.edges, p)) {
+      for (const q of linkedPoints(usableEdges(state.edges, null), p)) {
         const k = nodeKey(q);
         if (seen.has(k) || blocked.has(k)) continue;
         seen.add(k);

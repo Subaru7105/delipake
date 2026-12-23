@@ -322,7 +322,7 @@ function WaitingRoom(props: {
     : left === undefined
       ? 'アカウントで入った人だけ使える（ゲストは検問になる）'
       : left > 0
-        ? `人と遊ぶのは今日あと${left}回（試合を始めるたびに1回）`
+        ? `人と遊ぶのは今日あと${left}回（電子署名・VPN 合わせて。始めるたびに1回）`
         : '人と遊ぶ分は今日は使い切り（始めると検問になる）';
   const [copied, setCopied] = useState(false);
   const inviteUrl = `${location.origin}${location.pathname}?room=${view.code}`;

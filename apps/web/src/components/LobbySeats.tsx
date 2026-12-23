@@ -3,7 +3,7 @@ import type { PlayerId, RaceItem } from '@delipake/core';
 import { useState, type KeyboardEvent } from 'react';
 import { playerStyle } from '../theme';
 import { PacketSprite } from './PacketSprite';
-import { ItemPicker, SignatureIcon } from './ItemPicker';
+import { ItemPicker, SignatureIcon, VpnIcon } from './ItemPicker';
 
 export interface LobbySeat {
   readonly playerId: PlayerId;
@@ -120,6 +120,10 @@ function SeatDetail({ seat, onClose }: { seat: LobbySeat; onClose: () => void })
             {item === 'signature' ? (
               <strong className="signature-text">
                 <SignatureIcon /> 電子署名
+              </strong>
+            ) : item === 'vpn' ? (
+              <strong className="vpn-text">
+                <VpnIcon /> VPN
               </strong>
             ) : (
               <strong>🛡 検問</strong>

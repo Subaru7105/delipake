@@ -91,7 +91,7 @@ test('チュートリアル：説明2枚のあと、本物の盤面で線・検�
 
   // くわしいルールを開いて戻る
   await page.getByRole('button', { name: 'くわしいルール' }).click();
-  await expect(page.getByRole('dialog', { name: 'くわしいルール' })).toContainText('3/11');
+  await expect(page.getByRole('dialog', { name: 'くわしいルール' })).toContainText('3/12');
   await page.getByRole('button', { name: '練習にもどる' }).click();
 
   // 開始の演出（ゴールまで流して戻る）が終わってから、線をなぞる
@@ -292,5 +292,44 @@ test('CPU対戦の準備でアイテムに電子署名を選ぶと、構築で�
   await page.getByRole('button', { name: /^対戦する/ }).click();
   await page.getByRole('button', { name: 'あなたの詳細' }).click();
   await expect(page.getByRole('dialog', { name: 'あなたの詳細' }).getByRole('button', { name: /電子署名/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('アイテムに VPN を選ぶと、構築の VPN ボタンで自分専用の線を作れ、1試合1回で使い切る', async ({ page }) => {
+  const errors = watchErrors(page);
+  await skipTutorial(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^対戦する/ }).click();
+  await page.getByRole('button', { name: 'あなたの詳細' }).click();
+  await page.getByRole('dialog', { name: 'あなたの詳細' }).getByRole('button', { name: /VPN/ }).click();
+  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('button', { name: '＋ CPUを追加' }).click();
+  await page.getByRole('checkbox', { name: /制限時間あり/ }).uncheck();
+  await page.getByRole('button', { name: '対戦開始' }).click();
+
+  const panel = page.locator('.phase-panel.tone-build');
+  const vpn = panel.getByRole('button', { name: /^VPN/ });
+  await expect(vpn).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel).not.toContainText('検問 手持ち');
+  await vpn.click();
+  await expect(vpn).toHaveAttribute('aria-pressed', 'true');
+  await expect(vpn).toContainText('VPN オン');
+
+  // 開始の演出が終わってから、自分のコマから右へ3本つなぐ（VPN の線になる）
+  await page.waitForTimeout(3_500);
+  const row = await myRow(page);
+  await trace(page, [[0, row], [1, row], [2, row], [3, row]]);
+  await expect(page.locator('.vpn-line.draft')).toHaveCount(3);
+
+  await page.locator('.phase-panel .end-turn').click();
+  await expect(page.locator('.phase-panel.tone-route')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.vpn-line:not(.draft)')).toHaveCount(3);
+  await trace(page, [[0, row], [1, row], [2, row], [3, row]]);
+  await page.getByRole('button', { name: 'この道で決定' }).click();
+  await expect(page.locator('.phase-panel.tone-execute')).toContainText('VPN で特急', { timeout: 10_000 });
+
+  // 次のターンは使い切り
+  await expect(page.locator('.phase-panel.tone-build')).toContainText('VPN 使用済み', { timeout: 30_000 });
+  await expect(page.locator('.vpn-line')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

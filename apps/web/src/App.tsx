@@ -312,7 +312,7 @@ function CpuSetupScreen(props: { onStart: (players: number, timer: boolean, item
           playerId: p.id,
           name: RACE_BOTS[i - 1]!.name,
           cpu: true,
-          ...(RACE_BOTS[i - 1]!.item === 'signature' ? { item: 'signature' as const } : {}),
+          ...(RACE_BOTS[i - 1]!.item ? { item: RACE_BOTS[i - 1]!.item } : {}),
           onRemove: i === players - 1 ? () => update({ ...setup, bots: setup.bots - 1 }) : undefined,
         },
   );

@@ -11,11 +11,11 @@ export const MAX_NAME_LENGTH = 12;
 /**
  * ボット（CPU）の名前と性格。CPU対戦の席と、オンライン対戦でホストが足すCPUの席で同じものを使う。
  * aggression は検問で妨害する確率、caution は検問でウイルスを足止めする確率。item は選ぶアイテム（省略なら検問）。
- * 慎重なクラフトは電子署名を選ぶ（CPU対戦で、電子署名の動きを見られるように）。
+ * 慎重なクラフトは電子署名、攻めるガムテは VPN を選ぶ（CPU対戦で、それぞれの動きを見られるように）。
  */
 export const RACE_BOTS: readonly { readonly name: string; readonly aggression: number; readonly caution: number; readonly item?: RaceItem }[] = [
   { name: 'ハコスケ', aggression: 0.3, caution: 0.7 },
-  { name: 'ガムテ', aggression: 0.45, caution: 0.4 },
+  { name: 'ガムテ', aggression: 0.45, caution: 0.4, item: 'vpn' },
   { name: 'クラフト', aggression: 0.2, caution: 0.9, item: 'signature' },
 ];
 
@@ -122,8 +122,8 @@ export interface MemberView {
   readonly left?: true;
   /** アカウントで入った人のレベル（入ったときの値） */
   readonly level?: number;
-  /** 次の試合（試合中はこの試合）のアイテムに電子署名を選んでいる（全員に見せる） */
-  readonly item?: 'signature';
+  /** 次の試合（試合中はこの試合）のアイテムに電子署名か VPN を選んでいる（全員に見せる。検問なら省略） */
+  readonly item?: 'signature' | 'vpn';
 }
 
 export interface ExecutionView {

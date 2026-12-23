@@ -1082,3 +1082,32 @@ fieldset .toggle { margin: 12px 0; }
 .room-countdown strong { font-variant-numeric: tabular-nums; color: var(--text); font-size: 1rem; }
 .room-countdown-note { font-size: 0.75rem; }
 .room-countdown.warn, .room-countdown.warn strong { color: #f87171; }
+
+/* ---------- VPN（自分専用の線と、特急の移動） ---------- */
+.vpn-shell { stroke: #fbbf24; stroke-width: 21; stroke-linecap: round; opacity: 0.9; }
+.vpn-tube { stroke-width: 9; stroke-linecap: round; }
+.vpn-flow { stroke: #fff7d6; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 10 22; animation: vpn-flow 0.7s linear infinite; }
+.vpn-line.draft .vpn-shell { opacity: 0.6; stroke-dasharray: 8 6; stroke-linecap: butt; }
+@keyframes vpn-flow { to { stroke-dashoffset: -32; } }
+.race-packet.express { transition: transform 200ms cubic-bezier(0.2, 0.9, 0.2, 1); }
+.speed-lines.express { stroke: #fff7d6; stroke-width: 3.5; animation-duration: 520ms; }
+.express-glow { stroke-width: 26; stroke-linecap: round; stroke-dasharray: 1; opacity: 0; animation: express-glow 900ms ease-out; }
+.express-core { stroke: #ffffff; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 1; opacity: 0; animation: express-core 700ms ease-out; }
+@keyframes express-glow { 0% { stroke-dashoffset: 1; opacity: 0.9; } 40% { stroke-dashoffset: 0; opacity: 0.75; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes express-core { 0% { stroke-dashoffset: 1; opacity: 1; } 35% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: -1; opacity: 0; } }
+.vpn-icon { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
+.trap-status.vpn-btn { cursor: pointer; border: 2px solid #fbbf24; color: #fbbf24; background: transparent; }
+.trap-status.vpn-btn.on { background: #fbbf24; color: #0b0f1a; box-shadow: 0 0 12px #fbbf2499; }
+.trap-status.vpn-status.spent { color: var(--muted); }
+.trap-note.vpn-note { color: #fbbf24; }
+@media (prefers-reduced-motion: reduce) {
+  .vpn-flow { animation: none; }
+  .express-glow, .express-core { animation: none; display: none; }
+}
+/* アイテムは3つになったので、縦に並べる */
+.item-options { grid-template-columns: 1fr; }
+button.item-option { min-height: 0; }
+button.item-option.vpn-item .item-name { color: #fbbf24; }
+button.item-option.vpn-item.chosen { border-color: #fbbf24; box-shadow: 0 0 10px #fbbf2466; }
+button.item-option.vpn-item .item-note { color: #fbbf24; }
+.vpn-text { color: #fbbf24; display: inline-flex; align-items: center; gap: 4px; }

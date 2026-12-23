@@ -9,6 +9,7 @@ describe('parseClientMessage', () => {
     expect(parseClientMessage('{"t":"addBot"}')).toEqual({ t: 'addBot' });
     expect(parseClientMessage('{"t":"setItem","item":"signature"}')).toEqual({ t: 'setItem', item: 'signature' });
     expect(parseClientMessage('{"t":"setItem","item":"trap"}')).toEqual({ t: 'setItem', item: 'trap' });
+    expect(parseClientMessage('{"t":"setItem","item":"vpn"}')).toEqual({ t: 'setItem', item: 'vpn' });
     expect(parseClientMessage('{"t":"setItem","item":"bomb"}')).toBeNull();
     expect(parseClientMessage('{"t":"create","name":"a","visibility":"public"}')).toEqual({ t: 'create', name: 'a', visibility: 'public' });
     expect(parseClientMessage('{"t":"create","name":"a","visibility":"secret"}')).toBeNull();

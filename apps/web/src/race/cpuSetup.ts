@@ -8,7 +8,7 @@ import { MAX_PLAYERS } from '@delipake/protocol';
 export interface CpuSetup {
   readonly bots: number;
   readonly timer: boolean;
-  /** 自分のアイテム（CPUだけの対戦では電子署名を何回でも選べる） */
+  /** 自分のアイテム（CPUだけの対戦では電子署名・VPN を何回でも選べる） */
   readonly item: RaceItem;
 }
 
@@ -20,7 +20,7 @@ export function loadCpuSetup(): CpuSetup {
     if (v && typeof v === 'object') {
       const { bots, timer, item } = v as Record<string, unknown>;
       if (Number.isInteger(bots) && typeof timer === 'boolean') {
-        return { bots: Math.min(MAX_PLAYERS - 1, Math.max(0, bots as number)), timer, item: item === 'signature' ? 'signature' : 'trap' };
+        return { bots: Math.min(MAX_PLAYERS - 1, Math.max(0, bots as number)), timer, item: item === 'signature' || item === 'vpn' ? item : 'trap' };
       }
     }
   } catch {

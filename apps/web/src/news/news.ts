@@ -17,6 +17,16 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-23-vpn',
+    date: '2026-12-23',
+    tag: 'new',
+    title: '新しいアイテム「VPN」',
+    body: [
+      'アイテムに「VPN」が加わりました。構築で「VPN」を押してから線をつなぐと、そのターンだけ自分専用の道になります（1試合1回）。',
+      'VPN の道はほかの人もウイルスも通れず、検問にも止められません。特急のように駆け抜けましょう。VPN を選ぶと検問は置けません。',
+    ],
+  },
+  {
     id: '2026-12-23-practice-tutorial',
     date: '2026-12-23',
     tag: 'change',

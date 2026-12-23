@@ -42,6 +42,10 @@ export interface RaceController {
   readonly signatures: readonly PlayerId[];
   /** 実行中に電子署名で検問を素通りした人と、その検問の持ち主 */
   readonly signed: readonly { readonly player: PlayerId; readonly owner: PlayerId }[];
+  /** まだ VPN を使っていない人（全員に見せる） */
+  readonly vpns: readonly PlayerId[];
+  /** 今の歩で、自分の VPN の線の上を進んだ人（特急の演出） */
+  readonly express: readonly PlayerId[];
   /** 実行中に見せる全員の道 */
   readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
   readonly execution: { readonly played: number; readonly total: number } | null;
@@ -60,6 +64,8 @@ export interface RaceController {
   /** この構築でつなぐ予定の線をすべて取りやめる */
   cancelAdds(): void;
   trap(at: Point): void;
+  /** VPN を使う・やめる（構築中。アイテムに VPN を選んだ人だけ） */
+  toggleVpn(): void;
   undo: (() => void) | null;
   redo: (() => void) | null;
   /** 構築を締め切る（準備OK） */
@@ -130,6 +136,8 @@ export function idleStatus(race: RaceState | null): ReturnType<typeof virusesAt>
     shielded: [],
     signatures: [...(race?.signatures ?? [])],
     signed: [],
+    vpns: [...(race?.vpns ?? [])],
+    express: [],
   };
 }
 
@@ -146,8 +154,14 @@ export function virusesAt(
   shielded: PlayerId[];
   signatures: PlayerId[];
   signed: { player: PlayerId; owner: PlayerId }[];
+  /** まだ VPN を使っていない人 */
+  vpns: PlayerId[];
+  /** 今の歩で、自分の VPN の線の上を進んだ人（特急の演出） */
+  express: PlayerId[];
 } {
   return {
+    vpns: [...(base.vpns ?? [])],
+    express: played > 0 ? (frames[played - 1]?.moves ?? []).filter((m) => m.vpn).map((m) => m.player) : [],
     ...shieldsAfterFrames(base.shields ?? [], frames, played),
     ...signaturesAfterFrames(base.signatures ?? [], frames, played),
     viruses: virusesAfterFrames(base.viruses, frames, played, base.turn),

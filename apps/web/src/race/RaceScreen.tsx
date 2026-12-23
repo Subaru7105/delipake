@@ -1,16 +1,16 @@
 import { checkpointsOf, EMPTY_BUILD, hasSignature, isSigner, nodeKey, stockAfter, virusReach, type PlayerId, type Point, type RaceState } from '@delipake/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from '../components/game/ConfirmButton';
-import { SignatureIcon } from '../components/ItemPicker';
+import { SignatureIcon, VpnIcon } from '../components/ItemPicker';
 import { PauseOverlay } from '../components/game/PauseOverlay';
 import { FeelToggles } from '../feel/FeelToggles';
 import { reloadPage, useNoPullToRefresh } from '../components/pageReload';
 import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
-import { feelShield, feelTrapCaught, feelWarn } from '../feel/feel';
+import { feelExpress, feelShield, feelTrapCaught, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
 import { playerStyle } from '../theme';
-import { checkpointsOnRoute, draftTrap, planToNextCheckpoint } from './draft';
+import { checkpointsOnRoute, draftTrap, planToNextCheckpoint, vpnStatus } from './draft';
 import { RaceBoard, type Mood, type RaceBoardMode } from './RaceBoard';
 import { PracticeCoach, PracticeRules, practiceHint, practiceStep } from './PracticeCoach';
 import type { RaceController } from './controller';
@@ -155,6 +155,8 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
   useOnce(myVirusCatches > 0, `vcatch-${race.turn}-${myVirusCatches}`, feelTrapCaught);
   // 自分が電子署名で検問を素通りしたら、盾と同じ澄んだ音
   useOnce(ctl.signed.some((s) => s.player === me), `signed-${race.turn}`, feelShield);
+  // 自分が VPN の線に乗ったら、特急の音（そのターンに1回）
+  useOnce(ctl.express.includes(me), `express-${race.turn}`, feelExpress);
   // 危ない範囲（ルート決定中だけ）
   const danger = useMemo(() => (phase === 'route' ? virusReach(race) : null), [phase, race]);
 
@@ -241,6 +243,8 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             shields={ctl.shields}
             shielded={executing ? ctl.shielded : []}
             signatures={ctl.signatures}
+            vpns={ctl.vpns}
+            express={executing ? ctl.express : []}
             signed={executing ? ctl.signed.map((s) => s.player) : []}
             cpu={ctl.cpu ?? []}
             offline={ctl.offline ?? []}
@@ -364,6 +368,7 @@ function PhasePanel(props: {
                 : `🛡 ${nameOf(x.player)}が${nameOf(x.owner)}の検問で足止め（盾を獲得）`}
           </p>
         ))}
+        {ctl.express.includes(me) && <p className="trap-note vpn-note"><VpnIcon /> VPN で特急！ 検問も止められない</p>}
         {ctl.signed.map((x) => (
           <p key={`signed-${x.player}`} className="trap-note signature-note">
             <SignatureIcon />{' '}
@@ -519,6 +524,28 @@ function StockMeter({ race, me, ctl }: { race: RaceState; me: PlayerId; ctl: Rac
  */
 function TrapStatus({ ctl }: { ctl: RaceController }) {
   // アイテムに電子署名を選んだ人は、検問の代わりに署名が残っているかを出す
+  // VPN を選んだ人は、検問の代わりに VPN のボタン（1試合1回。押すと、このターンにつなぐ線がすべて自分専用になる）
+  const vpn = vpnStatus(ctl.race, ctl.me, ctl.build);
+  if (vpn) {
+    if (!vpn.left) {
+      return (
+        <span className="trap-status vpn-status spent" title="VPN は1試合に1回だけ">
+          <VpnIcon /> VPN 使用済み
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        className={`trap-status vpn-btn ${vpn.on ? 'on' : ''}`}
+        aria-pressed={vpn.on}
+        onClick={ctl.toggleVpn}
+        title="このターンにつなぐ線と、なぞった白い初期線が自分専用になる（1試合1回）"
+      >
+        <VpnIcon /> {vpn.on ? 'VPN オン' : 'VPN'}
+      </button>
+    );
+  }
   if (isSigner(ctl.race, ctl.me)) {
     const left = hasSignature(ctl.race, ctl.me);
     return (

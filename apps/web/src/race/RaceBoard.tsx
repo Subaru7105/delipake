@@ -28,7 +28,7 @@ import {
   type Drag,
   type Gesture,
 } from '../components/board/hitTest';
-import { Badge, CpuBadge, DraftMark, DragLine, LayerCount, ShieldBadge, SignatureBadge } from '../components/board/parts';
+import { Badge, CpuBadge, DraftMark, DragLine, LayerCount, ShieldBadge, SignatureBadge, VpnBadge } from '../components/board/parts';
 import {
   bubbleSide,
   draftTrap,
@@ -79,6 +79,10 @@ interface Props {
   signatures?: readonly PlayerId[];
   /** 電子署名で検問を素通りした人（実行中） */
   signed?: readonly PlayerId[];
+  /** まだ VPN を使っていない人 */
+  vpns?: readonly PlayerId[];
+  /** 今の歩で、自分の VPN の線の上を進んだ人（特急の演出） */
+  express?: readonly PlayerId[];
   /** CPUが操作している人（オンライン対戦のCPUの席と、回線が切れてCPUに切り替わった人） */
   cpu?: readonly PlayerId[];
   /** 回線が切れて、CPUが代わりに操作している人 */
@@ -148,6 +152,8 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const { width, height } = boardSize(race.config);
   const slots = allSlots(race.config);
   const draftAdds = build?.adds ?? [];
+  // 下書きの VPN：つなぐ線すべてと、なぞった初期線
+  const draftVpn = build?.vpn !== undefined ? [...draftAdds, ...build.vpn] : [];
   const myColor = playerStyle(me).color;
   const myPacket = packets.find((p) => p.player === me);
   const dashes = useDashes(packets);
@@ -290,7 +296,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
   const extendTo = (p: { clientX: number; clientY: number }) => {
     const at = toSvg(p);
     if (!at || !drawing.current) return;
-    const next = followPointer(race, drawing.current, at);
+    const next = followPointer(race, drawing.current, at, me);
     if (next.length !== drawing.current.length || next.some((q, i) => nodeKey(q) !== nodeKey(drawing.current![i]!))) {
       drawing.current = next;
       onRoute(next);
@@ -636,6 +642,13 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                   </g>
                 );
               })}
+              {/* VPN の線：持ち主だけが通れる。持ち主の色の太い管に、光が流れる（全員に見える） */}
+              {race.edges.filter((e) => e.vpn !== undefined).map((e) => (
+                <VpnLine key={`vpn-${edgeKey(e.a, e.b)}`} a={e.a} b={e.b} color={playerStyle(e.vpn!).color} />
+              ))}
+              {draftVpn.map(([a, b]) => (
+                <VpnLine key={`vpn-draft-${edgeKey(a, b)}`} a={a} b={b} color={myColor} draft />
+              ))}
               {draftAdds.map(([a, b]) => (
                 <line
                   key={edgeKey(a, b)}
@@ -837,6 +850,10 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
 
             {/* 疾走の残像：直前の点から今の点まで、進んだ向きに伸びて消える光の帯（実行中、1歩進むたび） */}
             <g pointerEvents="none">
+              {/* VPN の特急：太い光の帯が長く残り、流れ星のように尾を引く */}
+              {[...dashes].filter(([player]) => props.express?.includes(player)).map(([player, d]) => (
+                <ExpressTrail key={`express-${player}-${d.seq}`} dash={d} color={playerStyle(player).color} />
+              ))}
               {[...dashes].map(([player, d]) => (
                 // 外側はプレイヤーの色の光、内側は白い芯（同じ色の道の上でも見えるように）
                 <g key={`${player}-${d.seq}`}>
@@ -866,10 +883,10 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 return (
                   <g
                     key={p.player}
-                    className="packet race-packet"
+                    className={`packet race-packet${props.express?.includes(p.player) ? ' express' : ''}`}
                     style={{ transform: `translate(${toPx(p.position.x) + dx}px, ${toPx(p.position.y) + dy}px)` }}
                   >
-                    {dashes.get(p.player) && !p.trapped && <SpeedLines key={dashes.get(p.player)!.seq} dash={dashes.get(p.player)!} />}
+                    {dashes.get(p.player) && !p.trapped && <SpeedLines key={dashes.get(p.player)!.seq} dash={dashes.get(p.player)!} express={!!props.express?.includes(p.player)} />}
                     {p.player === me && !p.finished && (
                       <circle className="active-ring" r={30} fill="none" stroke={st.color} strokeWidth={3} />
                     )}
@@ -880,6 +897,7 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                     {!p.finished && props.shields?.includes(p.player) && <ShieldBadge />}
                     {!p.finished && !props.shields?.includes(p.player) && props.shielded?.includes(p.player) && <ShieldBadge used />}
                     {!p.finished && props.signatures?.includes(p.player) && <SignatureBadge />}
+                    {!p.finished && props.vpns?.includes(p.player) && <VpnBadge />}
                     {!p.finished && !props.signatures?.includes(p.player) && props.signed?.includes(p.player) && <SignatureBadge used />}
                     {props.cpu?.includes(p.player) && <CpuBadge offline={!!props.offline?.includes(p.player)} />}
                     {props.moods?.get(p.player) && <MoodBubble mood={props.moods.get(p.player)!} below={p.position.y === 0} />}
@@ -1184,16 +1202,49 @@ function MoodBubble({ mood, below }: { mood: Mood; below: boolean }) {
   );
 }
 
-/** 進む向きの後ろへ流れる3本の風の線（パケットの絵の後ろに重ねる） */
-function SpeedLines({ dash }: { dash: Dash }) {
+/** 進む向きの後ろへ流れる風の線（パケットの絵の後ろに重ねる）。特急（VPN）のときは本数を増やして長く伸ばす */
+function SpeedLines({ dash, express = false }: { dash: Dash; express?: boolean }) {
   const angle = (Math.atan2(dash.to.y - dash.from.y, dash.to.x - dash.from.x) * 180) / Math.PI;
   return (
     <g transform={`rotate(${angle})`} pointerEvents="none">
-      <g className="speed-lines">
-        <line x1={-26} y1={-11} x2={-48} y2={-11} />
-        <line x1={-30} y1={0} x2={-60} y2={0} />
-        <line x1={-26} y1={11} x2={-44} y2={11} />
-      </g>
+      {express ? (
+        <g className="speed-lines express">
+          <line x1={-24} y1={-16} x2={-70} y2={-16} />
+          <line x1={-28} y1={-7} x2={-96} y2={-7} />
+          <line x1={-30} y1={2} x2={-120} y2={2} />
+          <line x1={-28} y1={10} x2={-90} y2={10} />
+          <line x1={-24} y1={18} x2={-64} y2={18} />
+        </g>
+      ) : (
+        <g className="speed-lines">
+          <line x1={-26} y1={-11} x2={-48} y2={-11} />
+          <line x1={-30} y1={0} x2={-60} y2={0} />
+          <line x1={-26} y1={11} x2={-44} y2={11} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+/** VPN の線：金色の太い管の中に持ち主の色の線と、流れる白い光（下書きは管を点線に） */
+function VpnLine({ a, b, color, draft = false }: { a: Point; b: Point; color: string; draft?: boolean }) {
+  const xy = { x1: toPx(a.x), y1: toPx(a.y), x2: toPx(b.x), y2: toPx(b.y) };
+  return (
+    <g className={`vpn-line${draft ? ' draft' : ''}`} pointerEvents="none">
+      <line {...xy} className="vpn-shell" filter="url(#glow)" />
+      <line {...xy} className="vpn-tube" stroke={color} />
+      <line {...xy} className="vpn-flow" />
+    </g>
+  );
+}
+
+/** 特急（VPN）の残像：1歩ぶんの太い光の帯が、進む向きへ流れて長く尾を引く */
+function ExpressTrail({ dash, color }: { dash: Dash; color: string }) {
+  const xy = { x1: toPx(dash.from.x), y1: toPx(dash.from.y), x2: toPx(dash.to.x), y2: toPx(dash.to.y) };
+  return (
+    <g className="express-trail">
+      <line {...xy} className="express-glow" stroke={color} pathLength={1} />
+      <line {...xy} className="express-core" pathLength={1} />
     </g>
   );
 }

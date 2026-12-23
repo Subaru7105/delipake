@@ -29,6 +29,8 @@ import {
   virusReach,
   VIRUS_LAYER,
   VIRUS_LINES,
+  VPN_MAX_CLAIMS,
+  usableEdges,
   type EdgePair,
   type Point,
   type RaceBuild,
@@ -684,5 +686,97 @@ describe('raceViewFor', () => {
     expect(s.seed).not.toBe(0);
     expect(raceViewFor(s, 'P1').seed).toBe(0);
     expect(raceViewFor(s, null, true).seed).toBe(0);
+  });
+});
+
+describe('VPN', () => {
+  const lines = [e(0, 0, 1, 0), e(1, 0, 2, 0), e(0, 2, 1, 2), e(1, 2, 2, 2), e(2, 0, 2, 1), e(2, 2, 2, 1)];
+  /** small() と同じコースで、A がアイテムに VPN を選んだもの */
+  function vpnRace(): RaceState {
+    return createRace({
+      config: { width: 5, height: 3, stock: 3 },
+      players: [
+        { id: 'A', start: p(0, 0), checkpoints: [p(2, 1), p(4, 1)], item: 'vpn' },
+        { id: 'B', start: p(0, 2), checkpoints: [p(2, 1), p(4, 1)] },
+      ],
+      initialEdges: lines,
+    });
+  }
+
+  it('a VPN user cannot set a trap, may use it once, and can claim only initial lines', () => {
+    const s = vpnRace();
+    expect(s.vpnUsers).toEqual(['A']);
+    expect(s.vpns).toEqual(['A']);
+    expect(checkBuild(s, 'A', { adds: [], trap: p(1, 2) })).toBe('trap_not_chosen');
+    expect(checkBuild(s, 'B', { adds: [], vpn: [] })).toBe('vpn_not_available');
+    expect(checkBuild(s, 'A', { adds: [], vpn: [e(0, 0, 1, 0)] })).toBeNull();
+    // 線のない所は、つなぐ（adds）ことで VPN にする
+    expect(checkBuild(s, 'A', { adds: [], vpn: [e(3, 0, 4, 0)] })).toBe('vpn_bad_edge');
+    expect(checkBuild(s, 'A', { adds: [], vpn: Array.from({ length: VPN_MAX_CLAIMS + 1 }, () => e(0, 0, 1, 0)) })).toBe('vpn_bad_edge');
+  });
+
+  it("makes the user's new lines and claimed initial lines private for one turn", () => {
+    let s = setBuildOk(vpnRace(), 'A', { adds: [e(2, 1, 3, 1)], vpn: [e(0, 0, 1, 0), e(1, 0, 2, 0), e(2, 0, 2, 1)] });
+    s = resolveBuilds(s);
+    expect(s.vpns).toEqual([]);
+    expect(findRaceEdge(s.edges, p(1, 0), p(2, 0))!.vpn).toBe('A');
+    expect(findRaceEdge(s.edges, p(2, 1), p(3, 1))!.vpn).toBe('A');
+    expect(findRaceEdge(s.edges, p(0, 2), p(1, 2))!.vpn).toBeUndefined();
+    // ほかの人は通れない（ルートに使えない）
+    expect(usableEdges(s.edges, 'B').some((x) => x.vpn === 'A')).toBe(false);
+    expect(setRoute(s, 'B', [p(0, 2), p(1, 2), p(2, 2), p(2, 1), p(3, 1)]).ok).toBe(false);
+    expect(setRoute(s, 'A', [p(0, 0), p(1, 0), p(2, 0), p(2, 1), p(3, 1)]).ok).toBe(true);
+    // ターンが終わると VPN は外れ、初期線は残る
+    const { state } = executeRace(closeRoutes(route(s, 'A', [p(0, 0), p(1, 0)])));
+    expect(state.edges.some((x) => x.vpn !== undefined)).toBe(false);
+    expect(findRaceEdge(state.edges, p(1, 0), p(2, 0))).toBeDefined();
+    expect(findRaceEdge(state.edges, p(2, 1), p(3, 1))).toBeUndefined();
+    // 1試合1回
+    expect(checkBuild(state, 'A', { adds: [], vpn: [] })).toBe('vpn_not_available');
+  });
+
+  it("is not stopped by someone else's trap on its VPN lines (express)", () => {
+    let s = setBuildOk(vpnRace(), 'A', { adds: [], vpn: [e(0, 0, 1, 0), e(1, 0, 2, 0)] });
+    s = setBuildOk(s, 'B', { adds: [], trap: p(1, 0) });
+    s = route(resolveBuilds(s), 'A', [p(0, 0), p(1, 0), p(2, 0), p(2, 1)]);
+    const { state, frames } = executeRace(closeRoutes(s));
+    expect(frames[0]!.moves[0]).toMatchObject({ to: p(1, 0), trapped: null, vpn: true });
+    // VPN でない線へ出た1歩は、ふつうの1歩
+    expect(frames[2]!.moves[0]!.vpn).toBeUndefined();
+    expect(packetOf(state, 'A')!.next).toBe(1);
+  });
+
+  it('viruses cannot move along VPN lines', () => {
+    const row: EdgePair[] = [e(0, 0, 1, 0), e(1, 0, 2, 0), e(2, 0, 3, 0), e(3, 0, 4, 0)];
+    let s = createRace({
+      config: { width: 5, height: 1 },
+      players: [{ id: 'A', start: p(0, 0), checkpoints: [p(4, 0)], item: 'vpn' }],
+      initialEdges: row,
+      viruses: [p(2, 0)],
+    });
+    s = resolveBuilds(setBuildOk(s, 'A', { adds: [], vpn: [e(1, 0, 2, 0), e(2, 0, 3, 0)] }));
+    expect(virusReach(s).size).toBe(1);
+    const { frames } = executeRace(closeRoutes(s));
+    expect(frames.flatMap((f) => f.viruses ?? [])).toEqual([]);
+  });
+
+  it('a VPN bot never sets traps and uses its VPN once', () => {
+    let s = createStandardRace(['P1', 'P2'], undefined, 7, { P2: 'vpn' });
+    let used = 0;
+    for (let turn = 0; turn < 12 && s.phase === 'build'; turn++) {
+      for (const id of s.players) {
+        if (isFinished(packetOf(s, id)!, s)) continue;
+        const b = decideRaceBuild(s, id, { aggression: 1, caution: 1, random: () => 0.1 });
+        if (id === 'P2') {
+          expect(b.trap).toBeUndefined();
+          if (b.vpn) used += 1;
+        }
+        s = setBuildOk(s, id, b);
+      }
+      s = resolveBuilds(s);
+      for (const id of s.players) if (!isFinished(packetOf(s, id)!, s)) s = route(s, id, decideRaceRoute(s, id));
+      s = executeRace(closeRoutes(s)).state;
+    }
+    expect(used).toBe(1);
   });
 });

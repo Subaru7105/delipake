@@ -7,6 +7,7 @@ import {
   RACE_ERROR_TEXT,
   strokeBuild,
   trapBuild,
+  vpnToggleBuild,
   type DraftResult,
 } from './draft';
 
@@ -60,6 +61,7 @@ export function useBuildDraft(
   const draw = useCallback((slot: Slot) => apply((r, b) => drawBuild(r, me, b, slot)), [apply, me]);
   const cancelAdds = useCallback(() => apply((_, b) => cancelAddsBuild(b)), [apply]);
   const trap = useCallback((at: Point) => apply((r, b) => trapBuild(r, me, b, at)), [apply, me]);
+  const toggleVpn = useCallback(() => apply((r, b) => vpnToggleBuild(r, me, b)), [apply, me]);
 
   /**
    * 一筆書きの構築：なぞり始めの下書き（base）に、なぞった点の列を反映する。
@@ -98,5 +100,5 @@ export function useBuildDraft(
         }
       : null;
 
-  return { build, buildRef, notice, setNotice, draw, stroke, strokeEnd, cancelAdds, trap, undo, redo };
+  return { build, buildRef, notice, setNotice, draw, stroke, strokeEnd, cancelAdds, trap, toggleVpn, undo, redo };
 }

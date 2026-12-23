@@ -277,6 +277,14 @@ export function feelShield(): void {
   haptic([15, 30, 15]);
 }
 
+/** 自分のコマが VPN の線を特急で駆け抜けた（風を切る音が上がっていき、最後に澄んだ音） */
+export function feelExpress(): void {
+  tone(260, { dur: 0.32, type: 'sawtooth', gain: 0.045, to: 1400 });
+  tone(520, { at: 0.04, dur: 0.28, type: 'triangle', gain: 0.05, to: 2100 });
+  tone(1568, { at: 0.26, dur: 0.16, type: 'sine', gain: 0.07 });
+  haptic([10, 20, 30]);
+}
+
 /** ウイルスが目覚めた */
 export function feelVirusWake(): void {
   tone(220, { dur: 0.12, type: 'sawtooth', gain: 0.06, to: 330 });

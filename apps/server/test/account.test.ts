@@ -293,15 +293,30 @@ describe('オンライン対戦の経験値', () => {
     expect(host.inbox.at(-1)).toEqual({ t: 'error', code: 'game_in_progress' });
   });
 
-  it('CPUのクラフトは電子署名で試合に出る', () => {
+  it('CPUのクラフトは電子署名、ガムテは VPN で試合に出る', () => {
     const a = store.create();
     const host = new Client(manager);
     host.session.handle({ t: 'auth', token: a.token });
     host.session.handle({ t: 'create', name: 'x' });
     for (let i = 0; i < 3; i++) host.session.handle({ t: 'addBot' });
-    expect(host.room.members.map((m) => m.item ?? 'trap')).toEqual(['trap', 'trap', 'trap', 'signature']);
+    expect(host.room.members.map((m) => m.item ?? 'trap')).toEqual(['trap', 'trap', 'vpn', 'signature']);
     host.session.handle({ t: 'start' });
     expect(host.room.game!.signers).toEqual(['P4']);
+    expect(host.room.game!.vpnUsers).toEqual(['P3']);
+  });
+
+  it('VPN も電子署名と同じ今日の残りを使う', () => {
+    const a = store.create();
+    const host = new Client(manager);
+    host.session.handle({ t: 'auth', token: a.token });
+    host.session.handle({ t: 'create', name: 'x' });
+    host.session.handle({ t: 'setItem', item: 'vpn' });
+    expect(host.room.members[0]!.item).toBe('vpn');
+    const left = host.room.signaturesLeft!;
+    host.session.handle({ t: 'addBot' });
+    host.session.handle({ t: 'start' });
+    expect(host.room.game!.vpnUsers).toContain('P1');
+    expect(host.room.signaturesLeft).toBe(left - 1);
   });
 
   it('今日の残りを使い切っていると、電子署名を選んでいても始めるときに検問へ戻る', () => {

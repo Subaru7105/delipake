@@ -82,7 +82,7 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     () => (!race ? [] : exec ? packetsAt(exec.base, exec.frames, played) : packetsAt(race, [], 0)),
     [race, exec, played],
   );
-  const { viruses, infected, virusTrapped, shields, shielded, signatures, signed } = useMemo(
+  const { viruses, infected, virusTrapped, shields, shielded, signatures, signed, vpns, express } = useMemo(
     () =>
       exec
         ? virusesAt(exec.base, exec.frames, played)
@@ -118,6 +118,8 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     shielded,
     signatures,
     signed,
+    vpns,
+    express,
     routes,
     execution: exec ? { played, total: exec.frames.length } : null,
     remainingMs,
@@ -130,6 +132,7 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     strokeEnd: draft.strokeEnd,
     cancelAdds: draft.cancelAdds,
     trap: draft.trap,
+    toggleVpn: draft.toggleVpn,
     undo: draft.undo,
     redo: draft.redo,
     ready: () => {

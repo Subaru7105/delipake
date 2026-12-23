@@ -61,6 +61,10 @@ interface Scene {
   readonly signatures?: readonly PlayerId[];
   /** 電子署名で検問を素通りした人（ペン先のマークが弾けて消える） */
   readonly signed?: readonly PlayerId[];
+  /** VPN をまだ使っていない人（鍵のマークを出す） */
+  readonly vpns?: readonly PlayerId[];
+  /** VPN の線を特急で進んでいる人 */
+  readonly express?: readonly PlayerId[];
   /** 危ない範囲を出す */
   readonly danger?: boolean;
   /** 盤面の下に出す短い説明 */
@@ -418,6 +422,30 @@ const ALL_DEMOS: readonly Demo[] = [
     },
   },
   {
+    title: 'VPN',
+    text: 'アイテムに VPN を選ぶと、1試合に1回だけ、構築で「VPN」ボタンを押してから線をつなげます。そのターンにつないだ線と、なぞった白い初期線（最大6本）が自分専用の線になり、ほかの人もウイルスも通れません。自分専用の線の上では、ほかの人の検問にも止められず、特急で駆け抜けます。VPN になるのはそのターンだけ。ウイルスの線は VPN にできず、VPN を選んだ試合では検問を置けません。持っている人はコマの左下の金色の鍵で全員に見えます。回数は電子署名と合わせて、オンライン対戦では1日3回まで、CPU対戦では何回でも。',
+    scenes: () => {
+      const mine = [P(0, 1), P(1, 1), P(1, 0), P(2, 0), P(3, 0)];
+      const base = course([[P(0, 1), P(1, 1), 'P1'], [P(1, 1), P(1, 0), 'P1'], [P(1, 0), P(2, 0), 'P1'], [P(2, 0), P(3, 0), 'P1'], [P(0, 2), P(1, 2)], [P(1, 2), P(1, 1)]]);
+      const vpnKeys = new Set(mine.slice(1).map((q, i) => edgeKey(mine[i]!, q)));
+      const r: RaceState = { ...base, edges: base.edges.map((e) => (vpnKeys.has(edgeKey(e.a, e.b)) ? { ...e, vpn: 'P1' } : e)) };
+      const trap = { ...r, traps: [{ owner: 'P2', at: P(1, 0), revealed: true }] };
+      const routes = new Map<PlayerId, readonly Point[]>([['P1', mine], ['P2', [P(0, 2), P(1, 2), P(1, 1)]]]);
+      const pk = (i: number, p2: Point): RacePacketView[] => [at('P1', mine[i]!), at('P2', p2)];
+      const step = (i: number, ms: number, note: string): Scene => ({
+        ms, race: moved(trap, [['P1', mine[i]!, i >= 3 ? 1 : 0], ['P2', P(1, 1), 0]]), packets: pk(i, P(1, 1)), route: mine.slice(i), routes, express: ['P1'], note,
+      });
+      return [
+        { ms: 2400, race: r, packets: pk(0, P(0, 2)), vpns: ['P1'], route: mine, reset: true, note: 'VPN の線（金色に光る管）は、あなた専用' },
+        { ms: 2000, race: trap, packets: pk(0, P(1, 1)), route: mine, note: 'ピンクもウイルスも、この線は通れない' },
+        step(1, 420, '検問があっても止まらない。特急で駆け抜ける！'),
+        step(2, 420, '検問があっても止まらない。特急で駆け抜ける！'),
+        step(3, 420, '検問があっても止まらない。特急で駆け抜ける！'),
+        { ...step(4, 2000, 'VPN はそのターンだけ。1試合に1回'), express: [] },
+      ];
+    },
+  },
+  {
     title: '実行',
     text: `全員が決めた道を最後まで同時に進みます。コマどうしはぶつからず、同じ点にも入れます。ほかの人の中継局は素通りします。同じターンに届いたら少ない歩数の人が上。${RACE_DEFAULTS.maxTurns}ターンで決着しなければ、進み具合で順位が決まります。`,
     scenes: () => {
@@ -493,6 +521,8 @@ function DemoPlayer({ demo }: { demo: Demo }) {
           shielded={scene.shielded ?? []}
           signatures={scene.signatures ?? []}
           signed={scene.signed ?? []}
+          vpns={scene.vpns ?? []}
+          express={scene.express ?? []}
           onDraw={noop}
           onCancelAdds={noop}
           onTrap={noop}

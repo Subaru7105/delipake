@@ -2,6 +2,11 @@ import {
   checkBuild,
   isCheckpointPoint,
   isSigner,
+  canTrap,
+  hasVpn,
+  isVpnUser,
+  usableEdges,
+  VPN_MAX_CLAIMS,
   checkpointsOf,
   edgeKey,
   edgesWithBuild,
@@ -39,7 +44,9 @@ export const RACE_ERROR_TEXT: Record<RaceError, string> = {
   already_linked: 'もう線があります（そのまま通れます）',
   no_trap: '片づける検問がありません',
   trap_on_checkpoint: '中継局とゴールには検問を置けません',
-  trap_not_chosen: 'アイテムに電子署名を選んだので、この試合では検問を置けません',
+  trap_not_chosen: 'アイテムに電子署名かVPNを選んだので、この試合では検問を置けません',
+  vpn_not_available: 'VPNは1試合に1回だけです（もう使いました）',
+  vpn_bad_edge: 'VPNにできるのは、自分でつなぐ線と白い初期線だけです（ウイルスの線はできません）',
   no_stock: '手持ちの線がありません。つないだ線をやめると使えます',
   bad_route: '線のある所だけを通れます',
 };
@@ -77,7 +84,7 @@ export function draftTrap(state: RaceState, player: PlayerId, build: RaceBuild |
 export function trapBuild(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): DraftResult {
   const placed = trapOf(state, player)?.at ?? null;
   const current = draftTrap(state, player, build);
-  const rest: RaceBuild = { adds: build.adds };
+  const rest: RaceBuild = { adds: build.adds, ...(build.vpn ? { vpn: build.vpn } : {}) };
   const want: Point | null = current && samePoint(current, at) ? null : at;
   // 盤面のトラップと同じになるなら、下書きから外す
   const same = want === null ? placed === null : !!placed && samePoint(placed, want);
@@ -109,7 +116,10 @@ export function raceBubbleActions(state: RaceState, _player: PlayerId, build: Ra
 
 /** 構築中に選んだ点の吹き出しのボタン（トラップ） */
 export function trapBubbleActions(state: RaceState, player: PlayerId, build: RaceBuild, at: Point): RaceBubbleAction[] {
-  if (isSigner(state, player)) return [{ label: '電子署名を選んだので、検問は置けません', tone: 'undo', kind: 'trap', disabled: true }];
+  if (!canTrap(state, player)) {
+    const item = isSigner(state, player) ? '電子署名' : 'VPN';
+    return [{ label: `${item}を選んだので、検問は置けません`, tone: 'undo', kind: 'trap', disabled: true }];
+  }
   const current = draftTrap(state, player, build);
   if (current && samePoint(current, at)) return [{ label: '🛡 検問を片づける', tone: 'undo', kind: 'trap' }];
   if (isCheckpointPoint(state, at)) return [{ label: '中継局・ゴールには置けません', tone: 'undo', kind: 'trap', disabled: true }];
@@ -140,7 +150,40 @@ export function strokeBuild(state: RaceState, base: RaceBuild, path: readonly Po
     taken.add(key);
     adds.push(pairOf(normalizeSlotOf(a, b)));
   }
-  return adds.length === base.adds.length ? base : { ...base, adds };
+  // VPN を使うときは、なぞった初期線（だれも塗っていない線）も VPN にする
+  let vpn = base.vpn;
+  if (vpn !== undefined) {
+    const claimed = new Set(vpn.map(([a, b]) => edgeKey(a, b)));
+    const more: EdgePair[] = [];
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!;
+      const b = path[i]!;
+      const e = findRaceEdge(state.edges, a, b);
+      const key = edgeKey(a, b);
+      if (!e || !e.layers.every((l) => l === null) || claimed.has(key)) continue;
+      if (vpn.length + more.length >= VPN_MAX_CLAIMS) break;
+      claimed.add(key);
+      more.push(pairOf(normalizeSlotOf(a, b)));
+    }
+    if (more.length > 0) vpn = [...vpn, ...more];
+  }
+  if (adds.length === base.adds.length && vpn === base.vpn) return base;
+  return { ...base, adds, ...(vpn !== undefined ? { vpn } : {}) };
+}
+
+/** VPN を使う・やめる（使うと、このターンにつなぐ線はすべて VPN になる。なぞった初期線も VPN にできる） */
+export function vpnToggleBuild(state: RaceState, player: PlayerId, build: RaceBuild): DraftResult {
+  if (build.vpn !== undefined) {
+    const { vpn: _drop, ...rest } = build;
+    return { ok: true, next: rest };
+  }
+  return checked(state, player, { ...build, vpn: [] });
+}
+
+/** VPN ボタンの状態：VPN を選んでいない人は null */
+export function vpnStatus(state: RaceState, player: PlayerId, build: RaceBuild | null): { readonly left: boolean; readonly on: boolean } | null {
+  if (!isVpnUser(state, player)) return null;
+  return { left: hasVpn(state, player), on: build?.vpn !== undefined };
 }
 
 const normalizeSlotOf = (p: Point, q: Point): Slot => (p.x < q.x || p.y < q.y ? { a: p, b: q } : { a: q, b: p });
@@ -198,7 +241,8 @@ export function followStroke(
 
 // ---------- 一筆書きの道 ----------
 
-const edgeSet = (state: RaceState) => new Set(state.edges.map((e) => edgeKey(e.a, e.b)));
+/** その人が道に使える線（ほかの人の VPN の線は通れない） */
+const edgeSet = (state: RaceState, player: PlayerId | null) => new Set(usableEdges(state.edges, player).map((e) => edgeKey(e.a, e.b)));
 
 /**
  * 道を1歩のばす・戻す。
@@ -206,12 +250,12 @@ const edgeSet = (state: RaceState) => new Set(state.edges.map((e) => edgeKey(e.a
  * - 線でつながった隣の点なら、1歩のばす
  * どちらでもなければ null
  */
-export function stepRoute(state: RaceState, route: readonly Point[], to: Point): Point[] | null {
+export function stepRoute(state: RaceState, route: readonly Point[], to: Point, player: PlayerId | null = null): Point[] | null {
   const last = route.at(-1);
   if (!last || samePoint(last, to)) return null;
   const prev = route.at(-2);
   if (prev && samePoint(prev, to)) return route.slice(0, -1);
-  if (!isAdjacent(last, to) || !edgeSet(state).has(edgeKey(last, to))) return null;
+  if (!isAdjacent(last, to) || !edgeSet(state, player).has(edgeKey(last, to))) return null;
   if (route.length - 1 >= state.config.maxRouteSteps) return null;
   return [...route, to];
 }
@@ -220,7 +264,7 @@ export function stepRoute(state: RaceState, route: readonly Point[], to: Point):
  * 指の位置（SVG 座標）まで道をのばす。指が速く動いて何マスも離れても、1マスずつたどる。
  * 道の先端から縦か横の大きいほうへ半マス以上動いたら、その隣の点へ進む（線がなければ止まる）。
  */
-export function followPointer(state: RaceState, route: readonly Point[], at: { x: number; y: number }): Point[] {
+export function followPointer(state: RaceState, route: readonly Point[], at: { x: number; y: number }, player: PlayerId | null = null): Point[] {
   let cur: Point[] = [...route];
   for (let guard = 0; guard < 64; guard++) {
     const last = cur.at(-1)!;
@@ -230,7 +274,7 @@ export function followPointer(state: RaceState, route: readonly Point[], at: { x
     const to = Math.abs(dx) >= Math.abs(dy)
       ? { x: last.x + Math.sign(dx), y: last.y }
       : { x: last.x, y: last.y + Math.sign(dy) };
-    const next = stepRoute(state, cur, to);
+    const next = stepRoute(state, cur, to, player);
     if (!next) break;
     cur = next;
   }

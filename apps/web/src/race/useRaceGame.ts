@@ -6,6 +6,7 @@ import {
   executeRace,
   isFinished,
   isSigner,
+  isVpnUser,
   packetOf,
   resolveBuilds,
   setBuild,
@@ -270,7 +271,7 @@ export function useRaceGame() {
     [race, execution, played],
   );
 
-  const { viruses, infected, virusTrapped, shields, shielded, signatures, signed } = useMemo(
+  const { viruses, infected, virusTrapped, shields, shielded, signatures, signed, vpns, express } = useMemo(
     () =>
       execution
         ? virusesAt(execution.base, execution.frames, played)
@@ -296,6 +297,8 @@ export function useRaceGame() {
         shielded,
         signatures,
         signed,
+        vpns,
+        express,
         routes: execution?.routes ?? null,
         execution: execution ? { played, total: execution.frames.length } : null,
         remainingMs,
@@ -308,6 +311,7 @@ export function useRaceGame() {
         strokeEnd: draft.strokeEnd,
         cancelAdds: draft.cancelAdds,
         trap: draft.trap,
+        toggleVpn: draft.toggleVpn,
         undo: draft.undo,
         redo: draft.redo,
         ready: () => {
@@ -326,7 +330,7 @@ export function useRaceGame() {
           quit();
           if (!practice) clearCpuGame();
         },
-        restart: () => start(race.players.length, timerEnabled, isSigner(race, ME) ? 'signature' : 'trap', practice),
+        restart: () => start(race.players.length, timerEnabled, isSigner(race, ME) ? 'signature' : isVpnUser(race, ME) ? 'vpn' : 'trap', practice),
       }
     : null;
 

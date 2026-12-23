@@ -1,11 +1,14 @@
 import { feelTap, setFeelSettings } from './feel';
 import { useFeelSettings } from './useFeel';
 
-/** 効果音・振動のオン／オフ。オンにしたときは試しに鳴らす */
+/** BGM・効果音・振動のオン／オフ。効果音・振動はオンにしたときに試しに鳴らす */
 export function FeelToggles() {
-  const { sound, haptics } = useFeelSettings();
+  const { sound, haptics, music } = useFeelSettings();
   return (
-    <div className="feel-toggles" role="group" aria-label="効果音と振動">
+    <div className="feel-toggles" role="group" aria-label="BGM・効果音・振動">
+      <button className={`feel-music ${music ? 'on' : ''}`} aria-pressed={music} onClick={() => setFeelSettings({ music: !music })}>
+        {music ? '🎵 BGM オン' : '🎵 BGM オフ'}
+      </button>
       <button
         className={sound ? 'on' : ''}
         aria-pressed={sound}

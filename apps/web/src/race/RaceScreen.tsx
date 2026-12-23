@@ -9,6 +9,7 @@ import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
 import { feelExpress, feelShield, feelTrapCaught, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
+import { useBattleMusic } from '../feel/music';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap, planToNextCheckpoint, vpnStatus } from './draft';
 import { RaceBoard, type Mood, type RaceBoardMode } from './RaceBoard';
@@ -146,6 +147,9 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
 
   const lowTime = mode !== 'view' && ctl.remainingMs !== null && ctl.remainingMs > 0 && ctl.remainingMs <= WARN_MS;
   useOnce(lowTime, `low-${race.turn}-${phase}`, feelWarn);
+
+  // BGM：対戦中だけ流す（試合が終わったら・一時停止中は止める）
+  useBattleMusic(!finished && !ctl.pause?.paused);
 
   // 手ざわり（効果音・触感）
   const stepKey = `${race.turn}-${phase}`;

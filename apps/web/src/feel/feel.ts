@@ -4,23 +4,25 @@
  * - 触感：振動に対応する端末（Android など）は navigator.vibrate。
  *   iPhone（iOS 18 以降の Safari）は振動に対応しないため、画面外のスイッチ（<input type="checkbox" switch>）を
  *   切り替えたときに OS が出す短い触感を使う（1回ぶんの「コッ」だけ。パターンは間隔をあけて繰り返す）。
- * 設定（効果音・振動のオン／オフ）はこの端末に保存する。効果音・振動とも最初はオン。
+ * - BGM：対戦中に流す曲（music.ts）。効果音と同じ AudioContext を使い、効果音とは別にオン／オフできる。
+ * 設定（効果音・振動・BGM のオン／オフ）はこの端末に保存する。どれも最初はオン。
  */
 
 export interface FeelSettings {
   readonly sound: boolean;
   readonly haptics: boolean;
+  readonly music: boolean;
 }
 
 const KEY = 'delipake.feel.v1';
-const DEFAULTS: FeelSettings = { sound: true, haptics: true };
+const DEFAULTS: FeelSettings = { sound: true, haptics: true, music: true };
 
 function load(): FeelSettings {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULTS;
     const v = JSON.parse(raw) as Partial<FeelSettings>;
-    return { sound: v.sound ?? DEFAULTS.sound, haptics: v.haptics ?? DEFAULTS.haptics };
+    return { sound: v.sound ?? DEFAULTS.sound, haptics: v.haptics ?? DEFAULTS.haptics, music: v.music ?? DEFAULTS.music };
   } catch {
     return DEFAULTS;
   }
@@ -49,26 +51,44 @@ export function setFeelSettings(next: Partial<FeelSettings>): void {
 type AudioCtor = typeof AudioContext;
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let musicBus: GainNode | null = null;
+/** BGM の大きさ（効果音の master が 0.55。効果音が埋もれないよう、それより小さく） */
+const MUSIC_GAIN = 0.26;
 
-function audio(): AudioContext | null {
-  if (!settings.sound || typeof window === 'undefined') return null;
+function ensureAudio(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
   if (!ctx) {
     const Ctor: AudioCtor | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
     if (!Ctor) return null;
     ctx = new Ctor();
     const comp = ctx.createDynamicsCompressor();
+    comp.connect(ctx.destination);
     master = ctx.createGain();
     master.gain.value = 0.55;
-    master.connect(comp).connect(ctx.destination);
+    master.connect(comp);
+    musicBus = ctx.createGain();
+    musicBus.gain.value = MUSIC_GAIN;
+    musicBus.connect(comp);
   }
   if (ctx.state === 'suspended') void ctx.resume();
   return ctx;
 }
 
+function audio(): AudioContext | null {
+  return settings.sound ? ensureAudio() : null;
+}
+
+/** BGM を鳴らす先（BGM がオフのとき・Web Audio が使えないときは null） */
+export function musicOutput(): { ctx: AudioContext; bus: GainNode } | null {
+  if (!settings.music) return null;
+  const ac = ensureAudio();
+  return ac && musicBus ? { ctx: ac, bus: musicBus } : null;
+}
+
 // iOS などは、ユーザーの操作の中で一度鳴らす（resume する）まで音が出ない
 if (typeof document !== 'undefined') {
   const unlock = () => {
-    if (settings.sound) audio();
+    if (settings.sound || settings.music) ensureAudio();
   };
   document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
   document.addEventListener('keydown', unlock, { capture: true, passive: true });

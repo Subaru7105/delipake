@@ -1,9 +1,18 @@
+import type { PlayerId, Point, RaceFrame, RaceState } from '@delipake/core';
 import { TIMING } from '@delipake/protocol';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { packetsAt, trapsAt, virusesAt } from '../race/controller';
 import { RaceBoard } from '../race/RaceBoard';
 import { PLAYER_STYLES } from '../theme';
-import { simulateDemoMatch, type DemoTurn } from './demoMatch';
+import { loadReplay } from '../race/replaySave';
+import { simulateDemoMatch } from './demoMatch';
+
+/** 流す1ターン（実行の前の盤面・歩み・全員の道） */
+interface ReplayTurnView {
+  readonly base: RaceState;
+  readonly frames: readonly RaceFrame[];
+  readonly routes: ReadonlyMap<PlayerId, readonly Point[]>;
+}
 
 /** 1歩の間（対戦と同じ速さ） */
 const STEP_MS = TIMING.stepMs;
@@ -28,8 +37,9 @@ const reducedMotion = (): boolean => {
 };
 
 /**
- * タイトル画面のいちばん下で、CPUどうしの試合（盤面だけ）を自動で流す。
- * 試合はその場で作るので毎回ちがう。画面の外にあるとき・別のタブのときは止める。
+ * タイトル画面のいちばん下で、試合（盤面だけ）を自動で流す。
+ * 前回の自分の試合（最後まで遊んだCPU対戦・オンライン対戦。replaySave.ts）があればそれを繰り返し流し、自分のコマに印を付ける。
+ * なければCPUどうしの試合をその場で作って流す（毎回ちがう）。画面の外にあるとき・別のタブのときは止める。
  * 動きを減らす設定の端末（Windows の「アニメーション効果」オフなど）では、勝手には動かさず、
  * 試合の終わりの盤面を止めた絵で出して「▶ 再生」を置く（押したら流す）。
  */
@@ -39,7 +49,9 @@ export function TitleReplay() {
   // 動きを減らす設定の端末では、押されるまで止めておく
   const [playing, setPlaying] = useState(() => !reducedMotion());
   const [round, setRound] = useState(0);
-  const [match, setMatch] = useState<readonly DemoTurn[] | null>(null);
+  const [match, setMatch] = useState<readonly ReplayTurnView[] | null>(null);
+  // 前回の自分の試合（タイトルを開いたときに1回だけ読む）
+  const mine = useMemo(loadReplay, []);
   const [pos, setPos] = useState({ turn: 0, played: 0 });
   const [visible, setVisible] = useState(false);
 
@@ -47,14 +59,16 @@ export function TitleReplay() {
   useEffect(() => {
     const id = setTimeout(
       () => {
-        const turns = simulateDemoMatch(PLAYERS, Math.floor(Math.random() * 2 ** 31));
+        const turns: ReplayTurnView[] = mine
+          ? mine.turns.map((t) => ({ base: t.base, frames: t.frames, routes: new Map(Object.entries(t.base.routes)) }))
+          : simulateDemoMatch(PLAYERS, Math.floor(Math.random() * 2 ** 31));
         setMatch(turns.length > 0 ? turns : null);
         setPos({ turn: 0, played: 0 });
       },
       round === 0 ? CREATE_DELAY_MS : 0,
     );
     return () => clearTimeout(id);
-  }, [round]);
+  }, [round, mine]);
 
   // 画面に見えている間だけ動かす
   useEffect(() => {
@@ -101,14 +115,16 @@ export function TitleReplay() {
   const shown = match ? (playing ? pos : { turn: last, played: match[last]!.frames.length }) : null;
   const turn = match && shown ? match[shown.turn]! : null;
   const executing = !!turn && !!shown && shown.played < turn.frames.length;
+  const atEnd = !!match && !!shown && shown.turn === last && shown.played >= match[last]!.frames.length;
+  const label = mine ? '前回のあなたの対戦' : 'CPUどうしの対戦';
 
   return (
-    <section className="title-replay" ref={ref} aria-label="CPUどうしの対戦（デモ）">
+    <section className="title-replay" ref={ref} aria-label={mine ? '前回のあなたの対戦（リプレイ）' : 'CPUどうしの対戦（デモ）'}>
       <div className="title-replay-head">
-        <span className="title-replay-tag" aria-hidden="true">
-          DEMO
+        <span className={`title-replay-tag${mine ? ' mine' : ''}`} aria-hidden="true">
+          {mine ? 'REPLAY' : 'DEMO'}
         </span>
-        <span aria-hidden="true">CPUどうしの対戦</span>
+        <span aria-hidden="true">{label}</span>
         {reduced && !playing && match && (
           <button
             className="small title-replay-play"
@@ -122,7 +138,7 @@ export function TitleReplay() {
         )}
         {turn && (
           <span className="title-replay-turn" aria-hidden="true">
-            ターン {turn.base.turn}
+            {mine && atEnd ? (mine.rank > 0 ? `結果 ${mine.rank}位` : '試合終了') : `ターン ${turn.base.turn}`}
           </span>
         )}
       </div>
@@ -132,7 +148,7 @@ export function TitleReplay() {
             key={round}
             race={turn.base}
             packets={packetsAt(turn.base, turn.frames, shown.played)}
-            me={null}
+            me={mine?.me ?? null}
             mode="view"
             build={null}
             route={null}
@@ -150,7 +166,16 @@ export function TitleReplay() {
   );
 }
 
-function virusesProps(turn: DemoTurn, played: number) {
+function virusesProps(turn: ReplayTurnView, played: number) {
   const v = virusesAt(turn.base, turn.frames, played);
-  return { viruses: v.viruses, infected: v.infected, shields: v.shields, shielded: v.shielded, signatures: v.signatures, signed: v.signed.map((s) => s.player) };
+  return {
+    viruses: v.viruses,
+    infected: v.infected,
+    shields: v.shields,
+    shielded: v.shielded,
+    signatures: v.signatures,
+    signed: v.signed.map((s) => s.player),
+    vpns: v.vpns,
+    express: v.express,
+  };
 }

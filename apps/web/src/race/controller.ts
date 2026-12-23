@@ -49,6 +49,8 @@ export interface RaceController {
   /** 実行中に見せる全員の道 */
   readonly routes: ReadonlyMap<PlayerId, readonly Point[]> | null;
   readonly execution: { readonly played: number; readonly total: number } | null;
+  /** 実行中のターンの、実行の前の盤面と歩み（前回の試合として DEMO に残す。replaySave.ts） */
+  readonly record?: { readonly base: RaceState; readonly frames: readonly RaceFrame[] } | null;
   /** 今のフェーズの残り時間（制限時間なしなら null） */
   readonly remainingMs: number | null;
   readonly phaseMs: number;

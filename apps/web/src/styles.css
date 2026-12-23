@@ -1115,3 +1115,4 @@ button.item-option.vpn-item .item-name { color: #fbbf24; }
 button.item-option.vpn-item.chosen { border-color: #fbbf24; box-shadow: 0 0 10px #fbbf2466; }
 button.item-option.vpn-item .item-note { color: #fbbf24; }
 .vpn-text { color: #fbbf24; display: inline-flex; align-items: center; gap: 4px; }
+.title-replay-tag.mine { background: #db2777; color: #fff; }

@@ -14,6 +14,7 @@ import { checkpointsOnRoute, draftTrap, planToNextCheckpoint, vpnStatus } from '
 import { RaceBoard, type Mood, type RaceBoardMode } from './RaceBoard';
 import { PracticeCoach, PracticeRules, practiceHint, practiceStep } from './PracticeCoach';
 import type { RaceController } from './controller';
+import { useReplayRecorder } from './replaySave';
 
 /** 実行が終わったとき、自分のコマから「次の地点まであと何本・何歩」の吹き出しを出しておく時間（遊びながら調整する） */
 export const PLAN_NOTE_MS = 2000;
@@ -44,6 +45,7 @@ export function executionMoods(
 /** レース画面（CPU対戦・オンライン対戦で共通） */
 export function RaceScreen({ ctl }: { ctl: RaceController }) {
   const { race, me, names } = ctl;
+  useReplayRecorder(ctl);
   const nameOf = useCallback((id: PlayerId) => names.get(id) ?? playerStyle(id).name, [names]);
   const executing = ctl.execution !== null;
   const finished = race.phase === 'finished' && !executing;

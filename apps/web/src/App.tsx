@@ -210,7 +210,7 @@ function TitleScreen(props: {
         {ONLINE_ENABLED && <ProfileChip onClick={props.onProfile} />}
       </div>
       <h1 className="title">DELIPAKE</h1>
-      <p className="tagline">データをつなげ、届けろ。</p>
+      <p className="tagline">最適なルートで届けろ。</p>
       <div className="mascots">
         {PLAYER_STYLES.map((p) => (
           <svg key={p.id} viewBox="-24 -24 48 48">

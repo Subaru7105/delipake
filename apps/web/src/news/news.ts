@@ -17,6 +17,16 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-23-title-replay',
+    date: '2026-12-23',
+    tag: 'change',
+    title: 'タイトルで、前回のあなたの対戦が流れます',
+    body: [
+      '最後まで遊んだ試合を、タイトル画面のいちばん下でリプレイとして流すようになりました（CPU対戦もオンライン対戦も）。まだ遊んでいないときは、今までどおりCPUどうしの対戦です。',
+      'タイトルのキャッチコピーも「最適なルートで届けろ。」に変わりました。',
+    ],
+  },
+  {
     id: '2026-12-23-cpu-xp-items',
     date: '2026-12-23',
     tag: 'change',

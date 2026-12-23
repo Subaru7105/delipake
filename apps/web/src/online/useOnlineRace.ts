@@ -122,6 +122,7 @@ export function useOnlineRace(conn: Connection): RaceController | null {
     express,
     routes,
     execution: exec ? { played, total: exec.frames.length } : null,
+    record: exec,
     remainingMs,
     phaseMs: view.phaseMs,
     notice: draft.notice ?? conn.error,

@@ -301,6 +301,7 @@ export function useRaceGame() {
         express,
         routes: execution?.routes ?? null,
         execution: execution ? { played, total: execution.frames.length } : null,
+        record: execution,
         remainingMs,
         phaseMs,
         notice: draft.notice,

@@ -81,7 +81,22 @@ export function OnlineScreen({ initialCode, autoStart, onBack, onLocalStart, onO
     return (
       <>
         {statusBanner}
-        <RaceScreen ctl={{ ...ctl, roomClosesAt: closesAt }} />
+        <RaceScreen
+          ctl={{
+            ...ctl,
+            roomClosesAt: closesAt,
+            // 結果画面の「タイトルへ」は、部屋を抜けてタイトルへ戻る（抜けるだけだと「部屋を準備中…」の画面で止まってしまう）
+            quit: () => {
+              ctl.quit();
+              onBack();
+            },
+            // 試合中の退出：タイトルから直接来た（自動で部屋を作った・入った）ならタイトルへ。部屋探しの画面から来たならそこへ戻る
+            leave: ctl.leave && (() => {
+              ctl.leave?.();
+              if (autoStart) onBack();
+            }),
+          }}
+        />
       </>
     );
   }

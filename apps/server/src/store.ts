@@ -46,6 +46,16 @@ export interface ClaimedBonus {
 }
 
 /** 日本時間の1日の数字（管理ページのグラフ用） */
+/** アイテムごとの選ばれた回数と1位の回数（人数・遊び方ごと。管理ページ） */
+export interface ItemStat {
+  /** online：人が2人以上の試合。cpu：自分とCPUだけ（端末の中のCPU対戦と、人1人のオンライン対戦） */
+  readonly mode: 'online' | 'cpu';
+  readonly item: 'trap' | 'signature' | 'vpn';
+  readonly players: number;
+  readonly picks: number;
+  readonly wins: number;
+}
+
 export interface DailyStats {
   /** YYYY-MM-DD（日本時間） */
   readonly day: string;
@@ -154,6 +164,11 @@ export class UserStore {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS activity (day TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY (day, user_id)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS match_days (day TEXT PRIMARY KEY, matches INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS item_results (
+        day TEXT NOT NULL, mode TEXT NOT NULL, item TEXT NOT NULL, players INTEGER NOT NULL,
+        picks INTEGER NOT NULL, wins INTEGER NOT NULL,
+        PRIMARY KEY (day, mode, item, players)
+      ) WITHOUT ROWID;
     `);
     if (!hadActivity) {
       this.db.exec(`
@@ -164,6 +179,7 @@ export class UserStore {
     const oldest = jstDay(this.now() - KEEP_DAYS * DAY_MS);
     this.db.prepare('DELETE FROM activity WHERE day < ?').run(oldest);
     this.db.prepare('DELETE FROM match_days WHERE day < ?').run(oldest);
+    this.db.prepare('DELETE FROM item_results WHERE day < ?').run(oldest);
   }
 
   /** 今日（日本時間）来たことを記録する */
@@ -306,6 +322,28 @@ export class UserStore {
     this.db
       .prepare('INSERT INTO match_days (day, matches) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET matches = matches + 1')
       .run(jstDay(this.now()));
+  }
+
+  /** 人が1人、そのアイテムで試合を最後まで遊んだことを数える（1位なら won） */
+  countItem(mode: ItemStat['mode'], item: ItemStat['item'], players: number, won: boolean): void {
+    this.db
+      .prepare(
+        'INSERT INTO item_results (day, mode, item, players, picks, wins) VALUES (?, ?, ?, ?, 1, ?) ' +
+          'ON CONFLICT (day, mode, item, players) DO UPDATE SET picks = picks + 1, wins = wins + excluded.wins',
+      )
+      .run(jstDay(this.now()), mode, item, players, won ? 1 : 0);
+  }
+
+  /** 今日までの days 日分の、アイテムごとの合計（遊び方・アイテム・人数ごと） */
+  itemStats(days: number): ItemStat[] {
+    const n = Math.max(1, Math.min(KEEP_DAYS, Math.floor(days)));
+    const from = jstDay(this.now() - (n - 1) * DAY_MS);
+    return this.db
+      .prepare(
+        'SELECT mode, item, players, SUM(picks) AS picks, SUM(wins) AS wins FROM item_results WHERE day >= ? ' +
+          'GROUP BY mode, item, players ORDER BY mode, item, players',
+      )
+      .all(from) as ItemStat[];
   }
 
   /** 今日までの days 日分（日本時間、古い順）。記録のない日も0で入れる */

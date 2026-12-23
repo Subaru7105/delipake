@@ -118,6 +118,9 @@ export class RoomManager {
       {
         onFinish: (entries) => this.reward(entries),
         onMatchEnd: () => store?.countMatch(),
+        onItemResults: (mode, results) => {
+          for (const r of results) store?.countItem(mode, r.item, r.players, r.won);
+        },
         ...(store && perDay !== null
           ? {
               signaturesLeft: (userId: number) => store.signaturesLeft(userId, perDay),

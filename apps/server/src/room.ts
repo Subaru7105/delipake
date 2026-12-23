@@ -91,6 +91,8 @@ export interface RoomHooks {
   readonly onFinish?: (entries: readonly FinishEntry[]) => ReadonlyMap<number, MatchReward>;
   /** 試合が最後まで終わったら呼ぶ（経験値の有無にかかわらず。日ごとの対戦数を数える） */
   readonly onMatchEnd?: () => void;
+  /** 試合が最後まで終わったら呼ぶ。人の席ごとの、使ったアイテムと1位かどうか（人が2人以上なら online、1人なら cpu） */
+  readonly onItemResults?: (mode: 'online' | 'cpu', results: readonly { readonly item: RaceItem; readonly players: number; readonly won: boolean }[]) => void;
   /** そのアカウントが今日あと何試合、電子署名を選んで始められるか（なければ選べない） */
   readonly signaturesLeft?: (userId: number) => number;
   /** 電子署名を選んだ試合を1つ数える。残りがなければ false（その人は検問で始める） */
@@ -657,10 +659,25 @@ export class Room {
       this.broadcast();
       if (state.phase === 'finished') {
         this.hooks.onMatchEnd?.();
+        this.countItems(state);
         this.reward(state);
       }
     }, duration);
     this.broadcast();
+  }
+
+  /** 人の席ごとに、使ったアイテムと1位かどうかを知らせる（管理ページの集計） */
+  private countItems(state: RaceState): void {
+    if (!this.hooks.onItemResults) return;
+    const humans = this.humans();
+    if (humans.length === 0) return;
+    const first = new Set(state.ranking?.[0] ?? []);
+    const players = state.players.length;
+    const itemOf = (id: PlayerId): RaceItem => (state.signers?.includes(id) ? 'signature' : state.vpnUsers?.includes(id) ? 'vpn' : 'trap');
+    this.hooks.onItemResults(
+      humans.length >= 2 ? 'online' : 'cpu',
+      humans.map((m) => ({ item: itemOf(m.playerId), players, won: first.has(m.playerId) })),
+    );
   }
 
   /**

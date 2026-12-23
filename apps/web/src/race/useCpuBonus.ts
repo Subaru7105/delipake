@@ -28,7 +28,8 @@ export function useCpuBonus(ctl: RaceController | null, enabled: boolean): Match
     if (!enabled || !race || !finished || me === undefined || askedFor.current === race) return;
     askedFor.current = race;
     const rank = rankIn(race.ranking, me);
-    void claimCpuBonus().then((bonus) => {
+    const item = race.signers?.includes(me) ? 'signature' : race.vpnUsers?.includes(me) ? 'vpn' : 'trap';
+    void claimCpuBonus({ item, players: race.players.length, rank }).then((bonus) => {
       if (bonus) setGot({ race, reward: { ...bonus, kind: 'cpu', rank } });
     });
   }, [enabled, race, finished, me]);

@@ -1,3 +1,4 @@
+import type { RaceItem } from '@delipake/core';
 import type { AccountProfile, AccountSession, CpuBonus } from '@delipake/protocol';
 import { useSyncExternalStore } from 'react';
 
@@ -113,11 +114,12 @@ export async function renameAccount(name: string): Promise<void> {
  * CPU対戦を最後まで遊んだ経験値を受け取る（何回でも。前の受け取りからすぐだと gained が0で note が 'cpu_wait'）。
  * アカウントがない・つながらないときは null
  */
-export async function claimCpuBonus(): Promise<CpuBonus | null> {
+export async function claimCpuBonus(result?: { readonly item: RaceItem; readonly players: number; readonly rank: number }): Promise<CpuBonus | null> {
   const token = loadAccountToken();
   if (!token) return null;
   try {
-    const bonus = await api<CpuBonus>('/api/me/cpu-bonus', { method: 'POST' }, token);
+    // 使ったアイテムと順位も送る（管理ページの、アイテムごとの集計）
+    const bonus = await api<CpuBonus>('/api/me/cpu-bonus', { method: 'POST', ...(result ? { body: JSON.stringify(result) } : {}) }, token);
     if (state.status === 'ready') set({ status: 'ready', profile: { ...state.profile, xp: bonus.xp } });
     return bonus;
   } catch {

@@ -31,10 +31,18 @@ interface ErrorEntry {
   readonly firstSeen: number;
   readonly lastSeen: number;
 }
+interface ItemStat {
+  readonly mode: 'online' | 'cpu';
+  readonly item: 'trap' | 'signature' | 'vpn';
+  readonly players: number;
+  readonly picks: number;
+  readonly wins: number;
+}
 interface Data {
   readonly stats: Stats;
   readonly daily: readonly Daily[];
   readonly errors: readonly ErrorEntry[];
+  readonly items: readonly ItemStat[];
   readonly loadedAt: number;
 }
 
@@ -56,13 +64,14 @@ async function fetchAll(key: string, days: number): Promise<Data | 'bad_key'> {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as T;
   };
-  const [stats, daily, errors] = await Promise.all([
+  const [stats, daily, errors, items] = await Promise.all([
     get<Stats>(`/api/stats?${q}`),
     get<Daily[]>(`/api/stats/daily?${q}&days=${days}`),
     get<ErrorEntry[]>(`/api/errors?${q}`),
+    get<ItemStat[]>(`/api/stats/items?${q}&days=${days}`),
   ]);
-  if (stats === 'bad_key' || daily === 'bad_key' || errors === 'bad_key') return 'bad_key';
-  return { stats, daily, errors, loadedAt: Date.now() };
+  if (stats === 'bad_key' || daily === 'bad_key' || errors === 'bad_key' || items === 'bad_key') return 'bad_key';
+  return { stats, daily, errors, items, loadedAt: Date.now() };
 }
 
 const timeText = (ms: number) =>
@@ -177,6 +186,8 @@ export function AdminApp() {
             </table>
           </details>
 
+          <ItemCard items={data.items} days={days} />
+
           <section className="admin-card">
             <h2>最近のエラー</h2>
             {data.errors.length === 0 ? (
@@ -201,6 +212,87 @@ export function AdminApp() {
         </>
       )}
     </div>
+  );
+}
+
+const ITEM_NAMES: readonly (readonly [ItemStat['item'], string])[] = [
+  ['trap', '検問'],
+  ['signature', '電子署名'],
+  ['vpn', 'VPN'],
+];
+const PLAYER_COUNTS = [2, 3, 4] as const;
+const MODES: readonly (readonly [ItemStat['mode'], string, string])[] = [
+  ['online', '人どうしの対戦', '人が2人以上いたオンライン対戦。人の席だけを数える'],
+  ['cpu', 'CPUとの対戦', 'CPU対戦（アカウントのある人）と、人が1人だけのオンライン対戦'],
+];
+
+/** 選ばれた回数と1位率のセル（回数が0なら「—」） */
+function RateCell({ picks, wins, even }: { picks: number; wins: number; even?: number }) {
+  if (picks === 0) return <td className="muted">—</td>;
+  const rate = Math.round((wins / picks) * 100);
+  // 全員が同じ強さのときの1位率より、はっきり高い・低いときだけ色を付ける（数が少ないうちは付けない）
+  const tone = even === undefined || picks < 20 ? '' : rate >= even + 8 ? ' high' : rate <= even - 8 ? ' low' : '';
+  return (
+    <td>
+      <span className={`item-rate${tone}`}>{rate}%</span>
+      <span className="item-picks">{picks}回</span>
+    </td>
+  );
+}
+
+/** アイテムごとの選ばれた回数と1位率（遊び方ごと、人数ごと） */
+function ItemCard({ items, days }: { items: readonly ItemStat[]; days: number }) {
+  const sum = (mode: ItemStat['mode'], item: ItemStat['item'] | null, players: number | null) =>
+    items
+      .filter((r) => r.mode === mode && (item === null || r.item === item) && (players === null || r.players === players))
+      .reduce((a, r) => ({ picks: a.picks + r.picks, wins: a.wins + r.wins }), { picks: 0, wins: 0 });
+  return (
+    <section className="admin-card">
+      <h2>アイテムの選択回数と1位率（{days}日）</h2>
+      <p className="hint">
+        試合を最後まで遊んだ人の席ごとに数える。全員が同じ強さなら、1位率は 2人 50%・3人 33%・4人 25%。それより8ポイント以上高いと赤、低いと青（20回以上のとき）。
+      </p>
+      {MODES.map(([mode, title, note]) => {
+        const total = sum(mode, null, null).picks;
+        return (
+          <div key={mode} className="item-block">
+            <h3>
+              {title} <span className="hint">（{total}回）</span>
+            </h3>
+            <p className="hint">{note}</p>
+            <div className="item-scroll">
+            <table className="admin-table item-table">
+              <thead>
+                <tr>
+                  <th>アイテム</th>
+                  <th>合計</th>
+                  {PLAYER_COUNTS.map((n) => (
+                    <th key={n}>{n}人</th>
+                  ))}
+                  <th>割合</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ITEM_NAMES.map(([item, name]) => {
+                  const all = sum(mode, item, null);
+                  return (
+                    <tr key={item}>
+                      <td>{name}</td>
+                      <RateCell {...all} />
+                      {PLAYER_COUNTS.map((n) => (
+                        <RateCell key={n} {...sum(mode, item, n)} even={Math.round(100 / n)} />
+                      ))}
+                      <td>{total === 0 ? '—' : `${Math.round((all.picks / total) * 100)}%`}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            </div>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

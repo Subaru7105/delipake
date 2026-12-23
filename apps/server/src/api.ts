@@ -16,6 +16,7 @@ import { normalizeName } from './validate.js';
  *   POST /api/transfer         引継ぎコードで、この端末へ移す { code } → AccountSession
  *   GET  /api/stats?key=...    アクティブユーザー数（STATS_KEY を設定したときだけ）
  *   GET  /api/stats/daily?key=...&days=30   日ごとの来た人数・新しいアカウント・オンライン対戦の数（管理ページのグラフ）
+ *   GET  /api/stats/items?key=...&days=30   アイテムごとの選ばれた回数と1位の回数（管理ページ）
  *   POST /api/errors           画面で起きたエラーを知らせる { message, stack?, path?, ua?, version? } → 204
  *   GET  /api/errors?key=...   記録したエラーの一覧（最近起きた順。STATS_KEY を設定したときだけ）
  */
@@ -95,11 +96,17 @@ export function createApiHandler(
     }
     if (path === '/api/me/cpu-bonus' && method === 'POST') {
       const user = authorize(req);
+      const body = await readJson(req);
       // 連打で稼げないように、前の受け取りから CPU_XP_MIN_INTERVAL_MS たつまでは0
       if (!cpuClaims.take(String(user.id))) {
         const level = levelOf(user.profile.xp).level;
         return [200, { gained: 0, xp: user.profile.xp, levelBefore: level, levelAfter: level, note: 'cpu_wait' } satisfies CpuBonus];
       }
+      // 使ったアイテムと順位（管理ページの集計。画面から送られてくる値なので、形だけ確かめる）
+      const item = body.item === 'trap' || body.item === 'signature' || body.item === 'vpn' ? body.item : null;
+      const players = typeof body.players === 'number' && Number.isInteger(body.players) && body.players >= 2 && body.players <= 4 ? body.players : null;
+      const rank = typeof body.rank === 'number' && Number.isInteger(body.rank) ? body.rank : null;
+      if (item && players && rank !== null) store.countItem('cpu', item, players, rank === 1);
       const claimed = store.claimCpuBonus(user.id, CPU_BONUS_XP)!;
       const bonus: CpuBonus = {
         gained: claimed.gained,
@@ -119,6 +126,11 @@ export function createApiHandler(
     if (path === '/api/stats' && method === 'GET') {
       if (!keyOk(url)) throw new HttpError(404, 'not_found');
       return [200, store.stats()];
+    }
+    if (path === '/api/stats/items' && method === 'GET') {
+      if (!keyOk(url)) throw new HttpError(404, 'not_found');
+      const days = Number(url.searchParams.get('days') ?? 30);
+      return [200, store.itemStats(Number.isFinite(days) ? Math.min(180, days) : 30)];
     }
     if (path === '/api/stats/daily' && method === 'GET') {
       if (!keyOk(url)) throw new HttpError(404, 'not_found');

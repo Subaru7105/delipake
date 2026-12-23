@@ -370,6 +370,15 @@ describe('オンライン対戦の経験値', () => {
     expect(store.daily(1)[0]!.matches).toBe(1);
   });
 
+  it('試合が終わると、人の席ごとにアイテムと1位を数える（人が2人以上なら人どうし）', () => {
+    const [a, b] = [store.create(), store.create()];
+    playMatch([a.token, b.token]);
+    const rows = store.itemStats(1);
+    expect(rows.every((r) => r.mode === 'online' && r.item === 'trap' && r.players === 2)).toBe(true);
+    expect(rows.reduce((s, r) => s + r.picks, 0)).toBe(2);
+    expect(rows.reduce((s, r) => s + r.wins, 0)).toBeGreaterThanOrEqual(1);
+  });
+
   it('アカウントが1人だけの試合（相手がゲストやCPU）では、CPU対戦と同じ経験値が付く（対戦数には数えない）', () => {
     const a = store.create();
     const [ca] = playMatch([a.token, null]);
@@ -530,5 +539,15 @@ describe('アカウントの HTTP API', () => {
     const daily = (await call('/api/stats/daily?key=secret&days=3')).body as unknown as { active: number }[];
     expect(daily).toHaveLength(3);
     expect(daily.at(-1)).toMatchObject({ active: 1, newUsers: 1 });
+  });
+
+  it('CPU対戦のアイテムと順位を数え、鍵があればアイテムごとの集計を見られる', async () => {
+    const { token } = (await call('/api/account', { method: 'POST' })).body as unknown as AccountSession;
+    await call('/api/me/cpu-bonus', { method: 'POST', token, body: JSON.stringify({ item: 'vpn', players: 3, rank: 1 }) });
+    // 間隔が短くて経験値を受け取れなかった分・形の違う値は数えない
+    await call('/api/me/cpu-bonus', { method: 'POST', token, body: JSON.stringify({ item: 'vpn', players: 3, rank: 2 }) });
+    expect((await call('/api/stats/items?days=7')).status).toBe(404);
+    const items = (await call('/api/stats/items?key=secret&days=7')).body as unknown as unknown[];
+    expect(items).toEqual([{ mode: 'cpu', item: 'vpn', players: 3, picks: 1, wins: 1 }]);
   });
 });

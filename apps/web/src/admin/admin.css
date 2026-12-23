@@ -66,3 +66,16 @@
 
 .key-form { width: min(360px, 100%); margin-top: 15vh; }
 .key-form input { min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: #0b0f1a; color: var(--text); font-size: 1rem; }
+
+/* アイテムの選択回数と1位率 */
+.item-block + .item-block { margin-top: 18px; }
+.item-block h3 { margin: 0 0 2px; font-size: 1rem; }
+.item-scroll { overflow-x: auto; }
+.item-table { min-width: 100%; }
+.item-table th, .item-table td { white-space: nowrap; padding-left: 6px; padding-right: 6px; text-align: right; }
+.item-table th:first-child, .item-table td:first-child { text-align: left; }
+.item-table .muted { color: #64748b; }
+.item-picks { display: block; color: #94a3b8; font-size: 0.75rem; }
+.item-rate { display: block; font-weight: 700; font-variant-numeric: tabular-nums; }
+.item-rate.high { color: #f87171; }
+.item-rate.low { color: #60a5fa; }

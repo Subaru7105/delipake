@@ -16,7 +16,7 @@ import { BUILD_MS, ROUTE_MS } from '../race/useRaceGame';
 import { loadName, saveName, useConnection } from './connection';
 import { RaceScreen } from '../race/RaceScreen';
 import { useOnlineRace } from './useOnlineRace';
-import { RoomCountdown, roomClosesAt } from './RoomCountdown';
+import { AutoStartCountdown, RoomCountdown, roomClosesAt, roomStartsAt } from './RoomCountdown';
 
 /**
  * タイトルから来たとき：つながったら、すぐその部屋に入る／部屋を作る。
@@ -51,6 +51,7 @@ export function OnlineScreen({ initialCode, autoStart, onBack, onLocalStart, onO
   }, [autoStart, view, conn, account]);
   // 試合をしていないルームは時間で閉じる。閉じたら（サーバーから知らされたとき・この端末で時間が来たとき）タイトルへ戻る
   const closesAt = roomClosesAt(conn.room);
+  const startsAt = roomStartsAt(conn.room);
   const backRef = useRef(onBack);
   backRef.current = onBack;
   useEffect(() => {
@@ -97,6 +98,7 @@ export function OnlineScreen({ initialCode, autoStart, onBack, onLocalStart, onO
           view={view}
           me={conn.session.playerId}
           closesAt={closesAt}
+          startsAt={startsAt}
           onStart={() => conn.send({ t: 'start' })}
           onLocalStart={(players, timer, item) => {
             conn.leave();
@@ -291,6 +293,8 @@ function WaitingRoom(props: {
   me: string;
   /** ルームが閉じる時刻（この端末の時計） */
   closesAt: number | null;
+  /** 常駐CPUの部屋で、試合が自動で始まる時刻 */
+  startsAt: number | null;
   onStart: () => void;
   onLocalStart: LocalStart;
   onAddBot: () => void;
@@ -378,7 +382,7 @@ function WaitingRoom(props: {
         )}
       </div>
       <p className="hint small">{VISIBILITY_HINT[view.visibility]}</p>
-      {props.closesAt !== null && <RoomCountdown at={props.closesAt} />}
+      {props.startsAt !== null ? <AutoStartCountdown at={props.startsAt} /> : props.closesAt !== null && <RoomCountdown at={props.closesAt} />}
 
       <LobbySeats
         seats={view.members.map((m) => ({
@@ -415,7 +419,7 @@ function WaitingRoom(props: {
         <button className="primary big" disabled={view.members.length < MIN_PLAYERS} onClick={start}>
           {view.members.length < MIN_PLAYERS ? 'CPUを足すか、だれかが入ると開始できます' : cpuOnly ? 'CPUと対戦開始' : '対戦開始'}
         </button>
-      ) : (
+      ) : props.startsAt !== null ? null : (
         <p className="hint">ホストが開始するのを待っています</p>
       )}
       <button className="ghost" onClick={props.onLeave}>

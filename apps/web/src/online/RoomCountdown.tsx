@@ -25,6 +25,30 @@ export function RoomCountdown({ at }: { at: number }) {
   );
 }
 
+/** 常駐CPUの部屋で、試合が自動で始まるまでの残り秒（待合室）。at は始まる時刻（この端末の時計） */
+export function AutoStartCountdown({ at }: { at: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, []);
+  const sec = Math.ceil(Math.max(0, at - now) / 1000);
+  return (
+    <div className="auto-start" role="timer" aria-live="polite">
+      <p className="auto-start-count">
+        あと <strong>{sec}</strong> 秒で対戦開始
+      </p>
+      <p className="hint small">アイテムを選ぶなら、自分の枠をタップ</p>
+    </div>
+  );
+}
+
+/** 試合が自動で始まる時刻（この端末の時計）。数えていなければ null */
+export function roomStartsAt(room: { readonly view: { readonly autoStartRemainingMs?: number | null }; readonly receivedAt: number } | null): number | null {
+  const ms = room?.view.autoStartRemainingMs;
+  return ms === undefined || ms === null ? null : room!.receivedAt + ms;
+}
+
 /** ルームが閉じる時刻（この端末の時計）。試合中・ルームにいないときは null */
 export function roomClosesAt(room: { readonly view: { readonly lobbyRemainingMs?: number | null }; readonly receivedAt: number } | null): number | null {
   const ms = room?.view.lobbyRemainingMs;

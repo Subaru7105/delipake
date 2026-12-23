@@ -67,11 +67,14 @@ export function TitleRooms({
         <ul className="title-rooms-list">
           {shown.map((r) => (
             <li key={r.code}>
-              <span className="title-room-name">{r.hostName} さんの部屋</span>
+              <span className="title-room-name">
+                {r.hostName} さんの部屋
+                {r.cpuHost && <span className="cpu-tag">CPU</span>}
+              </span>
               <span className="title-room-seats">
                 {r.players}/{r.maxPlayers}人
               </span>
-              <button className="small primary" onClick={() => onJoin(r.code)} aria-label={`${r.hostName} さんの部屋に参加`}>
+              <button className="small primary" onClick={() => onJoin(r.code)} aria-label={`${r.hostName}${r.cpuHost ? '（CPU）' : ''} さんの部屋に参加`}>
                 参加
               </button>
             </li>

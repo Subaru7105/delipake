@@ -46,6 +46,8 @@ export const TIMING = {
    * 待合室と結果の画面に残りを出し、0になったらタイトルへ戻す
    */
   lobbyMs: 10 * 60_000,
+  /** 常駐CPUが開いた部屋に人が入ってから、試合が自動で始まるまで（この間にアイテムを選べる） */
+  autoStartMs: 10_000,
 } as const;
 
 // ---------- クライアント → サーバー ----------
@@ -74,6 +76,8 @@ export interface PublicRoomView {
   /** 座っている人数（CPUを含む） */
   readonly players: number;
   readonly maxPlayers: number;
+  /** 常駐CPUが開いた部屋（ホストがCPU。人が入ると少し待って自動で始まる） */
+  readonly cpuHost?: true;
 }
 
 /** 公開ルームの一覧に一度に出す数の上限 */
@@ -159,6 +163,8 @@ export interface RoomView {
   readonly signaturesLeft?: number;
   /** 試合をしていない間、ルームが閉じるまでの残り時間（送信時点）。試合中は null */
   readonly lobbyRemainingMs?: number | null;
+  /** 常駐CPUが開いた部屋で、試合が自動で始まるまでの残り時間（送信時点）。数えていなければ null */
+  readonly autoStartRemainingMs?: number | null;
 }
 
 export type ErrorCode =

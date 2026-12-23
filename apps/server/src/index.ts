@@ -44,7 +44,20 @@ process.on('unhandledRejection', (e) => {
 const lobbyMs = Number(process.env.LOBBY_MS);
 const room = Number.isFinite(lobbyMs) && lobbyMs > 0 ? { lobbyMs } : undefined;
 
-const { http } = createGameServer({ ...(existsSync(webRoot) ? { webRoot } : {}), trustProxy, store, errors, devUserIds, ...(statsKey ? { statsKey } : {}), ...(room ? { room } : {}) });
+// 常駐CPUの数（公開の部屋を開いたり入ったりして、オンラインをにぎやかにする）。0 で止める（E2E テストなど）
+const residentCount = Number(process.env.RESIDENT_BOTS ?? 8);
+const residents = Number.isFinite(residentCount) && residentCount > 0 ? { count: residentCount } : undefined;
+
+const { http } = createGameServer({
+  ...(existsSync(webRoot) ? { webRoot } : {}),
+  trustProxy,
+  store,
+  errors,
+  devUserIds,
+  ...(statsKey ? { statsKey } : {}),
+  ...(room ? { room } : {}),
+  ...(residents ? { residents } : {}),
+});
 
 http.listen(port, host, () => {
   console.log(`DELIPAKE server listening on http://${host}:${port} (ws: ${WS_PATH})`);

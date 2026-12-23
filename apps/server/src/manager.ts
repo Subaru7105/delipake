@@ -11,7 +11,7 @@ import {
   type ServerMessage,
 } from '@delipake/protocol';
 import { WindowLimiter } from './limits.js';
-import { DEFAULT_ROOM_OPTIONS, Room, type FinishEntry, type RoomOptions, type Sender } from './room.js';
+import { DEFAULT_ROOM_OPTIONS, Room, type BotProfile, type FinishEntry, type RoomOptions, type Sender } from './room.js';
 import type { StoredUser, UserStore } from './store.js';
 import { normalizeCode, normalizeName } from './validate.js';
 
@@ -37,6 +37,8 @@ export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   private readonly limits: ManagerLimits;
   private readonly creations: WindowLimiter;
+  /** ルームが閉じたときに知らせる相手（常駐CPUの係） */
+  private readonly disposeListeners = new Set<(room: Room) => void>();
 
   constructor(
     private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS,
@@ -57,6 +59,11 @@ export class RoomManager {
     return this.rooms.get(normalizeCode(code));
   }
 
+  /** 常駐CPUが開いて、まだ人のいない待機中の部屋（古い順） */
+  residentRooms(): Room[] {
+    return [...this.rooms.values()].filter((r) => r.residentWaiting);
+  }
+
   /** 公開ルームの一覧（待機中で空きのあるもの。新しく作られた順に、上限まで） */
   listPublicRooms(): PublicRoomView[] {
     const out: PublicRoomView[] = [];
@@ -68,25 +75,51 @@ export class RoomManager {
     return out;
   }
 
+  /** ルームが閉じたら呼んでもらう。やめるときは返した関数を呼ぶ */
+  onRoomDisposed(listener: (room: Room) => void): () => void {
+    this.disposeListeners.add(listener);
+    return () => this.disposeListeners.delete(listener);
+  }
+
+  /** 常駐CPUが部屋を開く（接続元ごとの作成の上限は数えない）。サーバーが満杯なら null */
+  createResidentRoom(bot: BotProfile): Room | null {
+    if (this.rooms.size >= this.limits.maxRooms) return null;
+    const room = this.newRoom('public');
+    room.openAsResident(bot);
+    return room;
+  }
+
   /** ルームを作る。サーバーが満杯か、その接続元が作りすぎていれば null */
   createRoom(client = '', visibility: RoomVisibility = 'private'): Room | null {
     if (this.rooms.size >= this.limits.maxRooms) return null;
     if (!this.creations.take(client)) return null;
+    return this.newRoom(visibility);
+  }
+
+  private newRoom(visibility: RoomVisibility): Room {
     let code: string;
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     } while (this.rooms.has(code));
     const store = this.store;
-    const room = new Room(code, this.opts, (r) => this.rooms.delete(r.code), {
-      onFinish: (entries) => this.reward(entries),
-      onMatchEnd: () => store?.countMatch(),
-      ...(store
-        ? {
-            signaturesLeft: (userId: number) => store.signaturesLeft(userId, ONLINE_SIGNATURES_PER_DAY),
-            useSignature: (userId: number) => store.useSignature(userId, ONLINE_SIGNATURES_PER_DAY),
-          }
-        : {}),
-    });
+    const room = new Room(
+      code,
+      this.opts,
+      (r) => {
+        this.rooms.delete(r.code);
+        for (const listener of this.disposeListeners) listener(r);
+      },
+      {
+        onFinish: (entries) => this.reward(entries),
+        onMatchEnd: () => store?.countMatch(),
+        ...(store
+          ? {
+              signaturesLeft: (userId: number) => store.signaturesLeft(userId, ONLINE_SIGNATURES_PER_DAY),
+              useSignature: (userId: number) => store.useSignature(userId, ONLINE_SIGNATURES_PER_DAY),
+            }
+          : {}),
+      },
+    );
     room.initVisibility(visibility);
     this.rooms.set(code, room);
     return room;

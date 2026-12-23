@@ -54,6 +54,8 @@ export interface RoomOptions {
   readonly takeoverMs: number;
   /** 試合をしていないルームを閉じるまでの時間（人が入る・試合が終わるたびに数え直す） */
   readonly lobbyMs: number;
+  /** 常駐CPUが開いた部屋に人が入ってから、自動で始めるまでの時間 */
+  readonly autoStartMs: number;
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
@@ -67,6 +69,7 @@ export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   idlePhaseMs: 3_000,
   takeoverMs: 5_000,
   lobbyMs: TIMING.lobbyMs,
+  autoStartMs: TIMING.autoStartMs,
 };
 
 /** 試合が終わったとき、経験値を知らせる相手（アカウントで入り、最後まで自分で遊んだ人。自分でゴールした後に抜けた人を含む） */
@@ -95,6 +98,9 @@ export interface RoomHooks {
 /** 経験値がたまるのは、アカウントで入った人がこの人数以上で始めた試合だけ（CPUだけを相手に稼げないように） */
 export const MIN_ACCOUNTS_FOR_XP = 2;
 
+/** CPUの名前と性格（CPU対戦の3人と、常駐CPU） */
+export type BotProfile = (typeof RACE_BOTS)[number];
+
 /** 回線が切れた人の代わりに操作するCPUの性格（CPU対戦のハコスケと同じ） */
 const TAKEOVER_BOT = RACE_BOTS[0]!;
 
@@ -105,7 +111,7 @@ export interface Member {
   send: Sender | null;
   graceTimer: ReturnType<typeof setTimeout> | null;
   /** CPUの席なら、その性格（サーバーが操作する。接続はない） */
-  readonly bot?: (typeof RACE_BOTS)[number];
+  readonly bot?: BotProfile;
   /** 試合中に回線が切れたので、戻ってくるまでCPUが代わりに操作している */
   cpu?: boolean;
   /** 試合中に自分で退出した */
@@ -159,6 +165,10 @@ export class Room {
   private visibility: RoomVisibility = 'private';
   /** 今の試合を、アカウントで入った人が何人で始めたか（経験値を渡すかどうかに使う） */
   private accountsAtStart = 0;
+  /** 常駐CPUが開いた部屋で、まだ試合を始めていない（ホストはCPU。人が入ると autoStartMs 後に自動で始まる） */
+  private resident = false;
+  private autoStartAt: number | null = null;
+  private autoStartTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     readonly code: string,
@@ -175,8 +185,14 @@ export class Room {
   get publicSummary(): PublicRoomView | null {
     if (this.visibility !== 'public' || this.game || !this.freeSeat()) return null;
     const host = this.members.find((m) => m.token === this.hostToken);
-    if (!host?.send) return null;
-    return { code: this.code, hostName: host.name, players: this.members.length, maxPlayers: MAX_PLAYERS };
+    if (!host || (!host.send && !(this.resident && host.bot))) return null;
+    return {
+      code: this.code,
+      hostName: host.name,
+      players: this.members.length,
+      maxPlayers: MAX_PLAYERS,
+      ...(this.resident ? { cpuHost: true as const } : {}),
+    };
   }
 
   /** ルームを作った直後に、公開範囲を決める */
@@ -193,6 +209,63 @@ export class Room {
     return { ok: true, value: null };
   }
 
+  // ---------- 常駐CPU ----------
+
+  /** 常駐CPUが部屋を開く（公開。そのCPUがホスト） */
+  openAsResident(bot: BotProfile): void {
+    this.resident = true;
+    this.visibility = 'public';
+    const member: Member = { token: randomUUID(), playerId: this.freeSeat()!, name: bot.name, send: null, graceTimer: null, bot };
+    this.seat(member);
+    this.hostToken = member.token;
+  }
+
+  /** 常駐CPUが、人のいない待機中の部屋に入る。入れなければ false */
+  joinAsResident(bot: BotProfile): boolean {
+    if (!this.residentWaiting) return false;
+    const playerId = this.freeSeat();
+    if (!playerId) return false;
+    this.seat({ token: randomUUID(), playerId, name: bot.name, send: null, graceTimer: null, bot });
+    this.broadcast();
+    return true;
+  }
+
+  /** 常駐CPUが開いた、まだ人のいない待機中の部屋か（人が入ると false） */
+  get residentWaiting(): boolean {
+    return this.resident && !this.disposed && this.humans().length === 0;
+  }
+
+  get isFull(): boolean {
+    return !this.freeSeat();
+  }
+
+  /** 座っているCPUの名前 */
+  get botNames(): string[] {
+    return this.members.flatMap((m) => (m.bot ? [m.bot.name] : []));
+  }
+
+  /** 人が入ったら、少し待って自動で始める（その間にアイテムを選べる） */
+  private armAutoStart(): void {
+    if (!this.resident || this.autoStartTimer) return;
+    this.autoStartAt = Date.now() + this.opts.autoStartMs;
+    this.autoStartTimer = setTimeout(() => {
+      this.autoStartTimer = null;
+      this.autoStartAt = null;
+      const human = this.humans()[0];
+      if (!human || this.game) return;
+      // ここからはふつうの部屋（最初に入った人がホストになり、再戦やCPUの出し入れができる）
+      this.resident = false;
+      this.hostToken = human.token;
+      this.start(human.token);
+    }, this.opts.autoStartMs);
+  }
+
+  private clearAutoStart(): void {
+    if (this.autoStartTimer) clearTimeout(this.autoStartTimer);
+    this.autoStartTimer = null;
+    this.autoStartAt = null;
+  }
+
   // ---------- メンバー管理 ----------
 
   join(name: string, send: Sender, account?: Member['account']): RoomResult<Member> {
@@ -205,6 +278,7 @@ export class Room {
     this.hostToken ??= member.token;
     this.cancelEmptyTimer();
     this.armLobbyTimer();
+    this.armAutoStart();
     this.broadcast();
     return { ok: true, value: member };
   }
@@ -359,6 +433,14 @@ export class Room {
     this.cancelTakeover(member);
     this.members = this.members.filter((m) => m !== member);
     if (this.hostToken === token) this.hostToken = this.humans()[0]?.token ?? null;
+    // 常駐CPUの部屋は、始まる前に人がいなくなったら、また人を待つ（閉じるのは常駐CPUの係が決める）
+    if (this.residentWaiting) {
+      this.clearAutoStart();
+      this.clearLobbyTimer();
+      this.cancelEmptyTimer();
+      this.broadcast();
+      return;
+    }
     // 人がいなくなったら、CPUだけ残っていても破棄する
     if (this.humans().length === 0) {
       this.dispose();
@@ -650,6 +732,7 @@ export class Room {
       done: [...this.done],
       stepMs: this.opts.stepMs,
       lobbyRemainingMs: this.lobbyDeadline === null ? null : Math.max(0, this.lobbyDeadline - now),
+      autoStartRemainingMs: this.autoStartAt === null ? null : Math.max(0, this.autoStartAt - now),
       ...this.signaturesLeftFor(viewer),
     };
   }
@@ -704,6 +787,7 @@ export class Room {
     if (this.executionTimer) clearTimeout(this.executionTimer);
     this.cancelEmptyTimer();
     this.clearLobbyTimer();
+    this.clearAutoStart();
     for (const m of this.members) {
       if (m.graceTimer) clearTimeout(m.graceTimer);
       this.cancelTakeover(m);

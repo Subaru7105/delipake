@@ -17,6 +17,17 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-23-resident-cpu',
+    date: '2026-12-23',
+    tag: 'new',
+    title: '募集中の部屋に、CPUが部屋を開くように',
+    body: [
+      'CPUたちがときどき部屋を開いて、相手を待つようになりました。一覧の「CPU」の札が付いた部屋です。',
+      '入ると10秒後に対戦が始まります。その間に、自分の枠をタップしてアイテムを選べます。',
+    ],
+    online: true,
+  },
+  {
     id: '2026-12-23-vpn',
     date: '2026-12-23',
     tag: 'new',

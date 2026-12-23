@@ -1081,6 +1081,10 @@ fieldset .toggle { margin: 12px 0; }
 .room-countdown { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 6px; font-size: 0.85rem; color: var(--muted); }
 .room-countdown strong { font-variant-numeric: tabular-nums; color: var(--text); font-size: 1rem; }
 .room-countdown-note { font-size: 0.75rem; }
+.auto-start { text-align: center; padding: 10px 12px; border: 1px solid var(--accent, #22d3ee); border-radius: 12px; background: rgba(34, 211, 238, 0.08); }
+.auto-start p { margin: 0; }
+.auto-start-count { font-size: 1rem; font-weight: 700; }
+.auto-start-count strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--accent, #22d3ee); margin: 0 2px; }
 .room-countdown.warn, .room-countdown.warn strong { color: #f87171; }
 
 /* ---------- VPN（自分専用の線と、特急の移動） ---------- */

@@ -63,6 +63,7 @@ export function LobbySeats({ seats, onAdd, onFill, emptyLabel = '参加待ち…
             <span className="pname seat-name">
               {m.level !== undefined && <span className="level-tag">Lv.{m.level}</span>}
               <span className="seat-name-text">{m.name}</span>
+              {m.cpu && <span className="cpu-tag">CPU</span>}
             </span>
             <span className="pstatus">
               {m.host && <span className="host-tag">ホスト</span>}

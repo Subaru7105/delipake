@@ -5,6 +5,7 @@ import type { ErrorMonitor } from './errors.js';
 import { createApiHandler, type ApiLimits } from './api.js';
 import { TokenBucket } from './limits.js';
 import { RoomManager, type ManagerLimits } from './manager.js';
+import { Residents, type ResidentOptions } from './residents.js';
 import { DEFAULT_ROOM_OPTIONS, type RoomOptions } from './room.js';
 import { createStaticHandler } from './static.js';
 import type { UserStore } from './store.js';
@@ -42,10 +43,14 @@ export interface ServerOptions {
   readonly apiLimits?: Partial<ApiLimits>;
   /** エラーの記録と通知。省略時は記録しない */
   readonly errors?: ErrorMonitor;
+  /** 常駐CPU（公開の部屋を開いたり入ったりする）。省略時は動かさない */
+  readonly residents?: Partial<ResidentOptions>;
 }
 
 export function createGameServer(opts: ServerOptions = {}): { http: Server; manager: RoomManager } {
   const manager = new RoomManager({ ...DEFAULT_ROOM_OPTIONS, ...opts.room }, opts.limits, Date.now, opts.store ?? null);
+  const residents = opts.residents ? new Residents(manager, opts.residents) : null;
+  residents?.start();
   const serveStatic = opts.webRoot ? createStaticHandler(opts.webRoot) : null;
   const api = opts.store ? createApiHandler(opts.store, { statsKey: opts.statsKey, devUserIds: opts.devUserIds, limits: opts.apiLimits ?? {}, errors: opts.errors }) : null;
 
@@ -130,6 +135,7 @@ export function createGameServer(opts: ServerOptions = {}): { http: Server; mana
     }
   }, HEARTBEAT_MS);
   http.on('close', () => {
+    residents?.stop();
     clearInterval(heartbeat);
     wss.close();
   });

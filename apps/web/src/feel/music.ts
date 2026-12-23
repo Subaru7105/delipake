@@ -6,6 +6,7 @@ import { getFeelSettings, musicOutput, subscribeFeel } from './feel';
  * 紹介動画の曲と同じ作り：120BPM・イ短調（Am → F → C → G）、ベース・アルペジオ・ドラム・メロディ。
  * 8小節で一回り（前半4小節はメロディあり、後半4小節はメロディなしで聞き疲れしにくくする）。
  * 少し先（LOOKAHEAD 秒）までの音を前もって予約していく。
+ * 試合が終わったら、フィナーレ（約6秒）を1回だけ鳴らす（1位は明るいファンファーレ、それ以外は温かい締め）。
  */
 
 /** 8分音符の長さ（秒）。120BPM */
@@ -15,7 +16,7 @@ export const LOOP_EIGHTHS = 64;
 
 export type MusicNote =
   | { readonly kind: 'tone'; readonly at: number; readonly freq: number; readonly dur: number; readonly wave: OscillatorType; readonly gain: number }
-  | { readonly kind: 'kick' | 'snare' | 'hat'; readonly at: number; readonly gain: number };
+  | { readonly kind: 'kick' | 'snare' | 'hat' | 'crash'; readonly at: number; readonly gain: number };
 
 const hz = (semisFromA4: number): number => 440 * 2 ** (semisFromA4 / 12);
 
@@ -66,6 +67,56 @@ export function eighthNotes(k: number): MusicNote[] {
   return out;
 }
 
+// ---------- フィナーレ ----------
+
+const tone = (at: number, semis: number, dur: number, wave: OscillatorType, gain: number): MusicNote => ({ kind: 'tone', at, freq: hz(semis), dur, wave, gain });
+
+/**
+ * 試合が終わったときに1回だけ鳴らす曲（at は頭からの秒）。対戦の BGM と同じ 120BPM の音色。
+ * win（1位）：F → G → A（長調）と駆け上がるファンファーレ。それ以外：F → G → C の温かい締め。
+ */
+export function finaleNotes(win: boolean): MusicNote[] {
+  const out: MusicNote[] = [];
+  // 2つのコードを1秒ずつ（ベース・16分のアルペジオ・メロディ）
+  const lead: [number, number[], number[]][] = [
+    [-28, [0, 4, 7], win ? [15, 12, 8, 12] : [12, 8, 3, 8]], // F
+    [-26, [0, 4, 7], win ? [17, 14, 10, 14] : [14, 10, 5, 10]], // G
+  ];
+  lead.forEach(([root, notes, melody], c) => {
+    const t0 = c * 1.0;
+    out.push({ kind: 'kick', at: t0, gain: 0.42 });
+    out.push({ kind: 'kick', at: t0 + 0.5, gain: 0.36 });
+    out.push(tone(t0, root, 0.45, 'triangle', 0.24), tone(t0 + 0.5, root + 12, 0.45, 'triangle', 0.22));
+    for (let i = 0; i < 8; i++) out.push(tone(t0 + i * 0.125, root + 36 + [notes[0]!, notes[1]!, notes[2]!, notes[1]! + 12][i % 4]!, 0.1, 'triangle', 0.05));
+    melody.forEach((m, i) => {
+      out.push(tone(t0 + i * 0.25, m, 0.22, 'square', 0.05));
+      out.push(tone(t0 + i * 0.25, m + 12, 0.12, 'sine', 0.02));
+    });
+  });
+  if (win) {
+    out.push({ kind: 'crash', at: 0, gain: 0.12 });
+    // スネアの連打で盛り上げる（2.0〜2.5秒）
+    for (let i = 0; i < 8; i++) out.push({ kind: 'snare', at: 2 + i * 0.0625, gain: 0.06 + i * 0.015 });
+    // 2.5秒：イ長調の和音でしめる。メロディは A → C# → E → A と駆け上がる
+    const end = 2.5;
+    out.push({ kind: 'kick', at: end, gain: 0.5 }, { kind: 'crash', at: end, gain: 0.16 });
+    for (const s of [-24, -12, -8, -5, 0]) out.push(tone(end, s, 3.2, 'triangle', 0.08));
+    out.push(tone(end, -36, 3.2, 'sine', 0.2));
+    [12, 16, 19, 24].forEach((m, i) => {
+      out.push(tone(end + i * 0.12, m, i === 3 ? 2.6 : 0.3, 'square', 0.05));
+      out.push(tone(end + i * 0.12, m, i === 3 ? 3.0 : 0.35, 'triangle', 0.07));
+    });
+  } else {
+    // 2.0秒：ハ長調の和音でおだやかにしめる
+    const end = 2.0;
+    out.push({ kind: 'kick', at: end, gain: 0.4 }, { kind: 'crash', at: end, gain: 0.08 });
+    for (const s of [-21, -9, -5, -2, 3]) out.push(tone(end, s, 3.4, 'triangle', 0.075));
+    out.push(tone(end, -33, 3.4, 'sine', 0.18));
+    [7, 10, 15].forEach((m, i) => out.push(tone(end + i * 0.18, m, i === 2 ? 2.8 : 0.4, 'triangle', 0.07)));
+  }
+  return out;
+}
+
 // ---------- 再生 ----------
 
 /** どれだけ先まで予約しておくか（秒） */
@@ -74,10 +125,14 @@ const TICK_MS = 50;
 const FADE_IN = 0.6;
 const FADE_OUT = 0.9;
 
-interface Session {
+/** 音を鳴らす先（対戦の BGM とフィナーレで共通） */
+interface Voice {
   readonly ctx: AudioContext;
   readonly gain: GainNode;
   readonly noise: AudioBuffer;
+}
+
+interface Session extends Voice {
   readonly timer: ReturnType<typeof setInterval>;
   k: number;
   next: number;
@@ -97,7 +152,7 @@ function noiseBuffer(ctx: AudioContext): AudioBuffer {
   return buf;
 }
 
-function play(s: Session, n: MusicNote, t: number): void {
+function play(s: Voice, n: MusicNote, t: number): void {
   const { ctx } = s;
   const at = t + n.at;
   const g = ctx.createGain();
@@ -129,6 +184,16 @@ function play(s: Session, n: MusicNote, t: number): void {
   const src = ctx.createBufferSource();
   src.buffer = s.noise;
   const offset = Math.random() * 0.8;
+  if (n.kind === 'crash') {
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 4500;
+    src.connect(hp).connect(g);
+    g.gain.setValueAtTime(n.gain * 2, at);
+    g.gain.setTargetAtTime(0.0001, at, 0.35);
+    src.start(at, 0, 1);
+    return;
+  }
   if (n.kind === 'hat') {
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
@@ -167,11 +232,56 @@ function tick(): void {
   }
 }
 
+/** 鳴っているフィナーレ（対戦の BGM が始まったら消す） */
+let finale: GainNode | null = null;
+
+function fadeFinale(): void {
+  const g = finale;
+  if (!g) return;
+  finale = null;
+  const now = g.context.currentTime;
+  g.gain.cancelScheduledValues(now);
+  g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+  setTimeout(() => g.disconnect(), 700);
+}
+
+/** 試合が終わったときのフィナーレを1回鳴らす（BGM がオフなら鳴らさない） */
+export function playFinale(win: boolean): void {
+  end(0.25);
+  fadeFinale();
+  const out = musicOutput();
+  if (!out || (typeof document !== 'undefined' && document.hidden)) return;
+  const { ctx, bus } = out;
+  const gain = ctx.createGain();
+  gain.connect(bus);
+  finale = gain;
+  const voice: Voice = { ctx, gain, noise: noiseBuffer(ctx) };
+  const t = ctx.currentTime + 0.05;
+  for (const n of finaleNotes(win)) play(voice, n, t);
+  setTimeout(() => {
+    if (finale === gain) finale = null;
+    gain.disconnect();
+  }, 7000);
+}
+
+/** finished になったら（少し待って、ゴールのファンファーレと重ならないように）フィナーレを1回鳴らす */
+export function useFinaleMusic(finished: boolean, win: boolean): void {
+  useEffect(() => {
+    if (!finished) return;
+    const id = setTimeout(() => playFinale(win), FINALE_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+/** 試合が終わってからフィナーレを鳴らすまで */
+const FINALE_DELAY_MS = 700;
+
 function begin(): void {
   if (session || !wanted || (typeof document !== 'undefined' && document.hidden)) return;
   const out = musicOutput();
   if (!out) return;
   const { ctx, bus } = out;
+  fadeFinale();
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0.0001, ctx.currentTime);
   gain.gain.exponentialRampToValueAtTime(1, ctx.currentTime + FADE_IN);

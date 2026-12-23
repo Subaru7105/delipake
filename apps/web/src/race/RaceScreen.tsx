@@ -9,7 +9,7 @@ import { ResultPanel } from '../components/game/ResultPanel';
 import { TurnTimer, WARN_MS } from '../components/game/TurnTimer';
 import { feelExpress, feelShield, feelTrapCaught, feelWarn } from '../feel/feel';
 import { useBuildFeel, useExecutionFeel, useRouteFeel } from '../feel/useFeel';
-import { useBattleMusic } from '../feel/music';
+import { useBattleMusic, useFinaleMusic } from '../feel/music';
 import { playerStyle } from '../theme';
 import { checkpointsOnRoute, draftTrap, planToNextCheckpoint, vpnStatus } from './draft';
 import { RaceBoard, type Mood, type RaceBoardMode } from './RaceBoard';
@@ -152,6 +152,8 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
 
   // BGM：対戦中だけ流す（試合が終わったら・一時停止中は止める）
   useBattleMusic(!finished && !ctl.pause?.paused);
+  // 試合が終わったら、フィナーレを1回（1位は明るいファンファーレ）
+  useFinaleMusic(finished, !!race.ranking?.[0]?.includes(me));
 
   // 実況と盤面の演出：実行の歩みで起きた出来事を、盤面の隅の吹き出しと、起きた点の輪で見せる。
   // 自分が関わる出来事は、盤面が小さく跳ねてアイテムの色で一瞬光る（動きを減らす設定では出さない）

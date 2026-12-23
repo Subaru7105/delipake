@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eighthNotes, LOOP_EIGHTHS } from './music';
+import { eighthNotes, finaleNotes, LOOP_EIGHTHS } from './music';
 
 const all = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => eighthNotes(from + i));
 
@@ -29,5 +29,34 @@ describe('対戦の BGM の譜面', () => {
         expect(n.freq).toBeLessThan(4000);
       }
     }
+  });
+});
+
+describe('フィナーレの譜面', () => {
+  const lastChord = (win: boolean) => {
+    const notes = finaleNotes(win).filter((n) => n.kind === 'tone');
+    const end = Math.max(...notes.map((n) => n.at));
+    return { notes, end };
+  };
+  const semis = (f: number) => Math.round(12 * Math.log2(f / 440));
+
+  it('1位はイ長調（ド#が入る）でしめ、それ以外はハ長調でしめる', () => {
+    const pc = (win: boolean) => new Set(finaleNotes(win).filter((n) => n.kind === 'tone' && n.dur >= 2).map((n) => (((semis((n as { freq: number }).freq) % 12) + 12) % 12)));
+    // A4 からの半音：A=0, C=3, C#=4, E=7, G=10
+    expect([...pc(true)].sort((a, b) => a - b)).toEqual([0, 4, 7]);
+    expect([...pc(false)].sort((a, b) => a - b)).toEqual([3, 7, 10]);
+  });
+
+  it('どちらも7秒以内に鳴り終わる', () => {
+    for (const win of [true, false]) {
+      const longest = Math.max(...finaleNotes(win).map((n) => n.at + (n.kind === 'tone' ? n.dur : 1)));
+      expect(longest).toBeLessThan(7);
+      expect(lastChord(win).end).toBeGreaterThan(2);
+    }
+  });
+
+  it('1位のときだけスネアの連打で盛り上げる', () => {
+    expect(finaleNotes(true).filter((n) => n.kind === 'snare')).toHaveLength(8);
+    expect(finaleNotes(false).filter((n) => n.kind === 'snare')).toHaveLength(0);
   });
 });

@@ -107,6 +107,8 @@ interface Props {
   hint?: Point | null;
   /** 図解用：操作しなくても、なぞり中の線・選んだ線（点）と吹き出しを表示する */
   demo?: { readonly drag?: Drag | null; readonly selected?: Slot | null; readonly selectedNode?: Point | null };
+  /** 実行中の出来事が起きた点に出す輪（useBoardEvents）。自分が関わる出来事（mine）は太く大きく */
+  pings?: readonly { readonly id: number; readonly kind: string; readonly at: Point; readonly mine: boolean }[];
   className?: string;
 }
 
@@ -905,6 +907,14 @@ export const RaceBoard = memo(function RaceBoard(props: Props) {
                 );
               })}
             </g>
+
+            {props.pings && props.pings.length > 0 && (
+              <g className="board-pings" pointerEvents="none">
+                {props.pings.map((p) => (
+                  <circle key={p.id} className={`board-ping ev-${p.kind} ${p.mine ? 'mine' : ''}`} cx={toPx(p.at.x)} cy={toPx(p.at.y)} r={p.mine ? 58 : 44} />
+                ))}
+              </g>
+            )}
 
             {shownDrag && <DragLine drag={shownDrag} color={myColor} />}
           </svg>

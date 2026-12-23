@@ -1117,3 +1117,24 @@ button.item-option.vpn-item.chosen { border-color: #fbbf24; box-shadow: 0 0 10px
 button.item-option.vpn-item .item-note { color: #fbbf24; }
 .vpn-text { color: #fbbf24; display: inline-flex; align-items: center; gap: 4px; }
 .title-replay-tag.mine { background: #db2777; color: #fff; }
+
+/* 実況（実行中の出来事を盤面の左下に小さく）と盤面の演出（起きた点の輪・自分の出来事の光） */
+.ev-trap, .ev-virusTrap { --kc: #22d3ee; }
+.ev-signature { --kc: #c4b5fd; }
+.ev-vpn { --kc: #fbbf24; }
+.ev-shield { --kc: #67e8f9; }
+.ev-virus { --kc: #ff3b6b; }
+.ev-goal { --kc: #4ade80; }
+.board-ping { fill: none; stroke: var(--kc); stroke-width: 5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: board-ping 1.3s ease-out both; }
+.board-ping.mine { stroke-width: 9; filter: drop-shadow(0 0 10px var(--kc)); }
+@keyframes board-ping { 0% { transform: scale(1.9); opacity: 0; } 22% { transform: scale(1); opacity: 1; } 70% { opacity: 0.85; } 100% { transform: scale(0.85); opacity: 0; } }
+.board-flash { position: absolute; inset: 0; border-radius: 12px; opacity: 0; pointer-events: none; }
+.commentary { position: absolute; left: 8px; bottom: 18px; display: grid; gap: 4px; justify-items: start; max-width: min(78%, 360px); pointer-events: none; z-index: 2; }
+.comment { margin: 0; display: flex; align-items: center; gap: 5px; padding: 3px 10px 3px 7px; border-radius: 12px 12px 12px 3px; background: #0b1222d9; border: 1px solid color-mix(in srgb, var(--kc) 70%, transparent); color: var(--text); font-size: 0.78rem; line-height: 1.35; animation: comment-in 0.28s cubic-bezier(.2,1.3,.5,1) both; }
+.comment.mine { border-width: 2px; font-weight: 700; box-shadow: 0 0 10px color-mix(in srgb, var(--kc) 45%, transparent); }
+.comment-mic { font-size: 0.75rem; }
+@keyframes comment-in { from { opacity: 0; transform: translateY(6px) scale(0.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .board-ping { animation: none; opacity: 0.8; }
+  .comment { animation: none; }
+}

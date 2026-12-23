@@ -16,6 +16,8 @@ import { RaceBoard, type Mood, type RaceBoardMode } from './RaceBoard';
 import { PracticeCoach, PracticeRules, practiceHint, practiceStep } from './PracticeCoach';
 import type { RaceController } from './controller';
 import { useReplayRecorder } from './replaySave';
+import { useBoardEvents } from './useBoardEvents';
+import type { BoardEventKind } from './commentary';
 
 /** 実行が終わったとき、自分のコマから「次の地点まであと何本・何歩」の吹き出しを出しておく時間（遊びながら調整する） */
 export const PLAN_NOTE_MS = 2000;
@@ -151,6 +153,25 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
   // BGM：対戦中だけ流す（試合が終わったら・一時停止中は止める）
   useBattleMusic(!finished && !ctl.pause?.paused);
 
+  // 実況と盤面の演出：実行の歩みで起きた出来事を、盤面の隅の吹き出しと、起きた点の輪で見せる。
+  // 自分が関わる出来事は、盤面が小さく跳ねてアイテムの色で一瞬光る（動きを減らす設定では出さない）
+  const boardEvents = useBoardEvents(ctl.record, ctl.execution?.played ?? null, me, nameOf);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const flashRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = boardEvents.hit;
+    if (!h || prefersReducedMotion()) return;
+    const wrap = wrapRef.current;
+    const flash = flashRef.current;
+    if (wrap && typeof wrap.animate === 'function') {
+      wrap.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.02)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 450, easing: 'ease-out' });
+    }
+    if (flash && typeof flash.animate === 'function') {
+      flash.style.background = EVENT_COLORS[h.kind];
+      flash.animate([{ opacity: 0.26 }, { opacity: 0 }], { duration: 480, easing: 'ease-out' });
+    }
+  }, [boardEvents.hit]);
+
   // 手ざわり（効果音・触感）
   const stepKey = `${race.turn}-${phase}`;
   useBuildFeel(ctl.build, stepKey);
@@ -233,7 +254,7 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
 
       <div className="board-col">
         <PracticeCoach step={coachStep} onRules={() => setRulesOpen(true)} onEnd={ctl.quit} />
-        <div className="board-wrap">
+        <div className="board-wrap" ref={wrapRef}>
           <RaceBoard
             race={race}
             packets={ctl.packets}
@@ -266,7 +287,21 @@ export function RaceScreen({ ctl }: { ctl: RaceController }) {
             packetNote={phase === 'build' ? planNote : null}
             moods={liveMoods ?? afterMoods}
             hint={coachHint}
+            pings={boardEvents.pings}
           />
+          <div className="board-flash" ref={flashRef} aria-hidden="true" />
+          {boardEvents.comments.length > 0 && (
+            <div className="commentary" role="status" aria-live="polite">
+              {boardEvents.comments.map((c) => (
+                <p key={c.id} className={`comment ev-${c.kind} ${c.mine ? 'mine' : ''}`}>
+                  <span className="comment-mic" aria-hidden="true">
+                    🎙
+                  </span>
+                  {c.text}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
         {!finished &&
           (ctl.offline ?? []).filter((id) => id !== me).map((id) => (
@@ -589,6 +624,25 @@ function TrapStatus({ ctl }: { ctl: RaceController }) {
 }
 
 /** when が true になったとき、key ごとに1回だけ fn を呼ぶ */
+/** 出来事の色（アイテムの色に合わせる。光の演出に使う。輪と吹き出しは styles.css の ev-* と同じ色） */
+const EVENT_COLORS: Record<BoardEventKind, string> = {
+  trap: '#22d3ee',
+  virusTrap: '#22d3ee',
+  signature: '#c4b5fd',
+  vpn: '#fbbf24',
+  shield: '#67e8f9',
+  virus: '#ff3b6b',
+  goal: '#4ade80',
+};
+
+function prefersReducedMotion(): boolean {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
 function useOnce(when: boolean, key: string, fn: () => void) {
   const done = useRef<string | null>(null);
   useEffect(() => {

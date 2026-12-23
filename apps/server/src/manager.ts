@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto';
 import {
+  CPU_BONUS_XP,
   MAX_LISTED_ROOMS,
+  ONLINE_ITEM_LIMIT_ON,
   ONLINE_SIGNATURES_PER_DAY,
   levelOf,
   xpForRank,
@@ -25,12 +27,15 @@ export interface ManagerLimits {
   /** 1つの接続元（IP アドレス）が roomWindowMs のあいだに作れるルームの数 */
   readonly roomsPerClient: number;
   readonly roomWindowMs: number;
+  /** オンライン対戦で、電子署名・VPN を選んで始められる1日の試合数（アカウントごと）。null なら制限なし（ゲストも選べる） */
+  readonly itemsPerDay: number | null;
 }
 
 export const DEFAULT_LIMITS: ManagerLimits = {
   maxRooms: 500,
   roomsPerClient: 5,
   roomWindowMs: 60_000,
+  itemsPerDay: ONLINE_ITEM_LIMIT_ON ? ONLINE_SIGNATURES_PER_DAY : null,
 };
 
 export class RoomManager {
@@ -102,6 +107,7 @@ export class RoomManager {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     } while (this.rooms.has(code));
     const store = this.store;
+    const perDay = this.limits.itemsPerDay;
     const room = new Room(
       code,
       this.opts,
@@ -112,10 +118,10 @@ export class RoomManager {
       {
         onFinish: (entries) => this.reward(entries),
         onMatchEnd: () => store?.countMatch(),
-        ...(store
+        ...(store && perDay !== null
           ? {
-              signaturesLeft: (userId: number) => store.signaturesLeft(userId, ONLINE_SIGNATURES_PER_DAY),
-              useSignature: (userId: number) => store.useSignature(userId, ONLINE_SIGNATURES_PER_DAY),
+              signaturesLeft: (userId: number) => store.signaturesLeft(userId, perDay),
+              useSignature: (userId: number) => store.useSignature(userId, perDay),
             }
           : {}),
       },
@@ -137,6 +143,20 @@ export class RoomManager {
         if (!user) continue;
         const level = levelOf(user.profile.xp).level;
         out.set(e.userId, { rank: e.rank, gained: 0, xp: user.profile.xp, levelBefore: level, levelAfter: level, note: e.skip });
+        continue;
+      }
+      if (e.cpu) {
+        // 自分とCPUだけの試合：CPU対戦と同じ量（対戦数・1位の回数には数えない）
+        const claimed = store.claimCpuBonus(e.userId, CPU_BONUS_XP);
+        if (!claimed) continue;
+        out.set(e.userId, {
+          kind: 'cpu',
+          rank: e.rank,
+          gained: claimed.gained,
+          xp: claimed.after.profile.xp,
+          levelBefore: levelOf(claimed.before.profile.xp).level,
+          levelAfter: levelOf(claimed.after.profile.xp).level,
+        });
         continue;
       }
       const result = store.addResult(e.userId, xpForRank(e.rank, e.players), e.rank === 1);

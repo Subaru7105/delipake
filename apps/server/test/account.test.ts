@@ -73,20 +73,15 @@ describe('UserStore', () => {
     expect(result.gained).toBe(10);
   });
 
-  it('CPU対戦のボーナスは日本時間の1日に1回だけ。対戦数・1位の回数には数えない', () => {
-    // 1970-01-01 23:00 JST の少し前
-    now = 14 * 3600_000 - 60_000;
+  it('CPU対戦の経験値は何回でも受け取れる。対戦数・1位の回数には数えない', () => {
     const { token } = store.create();
     const id = store.byToken(token)!.id;
     const first = store.claimCpuBonus(id, 15)!;
-    expect(first).toMatchObject({ gained: 15, already: false });
+    expect(first).toMatchObject({ gained: 15 });
     expect(first.after.profile).toMatchObject({ xp: 15, games: 0, wins: 0 });
     const again = store.claimCpuBonus(id, 15)!;
-    expect(again).toMatchObject({ gained: 0, already: true });
-    expect(again.after.profile.xp).toBe(15);
-    // 日本時間で日付が変わると、また受け取れる
-    now += 2 * 3600_000;
-    expect(store.claimCpuBonus(id, 15)!.after.profile.xp).toBe(30);
+    expect(again).toMatchObject({ gained: 15 });
+    expect(again.after.profile).toMatchObject({ xp: 30, games: 0, wins: 0 });
     expect(store.claimCpuBonus(999, 15)).toBeNull();
   });
 
@@ -265,7 +260,24 @@ describe('オンライン対戦の経験値', () => {
     expect(c.room.members[0]).toMatchObject({ name: a.profile.name, level: 1 });
   });
 
-  it('電子署名は誰でも選んでおけるが、試合で使えるのはアカウントの人だけで、始めると今日の残りが1つ減る', () => {
+  it('アイテムの回数は制限なし：ゲストも電子署名・VPN で始められ、今日の残りは送らない', () => {
+    const a = store.create();
+    const host = new Client(manager);
+    host.session.handle({ t: 'auth', token: a.token });
+    host.session.handle({ t: 'create', name: 'x' });
+    const guest = new Client(manager);
+    guest.session.handle({ t: 'join', code: host.room.code, name: 'ゲスト' });
+    expect(host.room.signaturesLeft).toBeUndefined();
+    host.session.handle({ t: 'setItem', item: 'vpn' });
+    guest.session.handle({ t: 'setItem', item: 'signature' });
+    host.session.handle({ t: 'start' });
+    expect(host.room.game!.vpnUsers).toEqual(['P1']);
+    expect(host.room.game!.signers).toEqual(['P2']);
+    expect(store.signaturesLeft(store.byToken(a.token)!.id, ONLINE_SIGNATURES_PER_DAY)).toBe(ONLINE_SIGNATURES_PER_DAY);
+  });
+
+  it('回数を付けたとき：電子署名は誰でも選んでおけるが、試合で使えるのはアカウントの人だけで、始めると今日の残りが1つ減る', () => {
+    manager = new RoomManager(OPTS, { itemsPerDay: ONLINE_SIGNATURES_PER_DAY }, Date.now, store);
     const a = store.create();
     const host = new Client(manager);
     host.session.handle({ t: 'auth', token: a.token });
@@ -305,7 +317,8 @@ describe('オンライン対戦の経験値', () => {
     expect(host.room.game!.vpnUsers).toEqual(['P3']);
   });
 
-  it('VPN も電子署名と同じ今日の残りを使う', () => {
+  it('回数を付けたとき：VPN も電子署名と同じ今日の残りを使う', () => {
+    manager = new RoomManager(OPTS, { itemsPerDay: ONLINE_SIGNATURES_PER_DAY }, Date.now, store);
     const a = store.create();
     const host = new Client(manager);
     host.session.handle({ t: 'auth', token: a.token });
@@ -319,7 +332,8 @@ describe('オンライン対戦の経験値', () => {
     expect(host.room.signaturesLeft).toBe(left - 1);
   });
 
-  it('今日の残りを使い切っていると、電子署名を選んでいても始めるときに検問へ戻る', () => {
+  it('回数を付けたとき：今日の残りを使い切っていると、電子署名を選んでいても始めるときに検問へ戻る', () => {
+    manager = new RoomManager(OPTS, { itemsPerDay: ONLINE_SIGNATURES_PER_DAY }, Date.now, store);
     const a = store.create();
     const id = store.byToken(a.token)!.id;
     const host = new Client(manager);
@@ -356,11 +370,11 @@ describe('オンライン対戦の経験値', () => {
     expect(store.daily(1)[0]!.matches).toBe(1);
   });
 
-  it('アカウントが1人だけの試合（相手がゲストやCPU）では、経験値はたまらない', () => {
+  it('アカウントが1人だけの試合（相手がゲストやCPU）では、CPU対戦と同じ経験値が付く（対戦数には数えない）', () => {
     const a = store.create();
     const [ca] = playMatch([a.token, null]);
-    expect(ca!.rewards).toEqual([]);
-    expect(store.byToken(a.token)!.profile.games).toBe(0);
+    expect(ca!.rewards).toMatchObject([{ kind: 'cpu', gained: CPU_BONUS_XP }]);
+    expect(store.byToken(a.token)!.profile).toMatchObject({ xp: CPU_BONUS_XP, games: 0 });
   });
 
   it('試合の途中で退出した人には、経験値を渡さない', () => {
@@ -372,13 +386,13 @@ describe('オンライン対戦の経験値', () => {
     expect(store.byToken(c.token)!.profile.games).toBe(0);
   });
 
-  it('何もしなかった人は経験値の対象にならず、操作したアカウントの人が2人そろわなければ誰にも付かない', () => {
+  it('何もしなかった人は経験値の対象にならず、操作したアカウントの人が2人そろわなければ順位の分は付かない（CPU対戦と同じ量だけ）', () => {
     // 1人で2つのアカウントを使い、片方を放置して稼ぐ形
     const [a, b] = [store.create(), store.create()];
     const [ca, cb] = playMatch([a.token, b.token], undefined, [1]);
-    expect(ca!.rewards).toMatchObject([{ gained: 0, note: 'solo' }]);
+    expect(ca!.rewards).toMatchObject([{ kind: 'cpu', gained: CPU_BONUS_XP }]);
     expect(cb!.rewards).toMatchObject([{ gained: 0, note: 'inactive' }]);
-    expect(store.byToken(a.token)!.profile).toMatchObject({ xp: 0, games: 0 });
+    expect(store.byToken(a.token)!.profile).toMatchObject({ xp: CPU_BONUS_XP, games: 0 });
     expect(store.byToken(b.token)!.profile).toMatchObject({ xp: 0, games: 0 });
   });
 
@@ -479,13 +493,13 @@ describe('アカウントの HTTP API', () => {
     expect((await call('/api/me', { token })).status).toBe(401);
   });
 
-  it('CPU対戦のボーナスは鍵が要り、2回目は0で cpu_done', async () => {
+  it('CPU対戦の経験値は鍵が要り、すぐにもう一度受け取ろうとすると0で cpu_wait', async () => {
     const { token } = (await call('/api/account', { method: 'POST' })).body as unknown as AccountSession;
     expect((await call('/api/me/cpu-bonus', { method: 'POST' })).status).toBe(401);
     const first = await call('/api/me/cpu-bonus', { method: 'POST', token });
     expect(first.body).toEqual({ gained: CPU_BONUS_XP, xp: CPU_BONUS_XP, levelBefore: 1, levelAfter: 1 });
     const again = await call('/api/me/cpu-bonus', { method: 'POST', token });
-    expect(again.body).toEqual({ gained: 0, xp: CPU_BONUS_XP, levelBefore: 1, levelAfter: 1, note: 'cpu_done' });
+    expect(again.body).toEqual({ gained: 0, xp: CPU_BONUS_XP, levelBefore: 1, levelAfter: 1, note: 'cpu_wait' });
   });
 
   it('開発者のユーザIDに載っている人だけ、プロフィールに dev が付く', async () => {

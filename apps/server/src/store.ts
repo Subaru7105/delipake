@@ -12,7 +12,7 @@ import { dailyXp, jstDay, type AccountProfile, type AccountSession, type RewardN
  * - 最後に来た日（last_seen）で、アクティブユーザー数を数える
  * - 管理ページのグラフのため、日本時間の日ごとに「来た人」（activity）と「オンライン対戦の数」（match_days）を数える
  * - 経験値の1日の上限のため、日本時間の日付（xp_day）と、その日に経験値の対象になった試合数（xp_day_games）を持つ
- * - CPU対戦のボーナスを最後に受け取った日本時間の日付（cpu_bonus_day）を持つ（1日1回）
+ * - CPU対戦の経験値を最後に受け取った日本時間の日付（cpu_bonus_day）を持つ（今は記録だけ。以前は1日1回の判定に使った）
  */
 
 /** 引継ぎコードの文字（読み間違えやすい 0/O, 1/I/L を除く）。4文字×3組＝12文字 */
@@ -38,12 +38,11 @@ export interface RecordedResult {
   readonly note?: Extract<RewardNote, 'half' | 'capped'>;
 }
 
-/** CPU対戦のボーナスを受け取ったときの返事。今日もう受け取っていたら gained は0で already が true */
+/** CPU対戦の経験値を受け取ったときの返事 */
 export interface ClaimedBonus {
   readonly before: StoredUser;
   readonly after: StoredUser;
   readonly gained: number;
-  readonly already: boolean;
 }
 
 /** 日本時間の1日の数字（管理ページのグラフ用） */
@@ -258,8 +257,8 @@ export class UserStore {
   }
 
   /**
-   * CPU対戦のボーナスを渡す（日本時間の1日に1回。今日もう渡していたら足さない）。
-   * 対戦数・1位の回数には数えない（プロフィールの成績はオンライン対戦だけ）
+   * CPU対戦の経験値を渡す（何回でも。間隔の制限は API の側で見る）。
+   * 対戦数・1位の回数には数えない（プロフィールの成績は人と遊んだオンライン対戦だけ）
    */
   claimCpuBonus(id: number, amount: number): ClaimedBonus | null {
     return this.db.transaction((): ClaimedBonus | null => {
@@ -268,9 +267,8 @@ export class UserStore {
       const now = this.now();
       const day = jstDay(now);
       const before = toUser(row);
-      if (row.cpu_bonus_day === day) return { before, after: before, gained: 0, already: true };
       this.db.prepare('UPDATE users SET xp = xp + ?, last_seen = ?, cpu_bonus_day = ? WHERE id = ?').run(amount, now, day, id);
-      return { before, after: this.byId(id)!, gained: amount, already: false };
+      return { before, after: this.byId(id)!, gained: amount };
     })();
   }
 

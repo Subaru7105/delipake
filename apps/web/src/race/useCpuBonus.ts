@@ -15,8 +15,8 @@ export function rankIn(ranking: readonly (readonly PlayerId[])[] | null, me: Pla
 }
 
 /**
- * CPU対戦が最後まで終わったら、1日1回のボーナスを受け取り、結果画面に出す経験値を返す。
- * 同じ試合で2回は受け取りに行かない（今日もう受け取っていれば、0と理由が返る）
+ * CPU対戦が最後まで終わったら、経験値を受け取り（何回でも）、結果画面に出す経験値を返す。
+ * 同じ試合で2回は受け取りに行かない（前の受け取りからすぐだと、0と理由が返る）
  */
 export function useCpuBonus(ctl: RaceController | null, enabled: boolean): MatchReward | null {
   const [got, setGot] = useState<{ readonly race: RaceState; readonly reward: MatchReward } | null>(null);

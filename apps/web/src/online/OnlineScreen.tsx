@@ -2,6 +2,7 @@ import {
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
   MIN_PLAYERS,
+  ONLINE_ITEM_LIMIT_ON,
   levelOf,
   type PublicRoomView,
   type RoomView,
@@ -321,7 +322,9 @@ function WaitingRoom(props: {
     saveCpuSetup({ bots: bots.length, timer, item: myItem });
     props.onLocalStart(view.members.length, timer, myItem);
   };
-  const signatureNote = cpuOnly
+  const signatureNote = !ONLINE_ITEM_LIMIT_ON
+    ? '何回でも使える'
+    : cpuOnly
     ? 'CPUだけなら何回でも使える'
     : left === undefined
       ? 'アカウントで入った人だけ使える（ゲストは検問になる）'

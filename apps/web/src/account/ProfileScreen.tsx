@@ -11,7 +11,7 @@ const PROFILE_XP_DELAY_MS = 350;
 
 /**
  * プロフィール：名前（最初は自動で決まる。変えられる）・ユーザID・レベルと経験値・成績・引継ぎコード。
- * 経験値はオンライン対戦の順位でたまる（CPU対戦は1日1回のボーナス）。
+ * 経験値はオンライン対戦の順位でたまる（CPU対戦は1試合ごとに決まった量）。
  * 前にこの画面を見たときから増えた分は、バーを前の長さから伸ばして見せる。
  */
 export function ProfileScreen({ onBack }: { onBack: () => void }) {
@@ -83,7 +83,7 @@ function ProfileBody({ profile }: { profile: Extract<ReturnType<typeof useAccoun
           </span>
         </div>
         <p className="hint small">
-          経験値は、アカウントの2人以上で遊んだオンライン対戦の順位でたまります。CPU対戦は、最後まで遊ぶと1日1回 +{CPU_BONUS_XP} EXP のボーナスがもらえます。
+          経験値は、アカウントの2人以上で遊んだオンライン対戦の順位でたまります。CPU対戦（自分とCPUだけのオンライン対戦も）は、最後まで遊ぶたびに +{CPU_BONUS_XP} EXP もらえます。
         </p>
       </section>
 

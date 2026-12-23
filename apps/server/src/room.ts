@@ -81,7 +81,9 @@ export interface FinishEntry {
   /** 試合の人数（CPUの席を含む） */
   readonly players: number;
   /** 経験値を渡さない理由（あれば、記録せず0として知らせるだけ） */
-  readonly skip?: 'inactive' | 'solo';
+  readonly skip?: 'inactive';
+  /** 操作したアカウントの人が2人そろわない試合（自分とCPUだけなど）。順位ではなく、CPU対戦と同じ経験値を渡す */
+  readonly cpu?: true;
 }
 
 export interface RoomHooks {
@@ -163,8 +165,6 @@ export class Room {
   private disposed = false;
   /** 公開ルームは「公開ルームを探す」の一覧に出る */
   private visibility: RoomVisibility = 'private';
-  /** 今の試合を、アカウントで入った人が何人で始めたか（経験値を渡すかどうかに使う） */
-  private accountsAtStart = 0;
   /** 常駐CPUが開いた部屋で、まだ試合を始めていない（ホストはCPU。人が入ると autoStartMs 後に自動で始まる） */
   private resident = false;
   private autoStartAt: number | null = null;
@@ -326,7 +326,10 @@ export class Room {
     return { ok: true, value: null };
   }
 
-  /** 試合を始めるときのアイテム：CPUは性格のまま。人は電子署名か VPN を選んでいれば今日の分を1つ使い（2つで共通の回数）、残っていなければ検問に戻す */
+  /**
+   * 試合を始めるときのアイテム：CPUは性格のまま。人は選んだまま。
+   * 回数の制限があるとき（useSignature がある）だけ、電子署名か VPN を選んだ人は今日の分を1つ使い（2つで共通の回数）、残っていなければ・ゲストなら検問に戻す
+   */
   private itemsAtStart(): Record<PlayerId, RaceItem> {
     const items: Record<PlayerId, RaceItem> = {};
     for (const m of this.members) {
@@ -335,7 +338,8 @@ export class Room {
         continue;
       }
       if (!m.item || m.item === 'trap') continue;
-      if (m.account && this.hooks.useSignature?.(m.account.userId)) items[m.playerId] = m.item;
+      const use = this.hooks.useSignature;
+      if (!use || (m.account && use(m.account.userId))) items[m.playerId] = m.item;
       else delete m.item;
     }
     return items;
@@ -462,7 +466,6 @@ export class Room {
     this.game = createStandardRace(this.members.map((m) => m.playerId), undefined, Math.floor(Math.random() * 2 ** 31), this.itemsAtStart());
     this.execution = null;
     this.clearLobbyTimer();
-    this.accountsAtStart = this.humans().filter((m) => m.account).length;
     // 始める時点でつないでいない人（再戦のとき）は、最初からCPUが代わりに操作する
     for (const m of this.humans()) {
       this.cancelTakeover(m);
@@ -666,7 +669,7 @@ export class Room {
    * 自分で操作したターンが少ない人、操作したアカウントの人が2人そろわない試合では、0として知らせるだけ（記録しない）
    */
   private reward(state: RaceState): void {
-    if (!this.hooks.onFinish || this.accountsAtStart < MIN_ACCOUNTS_FOR_XP) return;
+    if (!this.hooks.onFinish) return;
     const rankOf = new Map<PlayerId, number>();
     let place = 1;
     for (const group of state.ranking ?? []) {
@@ -679,14 +682,15 @@ export class Room {
       const turns = m.activeTurns?.size ?? 0;
       return turns >= MIN_ACTIVE_TURNS || (!!m.finishedSelf && turns > 0);
     };
-    // 操作したアカウントの人が2人そろわなければ、誰にも渡さない（1人で複数のアカウントを使い、片方を放置して稼げないように）
+    // 操作したアカウントの人が2人そろわなければ、順位ではなくCPU対戦と同じ経験値にする（1人で複数のアカウントを使い、片方を放置して順位の分を稼げないように）
     const solo = this.humans().filter((m) => m.account && active(m)).length < MIN_ACCOUNTS_FOR_XP;
     const eligible = this.humans().filter((m) => m.account && rankOf.has(m.playerId) && (m.finishedSelf || (!m.cpu && !m.left)));
     if (eligible.length === 0) return;
     const rewards = this.hooks.onFinish(
       eligible.map((m) => {
-        const skip = !active(m) ? 'inactive' : solo ? 'solo' : undefined;
-        return { userId: m.account!.userId, rank: rankOf.get(m.playerId)!, players, ...(skip ? { skip } : {}) };
+        const base = { userId: m.account!.userId, rank: rankOf.get(m.playerId)!, players };
+        if (!active(m)) return { ...base, skip: 'inactive' as const };
+        return solo ? { ...base, cpu: true as const } : base;
       }),
     );
     for (const m of eligible) {

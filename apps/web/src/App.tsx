@@ -42,7 +42,7 @@ export function App() {
   const cpu = useRaceGame();
   // タイトルの「募集中の部屋」から入るとき
   const [autoStart, setAutoStart] = useState<OnlineAutoStart | null>(null);
-  // CPU対戦を最後まで遊んだら、1日1回の経験値ボーナス（アカウントがあるオンライン版だけ）
+  // CPU対戦を最後まで遊んだら、そのたびに経験値（アカウントがあるオンライン版だけ）
   const cpuReward = useCpuBonus(mode === 'cpu' && !cpu.controller?.practice ? cpu.controller : null, ONLINE_ENABLED);
   // CPU対戦の再読み込みボタンで読み込み直したときは、タイトルを挟まずに続きから再開する
   // （オンライン対戦は、保存してある参加情報で自動でつなぎ直す）

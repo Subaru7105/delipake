@@ -110,7 +110,7 @@ export async function renameAccount(name: string): Promise<void> {
 }
 
 /**
- * CPU対戦を最後まで遊んだボーナスを受け取る（日本時間の1日に1回。2回目からは gained が0で note が 'cpu_done'）。
+ * CPU対戦を最後まで遊んだ経験値を受け取る（何回でも。前の受け取りからすぐだと gained が0で note が 'cpu_wait'）。
  * アカウントがない・つながらないときは null
  */
 export async function claimCpuBonus(): Promise<CpuBonus | null> {

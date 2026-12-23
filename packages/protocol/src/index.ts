@@ -20,10 +20,13 @@ export const RACE_BOTS: readonly { readonly name: string; readonly aggression: n
 ];
 
 /**
- * オンライン対戦で、アイテムに電子署名を選んで始められる試合数（アカウントごと、日本時間の1日あたり）。
- * 試合が始まった時点で1回分を使う（素通りしなくても数える）。CPU対戦は回数の制限なし
+ * オンライン対戦で、アイテムに電子署名か VPN を選んで始められる試合数（アカウントごと、日本時間の1日あたり）。
+ * 試合が始まった時点で1回分を使う（素通りしなくても数える）。CPU対戦は回数の制限なし。
+ * いまは使わない（ONLINE_ITEM_LIMIT_ON が false）。遊ぶ人が増えたら、また回数を付けるときの値
  */
 export const ONLINE_SIGNATURES_PER_DAY = 3;
+/** オンライン対戦のアイテムに回数の制限を付けるか。ある程度ユーザ数が増えるまでは付けない（だれでも何回でも選べる。ゲストも） */
+export const ONLINE_ITEM_LIMIT_ON = false;
 
 /**
  * フェーズの時間（ミリ秒）。CPU対戦（web）とオンライン対戦（server）で同じ値を使う。
@@ -230,16 +233,18 @@ export interface AccountSession {
  * - half：今日の試合数が多いので半分（XP_FULL_GAMES_PER_DAY を超えた）
  * - capped：今日の上限に達したので0（XP_HALF_GAMES_PER_DAY を超えた。試合数・1位の回数は数える）
  * - inactive：自分で操作したターンが少なかったので0（試合数にも数えない）
- * - solo：自分で操作したアカウントの人が2人そろわなかったので0（試合数にも数えない）
- * - cpu_done：CPU対戦のボーナスは今日もう受け取ったので0
+ * - cpu_wait：CPU対戦の経験値を、前の受け取りからすぐにまた受け取ろうとしたので0（CPU_XP_MIN_INTERVAL_MS）
  */
-export type RewardNote = 'half' | 'capped' | 'inactive' | 'solo' | 'cpu_done';
+export type RewardNote = 'half' | 'capped' | 'inactive' | 'cpu_wait';
 
 /**
- * CPU対戦のボーナス：最後まで遊ぶと、日本時間の1日に1回だけもらえる経験値（順位に関係なく同じ）。
+ * CPU対戦の経験値：最後まで遊ぶたびにもらえる（回数の制限なし。順位に関係なく同じ）。
+ * 自分とCPUだけのオンライン対戦（アカウントの人が2人そろわない試合）も同じ量。
  * CPU対戦は端末の中だけで動き、サーバーは結果を確かめられないので、順位では変えず、量もオンライン対戦の最下位（10）に近い少なめにする
  */
 export const CPU_BONUS_XP = 15;
+/** 端末の中のCPU対戦の経験値は、前に受け取ってからこの時間がたつまで受け取れない（連打で稼げないように。1試合はこれより長い） */
+export const CPU_XP_MIN_INTERVAL_MS = 30_000;
 
 /** CPU対戦のボーナスを受け取ったときの返事（POST /api/me/cpu-bonus） */
 export interface CpuBonus {
@@ -247,13 +252,13 @@ export interface CpuBonus {
   readonly xp: number;
   readonly levelBefore: number;
   readonly levelAfter: number;
-  /** 今日もう受け取っていたら 'cpu_done'（gained は0） */
-  readonly note?: 'cpu_done';
+  /** 前の受け取りから時間がたっていなければ 'cpu_wait'（gained は0） */
+  readonly note?: 'cpu_wait';
 }
 
 /** 試合でもらった経験値 */
 export interface MatchReward {
-  /** CPU対戦のボーナスなら 'cpu'（オンライン対戦は付けない） */
+  /** CPU対戦の経験値なら 'cpu'（自分とCPUだけのオンライン対戦も） */
   readonly kind?: 'cpu';
   readonly rank: number;
   readonly gained: number;
@@ -267,7 +272,7 @@ export interface MatchReward {
 
 /**
  * 順位ごとの経験値（人数別。CPUの席も人数に数える）。
- * 同着は上の順位の値。アカウントで入った人が2人以上いる試合だけ（CPUだけを相手に稼げないように）
+ * 同着は上の順位の値。操作したアカウントの人が2人以上いる試合だけ（足りなければ CPU_BONUS_XP）
  */
 export const XP_BY_RANK: Readonly<Record<number, readonly number[]>> = {
   2: [20, 10],

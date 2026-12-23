@@ -197,7 +197,7 @@ test('CPUだけで始めると、部屋を抜けて端末の中のCPU対戦に�
   await expect(page.getByRole('timer')).toContainText(/部屋が閉じるまで \d+:\d\d/);
   // CPUだけなら、電子署名は回数なしで使える（アイテムは自分の枠の詳細で選ぶ）
   await page.locator('.players.lobby [data-kind=you]').click();
-  await expect(page.getByRole('dialog').getByRole('button', { name: /電子署名/ })).toContainText('CPUだけなら何回でも使える');
+  await expect(page.getByRole('dialog').getByRole('button', { name: /電子署名/ })).toContainText('何回でも使える');
   await page.getByRole('button', { name: 'OK' }).click();
   await page.getByRole('button', { name: 'CPUと対戦開始' }).click();
   await expect(page.locator('.phase-panel.tone-build')).toBeVisible({ timeout: 15_000 });

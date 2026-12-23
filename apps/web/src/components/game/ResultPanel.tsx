@@ -1,6 +1,6 @@
 import { RoomCountdown } from '../../online/RoomCountdown';
 import type { PlayerId } from '@delipake/core';
-import { CPU_BONUS_XP, levelOf, MIN_ACTIVE_TURNS, XP_FULL_GAMES_PER_DAY, XP_HALF_GAMES_PER_DAY, type MatchReward, type RewardNote } from '@delipake/protocol';
+import { levelOf, MIN_ACTIVE_TURNS, XP_FULL_GAMES_PER_DAY, XP_HALF_GAMES_PER_DAY, type MatchReward, type RewardNote } from '@delipake/protocol';
 import { XpBar } from '../../account/XpBar';
 import { useAnimatedXp } from '../../account/xpAnim';
 import { playerStyle } from '../../theme';
@@ -11,7 +11,7 @@ export function ResultPanel(props: {
   me: PlayerId | null;
   onRestart: (() => void) | null;
   waitingText: string | undefined;
-  /** この試合でもらった経験値（オンライン対戦で、アカウントで遊んだとき。CPU対戦は1日1回のボーナス） */
+  /** この試合でもらった経験値（アカウントで遊んだとき。CPU対戦・自分とCPUだけの試合は CPU_BONUS_XP） */
   reward?: MatchReward | null;
   onQuit: () => void;
   /** ルームが閉じる時刻（オンライン対戦の再戦待ち） */
@@ -58,8 +58,7 @@ const REWARD_NOTES: Record<RewardNote, string> = {
   half: `今日は${XP_FULL_GAMES_PER_DAY}試合を超えたので、経験値は半分です`,
   capped: `今日の経験値は上限（${XP_HALF_GAMES_PER_DAY}試合）に達しました。試合数と1位の回数は記録されます`,
   inactive: `自分で操作したターンが${MIN_ACTIVE_TURNS}回に届かなかったので、経験値は付きません`,
-  solo: '自分で操作したアカウントの人が2人そろわなかったので、経験値は付きません',
-  cpu_done: `CPU対戦のボーナスは、今日はもう受け取りました。明日また +${CPU_BONUS_XP} EXP もらえます`,
+  cpu_wait: 'CPU対戦の経験値は、少し時間をおいてから受け取れます',
 };
 
 /** 結果が出てから、バーが伸び始めるまでの間（順位を先に見てもらう） */
@@ -77,7 +76,7 @@ function RewardBox({ reward }: { reward: MatchReward }) {
   const done = shown >= reward.xp;
   const finalLv = levelOf(reward.xp);
   const summary =
-    `${reward.kind === 'cpu' ? '今日のCPU対戦ボーナス ' : ''}経験値 +${reward.gained}。` +
+    `${reward.kind === 'cpu' ? 'CPU対戦 ' : ''}経験値 +${reward.gained}。` +
     (reward.levelAfter > reward.levelBefore ? `レベルアップ、レベル${reward.levelAfter}。` : `レベル${reward.levelAfter}。`) +
     `次のレベルまで あと${finalLv.need - finalLv.into}。`;
   return (
@@ -85,7 +84,7 @@ function RewardBox({ reward }: { reward: MatchReward }) {
       <p className="sr-only" role="status">
         {summary}
       </p>
-      {reward.kind === 'cpu' && <div className="reward-kind" aria-hidden="true">今日のCPU対戦ボーナス</div>}
+      {reward.kind === 'cpu' && <div className="reward-kind" aria-hidden="true">CPU対戦の経験値</div>}
       <div className="reward-head" aria-hidden="true">
         <span className="reward-gain">+{shown - from} EXP</span>
         <span className="reward-level" key={up ? 'up' : 'lv'}>

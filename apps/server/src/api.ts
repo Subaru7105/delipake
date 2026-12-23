@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { CPU_BONUS_XP, levelOf, type AccountProfile, type AccountSession, type CpuBonus } from '@delipake/protocol';
+import { CPU_BONUS_XP, CPU_XP_MIN_INTERVAL_MS, levelOf, type AccountProfile, type AccountSession, type CpuBonus } from '@delipake/protocol';
 import type { ErrorMonitor } from './errors.js';
 import { WindowLimiter } from './limits.js';
 import type { UserStore } from './store.js';
@@ -64,6 +64,8 @@ export function createApiHandler(
   const limits = { ...DEFAULT_API_LIMITS, ...opts.limits };
   const accounts = new WindowLimiter(limits.accountsPerClient, limits.windowMs);
   const transfers = new WindowLimiter(limits.transfersPerClient, limits.windowMs);
+  /** CPU対戦の経験値は、アカウントごとに CPU_XP_MIN_INTERVAL_MS に1回まで */
+  const cpuClaims = new WindowLimiter(1, CPU_XP_MIN_INTERVAL_MS);
   const errorReports = new WindowLimiter(limits.errorsPerClient, limits.windowMs);
   const devIds = new Set(opts.devUserIds ?? []);
   /** 本人に返すプロフィール（開発者なら dev を付ける） */
@@ -93,13 +95,17 @@ export function createApiHandler(
     }
     if (path === '/api/me/cpu-bonus' && method === 'POST') {
       const user = authorize(req);
+      // 連打で稼げないように、前の受け取りから CPU_XP_MIN_INTERVAL_MS たつまでは0
+      if (!cpuClaims.take(String(user.id))) {
+        const level = levelOf(user.profile.xp).level;
+        return [200, { gained: 0, xp: user.profile.xp, levelBefore: level, levelAfter: level, note: 'cpu_wait' } satisfies CpuBonus];
+      }
       const claimed = store.claimCpuBonus(user.id, CPU_BONUS_XP)!;
       const bonus: CpuBonus = {
         gained: claimed.gained,
         xp: claimed.after.profile.xp,
         levelBefore: levelOf(claimed.before.profile.xp).level,
         levelAfter: levelOf(claimed.after.profile.xp).level,
-        ...(claimed.already ? { note: 'cpu_done' as const } : {}),
       };
       return [200, bonus];
     }

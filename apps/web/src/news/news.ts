@@ -17,6 +17,17 @@ export interface NewsItem {
 
 export const NEWS: readonly NewsItem[] = [
   {
+    id: '2026-12-23-cpu-xp-items',
+    date: '2026-12-23',
+    tag: 'change',
+    title: 'CPU対戦の経験値が毎回もらえます。アイテムは何回でも',
+    body: [
+      'CPU対戦を最後まで遊ぶと、1日1回ではなく、毎回 +15 EXP もらえるようになりました。自分とCPUだけのオンライン対戦も同じです。',
+      '電子署名と VPN の「1日3回まで」をなくしました。しばらくの間、だれでも何回でも選べます。',
+    ],
+    online: true,
+  },
+  {
     id: '2026-12-23-resident-cpu',
     date: '2026-12-23',
     tag: 'new',

@@ -25,6 +25,7 @@ import { BUILD_MS, ROUTE_MS, useRaceGame } from './race/useRaceGame';
 import { useCpuBonus } from './race/useCpuBonus';
 import { loadCpuGame, type CpuSave } from './race/cpuSave';
 import { takeReloadResume, useNoPullToRefresh } from './components/pageReload';
+import { useCalmMusic } from './feel/music';
 
 type Mode = 'title' | 'tutorial' | 'cpuSetup' | 'cpu' | 'online' | 'profile';
 
@@ -40,6 +41,8 @@ export function App() {
     ONLINE_ENABLED && (inviteCode() || loadSession()) ? 'online' : tutorialSeen() ? 'title' : 'tutorial',
   );
   const cpu = useRaceGame();
+  // タイトル・チュートリアル・準備画面などでは、対戦曲の落ち着いた版を流す（対戦の画面の間は、その画面の曲が優先）
+  useCalmMusic(true);
   // タイトルの「募集中の部屋」から入るとき
   const [autoStart, setAutoStart] = useState<OnlineAutoStart | null>(null);
   // CPU対戦を最後まで遊んだら、そのたびに経験値（アカウントがあるオンライン版だけ）

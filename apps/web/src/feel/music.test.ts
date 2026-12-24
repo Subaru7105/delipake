@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eighthNotes, finaleNotes, LOOP_EIGHTHS } from './music';
+import { calmEighthNotes, eighthNotes, finaleNotes, LOOP_EIGHTHS } from './music';
 
 const all = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => eighthNotes(from + i));
 
@@ -29,6 +29,31 @@ describe('対戦の BGM の譜面', () => {
         expect(n.freq).toBeLessThan(4000);
       }
     }
+  });
+});
+
+describe('落ち着いた版（タイトル・チュートリアル）の譜面', () => {
+  const calm = Array.from({ length: LOOP_EIGHTHS }, (_, k) => calmEighthNotes(k));
+  const melodyAt = (k: number) => calm[k]!.filter((n) => n.kind === 'tone' && n.gain === 0.075);
+
+  it('8小節で一回りし、キック・スネアは鳴らさない', () => {
+    for (let k = 0; k < LOOP_EIGHTHS; k++) expect(calmEighthNotes(k + LOOP_EIGHTHS)).toEqual(calm[k]);
+    expect(calm.flat().filter((n) => n.kind === 'kick' || n.kind === 'snare')).toEqual([]);
+  });
+
+  it('メロディは対戦曲と同じ音で前半4小節だけ。ハイハットは後半4小節の裏拍だけ', () => {
+    for (let k = 0; k < LOOP_EIGHTHS; k++) {
+      const battle = eighthNotes(k).filter((n) => n.kind === 'tone' && n.wave === 'square' && n.gain === 0.05);
+      expect(melodyAt(k).map((n) => n.kind === 'tone' && n.freq)).toEqual(battle.map((n) => n.kind === 'tone' && n.freq));
+    }
+    const hats = calm.map((ns) => ns.filter((n) => n.kind === 'hat').length);
+    expect(hats.slice(0, 32).every((h) => h === 0)).toBe(true);
+    expect(hats.slice(32).filter((h) => h > 0)).toHaveLength(16);
+  });
+
+  it('和音（パッド）はゆっくり立ち上がる', () => {
+    const pads = calm[0]!.filter((n) => n.kind === 'tone' && (n.attack ?? 0) >= 0.3);
+    expect(pads).toHaveLength(3);
   });
 });
 

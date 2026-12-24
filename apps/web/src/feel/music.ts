@@ -7,6 +7,7 @@ import { getFeelSettings, musicOutput, subscribeFeel } from './feel';
  * 8小節で一回り（前半4小節はメロディあり、後半4小節はメロディなしで聞き疲れしにくくする）。
  * 少し先（LOOKAHEAD 秒）までの音を前もって予約していく。
  * 試合が終わったら、フィナーレ（約6秒）を1回だけ鳴らす（1位は明るいファンファーレ、それ以外は温かい締め）。
+ * タイトル・チュートリアルなど対戦の外では、同じ曲の落ち着いた版（96BPM・ドラムなし・柔らかい音色）を流す。
  */
 
 /** 8分音符の長さ（秒）。120BPM */
@@ -15,7 +16,16 @@ export const EIGHTH = 0.25;
 export const LOOP_EIGHTHS = 64;
 
 export type MusicNote =
-  | { readonly kind: 'tone'; readonly at: number; readonly freq: number; readonly dur: number; readonly wave: OscillatorType; readonly gain: number }
+  | {
+      readonly kind: 'tone';
+      readonly at: number;
+      readonly freq: number;
+      readonly dur: number;
+      readonly wave: OscillatorType;
+      readonly gain: number;
+      /** 立ち上がりの秒（なければ 0.005 秒ではっきり鳴らす） */
+      readonly attack?: number;
+    }
   | { readonly kind: 'kick' | 'snare' | 'hat' | 'crash'; readonly at: number; readonly gain: number };
 
 const hz = (semisFromA4: number): number => 440 * 2 ** (semisFromA4 / 12);
@@ -64,6 +74,48 @@ export function eighthNotes(k: number): MusicNote[] {
     out.push({ kind: 'tone', at: 0, freq: hz(m), dur: 0.2, wave: 'square', gain: 0.05 });
     out.push({ kind: 'tone', at: 0, freq: hz(m) * 2, dur: 0.12, wave: 'sine', gain: 0.02 });
   }
+  return out;
+}
+
+// ---------- 落ち着いた版（タイトル・チュートリアル） ----------
+
+/** 落ち着いた版の8分音符の長さ（秒）。96BPM */
+export const CALM_EIGHTH = 60 / 96 / 2;
+const CALM_BAR = CALM_EIGHTH * 8;
+
+/**
+ * 落ち着いた版の k 番目の8分音符で鳴らす音。対戦曲と同じコード・メロディで、ドラムを抜いて柔らかくする。
+ * パッド（小節いっぱいの和音）・2分音符のベース・余韻の長いアルペジオ・三角波のメロディとこだま。
+ * 前半4小節はメロディ、後半4小節はメロディの代わりに小さなハイハットを裏拍に。
+ */
+export function calmEighthNotes(k: number): MusicNote[] {
+  const i = ((k % LOOP_EIGHTHS) + LOOP_EIGHTHS) % LOOP_EIGHTHS;
+  const bar = Math.floor(i / 8) % 4;
+  const pos = i % 8;
+  const withMelody = i < LOOP_EIGHTHS / 2;
+  const [root, notes] = CHORDS[bar]!;
+  const out: MusicNote[] = [];
+  const t = (semis: number, dur: number, wave: OscillatorType, gain: number, attack: number, at = 0): MusicNote => ({
+    kind: 'tone',
+    at,
+    freq: hz(semis),
+    dur,
+    wave,
+    gain,
+    attack,
+  });
+  if (pos === 0) {
+    for (const n of notes) out.push(t(root + 24 + n, CALM_BAR * 1.1, 'sine', 0.035, 0.35));
+    out.push(t(root, (CALM_BAR / 2) * 0.95, 'sine', 0.2, 0.02));
+  }
+  if (pos === 4) out.push(t(root + 7, (CALM_BAR / 2) * 0.95, 'sine', 0.16, 0.02));
+  out.push(t(root + 36 + [notes[0]!, notes[1]!, notes[2]!, notes[1]! + 12][pos % 4]!, 0.5, 'triangle', 0.035, 0.01));
+  const m = withMelody ? MELODY[bar]![pos] : null;
+  if (m !== null && m !== undefined) {
+    out.push(t(m, 0.45, 'triangle', 0.075, 0.015));
+    out.push(t(m, 0.4, 'triangle', 0.025, 0.015, CALM_EIGHTH * 1.5));
+  }
+  if (!withMelody && pos % 2 === 1) out.push({ kind: 'hat', at: 0, gain: 0.02 });
   return out;
 }
 
@@ -132,15 +184,31 @@ interface Voice {
   readonly noise: AudioBuffer;
 }
 
+/** 流す曲：対戦の BGM／落ち着いた版 */
+export type MusicTrack = 'battle' | 'calm';
+
+const SCORES: Record<MusicTrack, { readonly notes: (k: number) => MusicNote[]; readonly eighth: number }> = {
+  battle: { notes: eighthNotes, eighth: EIGHTH },
+  calm: { notes: calmEighthNotes, eighth: CALM_EIGHTH },
+};
+
 interface Session extends Voice {
+  readonly track: MusicTrack;
   readonly timer: ReturnType<typeof setInterval>;
   k: number;
   next: number;
 }
 
 let session: Session | null = null;
-/** 対戦の画面が BGM を求めているか */
-let wanted = false;
+/** 対戦の外の画面で流す曲（アプリが決める） */
+let base: MusicTrack | null = null;
+/** 対戦の画面がある間は、その画面が決める（'silent' は何も流さない：一時停止中・試合のあとのフィナーレ） */
+let override: MusicTrack | 'silent' | null = null;
+
+function wantedTrack(): MusicTrack | null {
+  if (override) return override === 'silent' ? null : override;
+  return base;
+}
 let noiseCache: { ctx: AudioContext; buf: AudioBuffer } | null = null;
 
 function noiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -162,7 +230,9 @@ function play(s: Voice, n: MusicNote, t: number): void {
     osc.type = n.wave;
     osc.frequency.setValueAtTime(n.freq, at);
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(n.gain, at + 0.005);
+    // ゆっくり立ち上げる音（パッドなど）は直線で上げる（指数だと最後に急に大きくなる）
+    if (n.attack && n.attack > 0.005) g.gain.linearRampToValueAtTime(n.gain, at + n.attack);
+    else g.gain.exponentialRampToValueAtTime(n.gain, at + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0001, at + n.dur);
     osc.connect(g);
     osc.start(at);
@@ -225,10 +295,11 @@ function tick(): void {
   if (!s) return;
   // 端末が音を止めていた間（iOS の解除前など）に遅れた分は、今から鳴らし直す
   if (s.next < s.ctx.currentTime) s.next = s.ctx.currentTime + 0.05;
+  const score = SCORES[s.track];
   while (s.next < s.ctx.currentTime + LOOKAHEAD) {
-    for (const n of eighthNotes(s.k)) play(s, n, s.next);
+    for (const n of score.notes(s.k)) play(s, n, s.next);
     s.k += 1;
-    s.next += EIGHTH;
+    s.next += score.eighth;
   }
 }
 
@@ -276,8 +347,17 @@ export function useFinaleMusic(finished: boolean, win: boolean): void {
 /** 試合が終わってからフィナーレを鳴らすまで */
 const FINALE_DELAY_MS = 700;
 
-function begin(): void {
-  if (session || !wanted || (typeof document !== 'undefined' && document.hidden)) return;
+/** 流すべき曲に合わせる（違う曲が流れていれば、ふわっと消してから流し直す） */
+function sync(): void {
+  const track = wantedTrack();
+  if (session && session.track !== track) end();
+  if (track) begin(track);
+}
+
+function begin(track: MusicTrack): void {
+  if (session || (typeof document !== 'undefined' && document.hidden)) return;
+  // まだ一度も操作していないページでは音を出せない（ブラウザの決まり）。最初のタップ・キーで流し始める
+  if (typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   const out = musicOutput();
   if (!out) return;
   const { ctx, bus } = out;
@@ -286,7 +366,7 @@ function begin(): void {
   gain.gain.setValueAtTime(0.0001, ctx.currentTime);
   gain.gain.exponentialRampToValueAtTime(1, ctx.currentTime + FADE_IN);
   gain.connect(bus);
-  session = { ctx, gain, noise: noiseBuffer(ctx), timer: setInterval(tick, TICK_MS), k: 0, next: ctx.currentTime + 0.08 };
+  session = { ctx, gain, track, noise: noiseBuffer(ctx), timer: setInterval(tick, TICK_MS), k: 0, next: ctx.currentTime + 0.08 };
   tick();
 }
 
@@ -302,37 +382,49 @@ function end(fade = FADE_OUT): void {
   setTimeout(() => s.gain.disconnect(), (fade + 0.4) * 1000);
 }
 
-/** active の間だけ対戦の BGM を流す（画面を離れたら止める） */
+/**
+ * 対戦の画面：active の間だけ対戦の BGM を流す。画面がある間は、active でなくても落ち着いた版は流さない
+ * （一時停止中・試合のあとのフィナーレと結果）。画面を離れたら、アプリの曲（落ち着いた版）に戻す
+ */
 export function useBattleMusic(active: boolean): void {
   useEffect(() => {
-    if (!active) return;
-    startBattleMusic();
-    return () => stopBattleMusic();
+    override = active ? 'battle' : 'silent';
+    sync();
   }, [active]);
+  useEffect(
+    () => () => {
+      override = null;
+      sync();
+    },
+    [],
+  );
 }
 
-/** 対戦の BGM を流す（すでに流れていれば何もしない） */
-export function startBattleMusic(): void {
-  wanted = true;
-  begin();
-}
-
-/** 対戦の BGM を止める（ふわっと消す） */
-export function stopBattleMusic(): void {
-  wanted = false;
-  end();
+/** 対戦の外の画面：active の間、落ち着いた版を流す（対戦の画面があればそちらが優先） */
+export function useCalmMusic(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    base = 'calm';
+    sync();
+    return () => {
+      base = null;
+      sync();
+    };
+  }, [active]);
 }
 
 if (typeof document !== 'undefined') {
   // 別のタブ・画面を消したら止め、戻ったら最初から流し直す（裏ではタイマーが遅れて音が崩れるため）
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) end(0.2);
-    else begin();
+    else sync();
   });
   // BGM・効果音の設定が変わったら合わせる。iOS の初回の操作で音が出せるようになったときも流し始める
   subscribeFeel(() => {
-    if (getFeelSettings().music) begin();
+    if (getFeelSettings().music) sync();
     else end(0.3);
   });
-  document.addEventListener('pointerdown', () => begin(), { capture: true, passive: true });
+  // 最初の操作で音が出せるようになったら流し始める（タイトルは開いた直後は鳴らせない）
+  document.addEventListener('pointerdown', () => sync(), { capture: true, passive: true });
+  document.addEventListener('keydown', () => sync(), { capture: true, passive: true });
 }
